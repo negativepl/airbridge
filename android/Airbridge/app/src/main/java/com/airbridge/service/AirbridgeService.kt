@@ -51,6 +51,8 @@ class AirbridgeService : Service() {
 
         const val CHANNEL_ID = "airbridge_service"
         const val CHANNEL_FILES_ID = "airbridge_files"
+        /** Same transfers, no heads-up/sound: used when the Atol island already shows progress and completion. */
+        const val CHANNEL_FILES_QUIET_ID = "airbridge_files_quiet"
         // v2: the original "airbridge_headphone" channel shipped as
         // IMPORTANCE_LOW, and Android lets an app LOWER a channel's importance
         // but never raise it — so every install from 2.9.0 onwards kept the
@@ -1262,7 +1264,7 @@ class AirbridgeService : Service() {
                     )
                 } ?: openAppPendingIntent()
 
-                val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
+                val notif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
                     .setContentTitle(getString(com.airbridge.R.string.notification_title_file_received))
                     .setContentText(filename)
                     .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -1323,7 +1325,7 @@ class AirbridgeService : Service() {
                 transferProgress.value = null
                 transferFileName.value = null
 
-                val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
+                val notif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
                     .setContentTitle(getString(com.airbridge.R.string.notification_title_file_received))
                     .setContentText(filename)
                     .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -2210,7 +2212,7 @@ class AirbridgeService : Service() {
                     addActivity(applicationContext, ActivityItem("file_sent", filename, System.currentTimeMillis()))
                     statsStore.recordFileSent(lastFileSize)
                     // Complete notification
-                    val doneNotif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
+                    val doneNotif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
                         .setContentTitle(getString(com.airbridge.R.string.notification_title_file_sent))
                         .setContentText(filename)
                         .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -2538,6 +2540,13 @@ class AirbridgeService : Service() {
         }
         manager.createNotificationChannel(serviceChannel)
         manager.createNotificationChannel(fileChannel)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_FILES_QUIET_ID,
+                getString(com.airbridge.R.string.channel_files_quiet_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply { description = getString(com.airbridge.R.string.channel_files_quiet_desc) }
+        )
         manager.createNotificationChannel(headphoneChannel)
         // Retire the stuck-on-LOW channel so users are not left with a dead
         // duplicate entry in the system notification settings.
@@ -2574,6 +2583,13 @@ class AirbridgeService : Service() {
      * the semantic "informational" colour on Android 17, which also keeps it
      * readable in light and dark themes alike.
      */
+    /**
+     * Progress and success notifications go to the quiet channel when Atol is installed: the island
+     * already shows them, so no second heads-up banner. Errors and questions stay on the loud channel.
+     */
+    private fun transferNotifyChannel(): String =
+        if (com.airbridge.island.AtolIsland.isPresent(this)) CHANNEL_FILES_QUIET_ID else CHANNEL_FILES_ID
+
     private fun buildTransferProgressNotification(
         title: String,
         text: String,
@@ -2581,7 +2597,7 @@ class AirbridgeService : Service() {
         contentIntent: android.app.PendingIntent = openAppPendingIntent(),
     ): Notification {
         val clamped = percent.coerceIn(0, 100)
-        val builder = Notification.Builder(this, CHANNEL_FILES_ID)
+        val builder = Notification.Builder(this, transferNotifyChannel())
             .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(com.airbridge.R.drawable.ic_notification)

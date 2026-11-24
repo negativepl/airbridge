@@ -342,4 +342,6 @@
     <string name="widget_settings_theme">Motyw</string>
     <string name="widget_settings_transparency">Przezroczystość tła: %1$d%%</string>
     <string name="widget_settings_done">Gotowe</string>
+    <string name="channel_files_quiet_name">Przesyłanie plików (ciche)</string>
+    <string name="channel_files_quiet_desc">Postęp i zakończenie bez wyskakiwania, gdy pokazuje je wyspa Atol</string>
 </resources>
