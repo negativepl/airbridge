@@ -471,6 +471,33 @@ class AirbridgeService : Service() {
         createNotificationChannel()
         startForegroundWithNotification("AirBridge", getString(com.airbridge.R.string.notification_running_background))
 
+        // Transfer progress mirrored to the Atol island (no-op when Atol isn't installed).
+        serviceScope.launch {
+            var lastProgress: Float? = null
+            var lastName: String? = null
+            var lastSending = false
+            kotlinx.coroutines.flow.combine(transferProgress, transferFileName, transferIsSending) { p, n, s -> Triple(p, n, s) }
+                .collect { (progress, name, sending) ->
+                    val kind = if (sending) "upload" else "download"
+                    val mac = connectedDeviceName.value ?: "Mac"
+                    if (progress != null && name != null) {
+                        com.airbridge.island.AtolIsland.send(this@AirbridgeService, "airbridge.transfer", name, mac, kind, progress, com.airbridge.island.AtolIsland.STATE_RUNNING)
+                        lastProgress = progress
+                        lastName = name
+                        lastSending = sending
+                    } else if (lastProgress != null) {
+                        // Ended: ~100% means the file arrived/left completely, anything else was cancelled or failed.
+                        val done = (lastProgress ?: 0f) >= 0.995f
+                        com.airbridge.island.AtolIsland.send(
+                            this@AirbridgeService, "airbridge.transfer", lastName ?: "", mac,
+                            if (lastSending) "upload" else "download", lastProgress ?: 0f,
+                            if (done) com.airbridge.island.AtolIsland.STATE_DONE else com.airbridge.island.AtolIsland.STATE_ENDED,
+                        )
+                        lastProgress = null
+                    }
+                }
+        }
+
         // Widgets show whether the Mac is connected: redraw them when that changes.
         serviceScope.launch {
             isConnected.collect { com.airbridge.widget.refreshAllWidgets(this@AirbridgeService) }

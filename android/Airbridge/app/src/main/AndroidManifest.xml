@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Postęp przesyłania na wyspie Atola (uprawnienie podpisu zdefiniowane przez Atola). -->
+    <uses-permission android:name="pl.baszewski.atol.permission.LIVE_ACTIVITY" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- WifiLock (low-latency mode) while the Mac screen streams to the phone. -->
