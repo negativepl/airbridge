@@ -47,6 +47,11 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- Atol (wyspa): gdy jest, postęp pokazuje on, bez chipa Live Update w pasku. -->
+    <queries>
+        <package android:name="pl.baszewski.wyspa" />
+    </queries>
+
     <application
         android:name=".AirbridgeApp"
         android:allowBackup="false"

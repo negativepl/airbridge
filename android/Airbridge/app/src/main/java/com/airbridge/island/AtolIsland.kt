@@ -23,6 +23,13 @@ object AtolIsland {
 
     private var lastSentAt = 0L
 
+    /**
+     * Czy na telefonie jest Atol: wtedy postęp pokazuje wyspa, a powiadomienie nie prosi o Live
+     * Update (bez drugiego chipa w pasku statusu); zwykłe powiadomienie w panelu zostaje.
+     */
+    fun isPresent(context: Context): Boolean =
+        runCatching { context.packageManager.getPackageInfo(ATOL_PACKAGE, 0) }.isSuccess
+
     fun send(
         context: Context,
         id: String,

@@ -2590,7 +2590,8 @@ class AirbridgeService : Service() {
             .setOnlyAlertOnce(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             // Live Updates arrived in Android 16 QPR1 (36.1).
-            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+            // With Atol installed the island shows the progress; no second chip in the status bar.
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 && !com.airbridge.island.AtolIsland.isPresent(this)) {
                 builder
                     .setRequestPromotedOngoing(true)
                     // The chip shows text only when it fits whole; "100%" does.
