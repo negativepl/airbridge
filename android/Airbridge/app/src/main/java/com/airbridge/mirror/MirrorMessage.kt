@@ -73,11 +73,6 @@ sealed class MirrorMessage {
         override fun hashCode() = presentationTimestampUs.hashCode() * 31 + naluBytes.contentHashCode()
     }
 
-    data class InputTap(
-        val xNorm: Float,
-        val yNorm: Float
-    ) : MirrorMessage()
-
     data class Status(val code: MirrorStatusCode) : MirrorMessage()
 
     /** Reverse mirror: phone -> Mac, "start sending me YOUR screen". Carries the
@@ -120,7 +115,7 @@ sealed class MirrorMessage {
         private const val TYPE_VIDEO_CONFIG: Byte = 0x10
         private const val TYPE_VIDEO_FRAME: Byte = 0x11
         private const val TYPE_VIDEO_CONFIG_HEVC: Byte = 0x12
-        private const val TYPE_INPUT_TAP: Byte = 0x20
+        // 0x20 was INPUT_TAP (Mac -> phone taps); retired, do not reuse.
         private const val TYPE_STATUS: Byte = 0x30
         private const val TYPE_REVERSE_HELLO: Byte = 0x40
         private const val TYPE_REVERSE_INPUT: Byte = 0x41
@@ -177,10 +172,6 @@ sealed class MirrorMessage {
                     val nalu = ByteArray(buf.remaining()); buf.get(nalu)
                     VideoFrame(pts, nalu)
                 }
-                TYPE_INPUT_TAP -> {
-                    if (buf.remaining() != 8) throw MirrorMessageException("INPUT_TAP truncated")
-                    InputTap(buf.float, buf.float)
-                }
                 TYPE_STATUS -> {
                     if (buf.remaining() != 1) throw MirrorMessageException("STATUS truncated")
                     val code = MirrorStatusCode.fromRaw(buf.get())
@@ -228,8 +219,6 @@ sealed class MirrorMessage {
             .put(TYPE_VIDEO_CONFIG_HEVC).putInt(vps.size).put(vps).putInt(sps.size).put(sps).putInt(pps.size).put(pps).array()
         is VideoFrame -> ByteBuffer.allocate(1 + 8 + naluBytes.size).order(ByteOrder.BIG_ENDIAN)
             .put(TYPE_VIDEO_FRAME).putLong(presentationTimestampUs.toLong()).put(naluBytes).array()
-        is InputTap -> ByteBuffer.allocate(1 + 4 + 4).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_INPUT_TAP).putFloat(xNorm).putFloat(yNorm).array()
         is Status -> byteArrayOf(TYPE_STATUS, code.raw)
         is ReverseHello -> ByteBuffer.allocate(1 + 16 + 4 + 4 + 1).order(ByteOrder.BIG_ENDIAN)
             .put(TYPE_REVERSE_HELLO).put(token)

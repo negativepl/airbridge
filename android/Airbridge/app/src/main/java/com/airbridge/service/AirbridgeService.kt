@@ -221,7 +221,7 @@ class AirbridgeService : Service() {
             }
         }
 
-        // Reference to running instance for AccessibilityService to send clipboard
+        // Reference to the running instance for the static helpers below
         @Volatile
         private var instance: AirbridgeService? = null
 

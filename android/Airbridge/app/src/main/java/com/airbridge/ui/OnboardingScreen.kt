@@ -46,7 +46,6 @@ import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
@@ -437,14 +436,6 @@ private fun PermissionsPage() {
         callsGranted = callPermissionsGranted(context)
     }
 
-    // Accessibility: optional (control phone from Mac during mirroring). Not part of `allGranted`.
-    var accessibilityGranted by remember { mutableStateOf(isMirrorAccessibilityEnabled(context)) }
-    val accessibilityLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        accessibilityGranted = isMirrorAccessibilityEnabled(context)
-    }
-
     val allGranted = notificationsGranted && smsGranted && photosGranted && contactsGranted && hasFilesGrant
 
     // Granted or revoked in the system settings while away: read everything
@@ -458,7 +449,6 @@ private fun PermissionsPage() {
         overlayGranted = Settings.canDrawOverlays(context)
         notifListenerGranted = isNotificationListenerEnabled(context)
         callsGranted = callPermissionsGranted(context)
-        accessibilityGranted = isMirrorAccessibilityEnabled(context)
         onPauseOrDispose { }
     }
 
@@ -547,15 +537,6 @@ private fun PermissionsPage() {
                     Uri.fromParts("package", context.packageName, null)
                 )
                 overlayLauncher.launch(intent)
-            }
-        ),
-        PermissionEntry(
-            icon = Icons.Rounded.TouchApp,
-            title = stringResource(R.string.onboarding_perm_accessibility_desc),
-            why = stringResource(R.string.onboarding_perm_accessibility_why),
-            granted = accessibilityGranted,
-            onRequest = {
-                accessibilityLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         ),
     )
@@ -829,15 +810,6 @@ fun isNotificationListenerEnabled(context: android.content.Context): Boolean {
     ) ?: return false
     val pkg = context.packageName
     return flat.split(":").any { it.startsWith("$pkg/") }
-}
-
-/** Czy usługa dostępności mirrora (sterowanie telefonem z Maca) jest włączona. */
-fun isMirrorAccessibilityEnabled(context: android.content.Context): Boolean {
-    val flat = android.provider.Settings.Secure.getString(
-        context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-    )
-    val comp = "${context.packageName}/${context.packageName}.mirror.MirrorAccessibilityService"
-    return com.airbridge.mirror.accessibilityServiceEnabled(flat, comp)
 }
 
 /** The Phone group: tell a ringing call from an ongoing one, and answer it from the Mac. */

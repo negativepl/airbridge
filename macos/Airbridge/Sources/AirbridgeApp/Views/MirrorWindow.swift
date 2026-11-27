@@ -10,23 +10,9 @@ struct MirrorWindow: View {
     @State private var titlebarInset: CGFloat = 0
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.black.ignoresSafeArea()
-                MirrorRendererView(streamFactory: mirrorService.makeSampleBufferStream, ambient: true)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onEnded { value in
-                                guard let point = normalizedPoint(
-                                    location: value.location,
-                                    in: proxy.size,
-                                    aspectRatio: mirrorService.videoAspectRatio
-                                ) else { return }
-                                mirrorService.sendTap(xNorm: point.x, yNorm: point.y)
-                            }
-                    )
-            }
+        ZStack {
+            Color.black.ignoresSafeArea()
+            MirrorRendererView(streamFactory: mirrorService.makeSampleBufferStream, ambient: true)
         }
         .background(WindowAccessor { nsWindow in
             configureWindow(nsWindow)
@@ -50,36 +36,6 @@ struct MirrorWindow: View {
             if let window { resizeWindowIfNeeded(window) }
         }
         .onDisappear { mirrorService.presentedInWindow = false }
-    }
-
-    private func normalizedPoint(location: CGPoint, in size: CGSize, aspectRatio: CGFloat) -> CGPoint? {
-        guard size.width > 0, size.height > 0, aspectRatio > 0 else { return nil }
-
-        let fitted: CGSize
-        if size.width / size.height > aspectRatio {
-            let height = size.height
-            fitted = CGSize(width: height * aspectRatio, height: height)
-        } else {
-            let width = size.width
-            fitted = CGSize(width: width, height: width / aspectRatio)
-        }
-
-        let origin = CGPoint(
-            x: (size.width - fitted.width) / 2,
-            y: (size.height - fitted.height) / 2
-        )
-
-        guard location.x >= origin.x,
-              location.y >= origin.y,
-              location.x <= origin.x + fitted.width,
-              location.y <= origin.y + fitted.height else {
-            return nil
-        }
-
-        let x = (location.x - origin.x) / fitted.width
-        // Top-down, matching Android screen coords (0 = top). No flip.
-        let y = (location.y - origin.y) / fitted.height
-        return CGPoint(x: x, y: y)
     }
 
     private func resizeWindowIfNeeded(_ window: NSWindow) {

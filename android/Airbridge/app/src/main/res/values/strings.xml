@@ -35,8 +35,6 @@
     <string name="onboarding_perm_overlay_why">Starting screen sharing from the Mac while the app is in the background</string>
     <string name="onboarding_perm_notiflistener_desc">Notifications on your Mac</string>
     <string name="onboarding_perm_notiflistener_why">Phone notifications shown on the Mac</string>
-    <string name="onboarding_perm_accessibility_desc">Control from your Mac</string>
-    <string name="onboarding_perm_accessibility_why">Taps and typing from the Mac during screen sharing</string>
     <string name="onboarding_perm_essential_header">Essential</string>
     <string name="onboarding_perm_optional_header">Optional</string>
     <string name="onboarding_feature_mirror">Mirror your phone screen on your Mac — and back</string>

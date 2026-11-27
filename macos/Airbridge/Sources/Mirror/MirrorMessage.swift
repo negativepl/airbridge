@@ -22,7 +22,6 @@ public enum MirrorMessage: Equatable, Sendable {
     /// HEVC parameter sets (VPS, SPS, PPS). Self-describes the stream as HEVC.
     case videoConfigHEVC(vps: Data, sps: Data, pps: Data)
     case videoFrame(presentationTimestampUs: UInt64, naluBytes: Data)
-    case inputTap(xNorm: Float32, yNorm: Float32)
     case status(MirrorStatusCode)
     /// Reverse mirror: phone -> Mac, "start sending me YOUR screen". Carries the
     /// phone's screen size and the mode (0 = mirror Mac's main display,
@@ -46,7 +45,7 @@ public enum MirrorMessage: Equatable, Sendable {
         static let videoConfig: UInt8 = 0x10
         static let videoFrame: UInt8 = 0x11
         static let videoConfigHEVC: UInt8 = 0x12
-        static let inputTap: UInt8 = 0x20
+        // 0x20 was INPUT_TAP (Mac -> phone taps); retired, do not reuse.
         static let status: UInt8 = 0x30
         static let reverseHello: UInt8 = 0x40
         static let reverseInput: UInt8 = 0x41
@@ -90,10 +89,6 @@ public enum MirrorMessage: Equatable, Sendable {
             out.append(TypeByte.videoFrame)
             out.appendBE(pts)
             out.append(nalu)
-        case let .inputTap(xNorm, yNorm):
-            out.append(TypeByte.inputTap)
-            out.appendBE(xNorm.bitPattern)
-            out.appendBE(yNorm.bitPattern)
         case let .status(code):
             out.append(TypeByte.status)
             out.append(code.rawValue)
@@ -179,13 +174,6 @@ public enum MirrorMessage: Equatable, Sendable {
             let pts: UInt64 = payload.readBE(at: &i)
             let nalu = Data(payload[i...])
             return .videoFrame(presentationTimestampUs: pts, naluBytes: nalu)
-
-        case TypeByte.inputTap:
-            guard payload.count == 8 else { throw MirrorMessageError.truncated(type: first) }
-            var i = payload.startIndex
-            let xBits: UInt32 = payload.readBE(at: &i)
-            let yBits: UInt32 = payload.readBE(at: &i)
-            return .inputTap(xNorm: Float32(bitPattern: xBits), yNorm: Float32(bitPattern: yBits))
 
         case TypeByte.status:
             guard payload.count == 1, let code = MirrorStatusCode(rawValue: payload[payload.startIndex]) else {

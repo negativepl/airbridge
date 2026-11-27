@@ -33,7 +33,7 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 
 ### Screen sharing and remote control
 
-- **Phone on the Mac:** the Android screen appears in a Mac window, and a mouse click taps the phone.
+- **Phone on the Mac:** the Android screen appears in a Mac window for viewing.
 - **Mac on the phone:** the Mac screen streams to the phone, and you control it by touch. A tap is a click, two fingers scroll, a long press is a right-click. The phone also has a trackpad panel and a keyboard for text input.
 - **Phone as a second display:** macOS gets a virtual Retina display shaped to the phone's screen, including the Fold's cover screen.
 - **Low latency:** hardware H.264 encoding, with HEVC as an option. Each mode has its own resolution, frame rate and bitrate settings.
@@ -119,7 +119,7 @@ AirBridge is not on Google Play because it relies on persistent foreground servi
 
 ### If Google Play Protect blocks the installation
 
-On some phones, opening the downloaded APK ends with a Google Play Protect dialog that says **"App blocked to protect your device"** and offers only an **OK** button. This is Play Protect's enhanced fraud protection. It blocks apps downloaded through a browser, messaging app or file manager when they declare sensitive permissions. AirBridge declares SMS access, notification access and an accessibility service, because the features listed under [Android permissions](#android-permissions) need them.
+On some phones, opening the downloaded APK ends with a Google Play Protect dialog that says **"App blocked to protect your device"** and offers only an **OK** button. This is Play Protect's enhanced fraud protection. It blocks apps downloaded through a browser, messaging app or file manager when they declare sensitive permissions. AirBridge declares SMS access and notification access, because the features listed under [Android permissions](#android-permissions) need them.
 
 Installing over ADB from a computer is not affected by this check:
 
@@ -194,7 +194,6 @@ Each permission is explained during setup. Most are optional, and declining one 
 | SMS and contacts | Reading and sending SMS from the Mac, with contact names |
 | Camera | Scanning the pairing QR code |
 | Screen capture | Sharing the phone screen |
-| Accessibility service | Applying taps, swipes and text sent from the Mac |
 | Bluetooth | Headphone handoff |
 
 ---

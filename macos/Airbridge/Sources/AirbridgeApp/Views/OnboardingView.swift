@@ -334,7 +334,7 @@ struct OnboardingView: View {
             permissionRow(
                 icon: "hand.tap",
                 title: isPL ? "Dostępność" : "Accessibility",
-                why: isPL ? "Skrót Quick Drop i sterowanie telefonem" : "Quick Drop shortcut & controlling your phone",
+                why: isPL ? "Skrót Quick Drop i sterowanie Makiem z telefonu" : "Quick Drop shortcut and controlling your Mac from the phone",
                 granted: accessibilityGranted,
                 awaitingRestart: accessibilityAwaitingRestart,
                 grant: {

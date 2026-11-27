@@ -338,9 +338,6 @@ public final class MirrorService {
                 }
                 try decoder.decode(avccFrame: avcc, presentationTimestampUs: pts)
 
-            case .inputTap:
-                break
-
             case let .reverseInput(type, x, y):
                 if isReverseStreaming {
                     ReverseInputInjector.injectPointer(type: type, xNorm: x, yNorm: y,
@@ -393,14 +390,6 @@ public final class MirrorService {
         fpsWindowStartedAt = Date()
         fpsFrameCount = 0
         Diag.log("Mirror", "mirror client disconnected")
-    }
-
-    public func sendTap(xNorm: CGFloat, yNorm: CGFloat) {
-        let x = Float32(max(0, min(1, xNorm)))
-        let y = Float32(max(0, min(1, yNorm)))
-        Task {
-            try? await server.broadcastBinary(MirrorMessage.inputTap(xNorm: x, yNorm: y).encode())
-        }
     }
 
     // MARK: - Reverse mirror (Mac -> phone)

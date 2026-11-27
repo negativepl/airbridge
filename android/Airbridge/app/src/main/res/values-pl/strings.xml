@@ -35,8 +35,6 @@
     <string name="onboarding_perm_overlay_why">Uruchamianie udostępniania ekranu z Maca, gdy aplikacja działa w tle</string>
     <string name="onboarding_perm_notiflistener_desc">Powiadomienia na Macu</string>
     <string name="onboarding_perm_notiflistener_why">Powiadomienia z telefonu wyświetlane na Macu</string>
-    <string name="onboarding_perm_accessibility_desc">Sterowanie z Maca</string>
-    <string name="onboarding_perm_accessibility_why">Dotyk i pisanie z Maca podczas udostępniania ekranu</string>
     <string name="onboarding_perm_essential_header">Podstawowe</string>
     <string name="onboarding_perm_optional_header">Dodatkowe</string>
     <string name="onboarding_feature_mirror">Pokaż ekran telefonu na Macu — i odwrotnie</string>

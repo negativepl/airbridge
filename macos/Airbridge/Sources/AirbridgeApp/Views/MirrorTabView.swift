@@ -49,23 +49,9 @@ struct MirrorTabView: View {
     // MARK: - Live stream
 
     private var streamView: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.black
-                MirrorRendererView(streamFactory: mirrorService.makeSampleBufferStream)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onEnded { value in
-                                guard let p = normalizedPoint(
-                                    location: value.location,
-                                    in: proxy.size,
-                                    aspectRatio: mirrorService.videoAspectRatio
-                                ) else { return }
-                                mirrorService.sendTap(xNorm: p.x, yNorm: p.y)
-                            }
-                    )
-            }
+        ZStack {
+            Color.black
+            MirrorRendererView(streamFactory: mirrorService.makeSampleBufferStream)
         }
         // Controls (stats + stop) live in the window toolbar so they never
         // cover the streamed image — see MainWindow.
@@ -83,7 +69,7 @@ struct MirrorTabView: View {
                 slot: .forward,
                 icon: "iphone.gen3.radiowaves.left.and.right",
                 title: L10n.isPL ? "Ekran telefonu na Macu" : "Phone Screen on Mac",
-                subtitle: L10n.isPL ? "Wyświetl ekran telefonu i steruj nim klikając." : "Show the phone's screen and control it by clicking.",
+                subtitle: L10n.isPL ? "Wyświetl ekran telefonu na Macu." : "Show the phone's screen on your Mac.",
                 action: { start() }
             ) {
                 Picker(L10n.isPL ? "Rozdzielczość" : "Resolution", selection: scaleBinding(.forward, choices: [1.0, 0.75, 0.5])) {
@@ -225,24 +211,5 @@ struct MirrorTabView: View {
     private func startReverse(mode: Int) {
         guard let token = connectionService.currentPairingTokenString() else { return }
         Task { try? await connectionService.broadcast(.reverseMirrorStart(token: token, mode: mode)) }
-    }
-
-    // MARK: - Tap mapping (letterboxed aspect-fit, normalized 0..1)
-
-    private func normalizedPoint(location: CGPoint, in size: CGSize, aspectRatio: CGFloat) -> CGPoint? {
-        guard size.width > 0, size.height > 0, aspectRatio > 0 else { return nil }
-        let fitted: CGSize
-        if size.width / size.height > aspectRatio {
-            fitted = CGSize(width: size.height * aspectRatio, height: size.height)
-        } else {
-            fitted = CGSize(width: size.width, height: size.width / aspectRatio)
-        }
-        let origin = CGPoint(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2)
-        guard location.x >= origin.x, location.y >= origin.y,
-              location.x <= origin.x + fitted.width, location.y <= origin.y + fitted.height else { return nil }
-        let x = (location.x - origin.x) / fitted.width
-        // Top-down, matching Android screen coords (0 = top). No flip.
-        let y = (location.y - origin.y) / fitted.height
-        return CGPoint(x: x, y: y)
     }
 }

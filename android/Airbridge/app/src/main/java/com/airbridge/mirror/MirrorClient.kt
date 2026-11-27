@@ -12,7 +12,6 @@ import okio.ByteString.Companion.toByteString
 import java.util.concurrent.TimeUnit
 
 class MirrorClient(
-    private val onTap: (Float, Float) -> Unit,
     private val host: String,
     private val port: Int,
     private val certFingerprint: String,
@@ -43,7 +42,6 @@ class MirrorClient(
                     .onSuccess { msg ->
                         when (msg) {
                             is MirrorMessage.HelloAck -> onAck(msg)
-                            is MirrorMessage.InputTap -> onTap(msg.xNorm, msg.yNorm)
                             else -> Unit
                         }
                     }

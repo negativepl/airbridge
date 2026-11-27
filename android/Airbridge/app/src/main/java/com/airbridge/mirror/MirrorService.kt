@@ -52,9 +52,6 @@ class MirrorService : Service() {
         val (w, h) = displayDimensions()
 
         client = MirrorClient(
-            onTap = { x, y ->
-                MirrorAccessibilityService.dispatchTap(this, x, y)
-            },
             host = host, port = port, certFingerprint = certFingerprint, pairingToken = token,
             screenWidth = w.toUInt(), screenHeight = h.toUInt(), orientation = 0u,
             onAck = { ack ->
