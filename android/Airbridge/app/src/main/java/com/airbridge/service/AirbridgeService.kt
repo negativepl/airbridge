@@ -156,6 +156,8 @@ class AirbridgeService : Service() {
 
         // Transfer progress: null = no transfer, 0.0..1.0 = in progress
         val transferProgress = MutableStateFlow<Float?>(null)
+        /** Size of the file in transfer, in bytes; 0 while unknown. */
+        val transferTotalBytes = MutableStateFlow(0L)
         val transferFileName = MutableStateFlow<String?>(null)
         val transferIsSending = MutableStateFlow(true)  // true = sending, false = receiving
         val httpPort = MutableStateFlow(8766)
@@ -1190,6 +1192,7 @@ class AirbridgeService : Service() {
         transferFileName.value = filename
         transferIsSending.value = false
         val progress = if (totalBytes > 0) bytesReceived.toFloat() / totalBytes else 0f
+        transferTotalBytes.value = totalBytes
         transferProgress.value = progress
 
         // Throttle notification updates to max every 300ms
@@ -2164,6 +2167,7 @@ class AirbridgeService : Service() {
                 lastFileSize = totalBytes
                 val elapsed = System.currentTimeMillis() - startTime
                 val progress = bytesSent.toFloat() / totalBytes
+                transferTotalBytes.value = totalBytes
                 transferProgress.value = progress
                 if (elapsed > 0) {
                     val speed = bytesSent * 1000 / elapsed

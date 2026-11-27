@@ -93,20 +93,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Section header above a group of cards: titleMedium, aligned with the card
- * content (16 dp, the card's own content padding), 24 dp above, 8 dp below.
- */
-@Composable
-fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
-    )
-}
-
-/**
  * Header block of a card that is its whole section: titleMedium on the card's
  * own content inset, so the title belongs to the card rather than the page.
  */
@@ -122,105 +108,7 @@ fun CardHeader(text: String) {
 
 // ── Quick actions ──────────────────────────────────────────────────────────
 
-/** Five tiles for what the app is for: send a file, a photo, a scanned document, the clipboard, open the Mac screen. */
-@Composable
-fun QuickActionsRow(
-    onSendFile: () -> Unit,
-    onSendPhoto: () -> Unit,
-    onScanDocument: () -> Unit,
-    onSendClipboard: () -> Unit,
-    onMacScreen: () -> Unit,
-    macScreenEnabled: Boolean,
-    modifier: Modifier = Modifier,
-    /** False while there is no Mac to send to: the actions stay in place, disabled. */
-    enabled: Boolean = true
-) {
-    // One card like "Appearance" in Settings: the title at the top, the four
-    // actions as tonal icon buttons underneath. Icons only: labels do not
-    // fit the row on the cover screen.
-    PageCard(modifier = modifier.fillMaxWidth().padding(top = 16.dp)) {
-        CardHeader(stringResource(R.string.home_section_quick_actions))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            QuickAction(Icons.AutoMirrored.Rounded.InsertDriveFile, stringResource(R.string.quick_file), onSendFile, enabled = enabled)
-            QuickAction(Icons.Rounded.Photo, stringResource(R.string.quick_photo), onSendPhoto, enabled = enabled)
-            QuickAction(Icons.Rounded.DocumentScanner, stringResource(R.string.quick_scan), onScanDocument, enabled = enabled)
-            QuickAction(Icons.Rounded.ContentPaste, stringResource(R.string.quick_clipboard), onSendClipboard, enabled = enabled)
-            QuickAction(Icons.AutoMirrored.Rounded.ScreenShare, stringResource(R.string.quick_mac_screen), onMacScreen, enabled = enabled && macScreenEnabled)
-        }
-    }
-}
-
-@Composable
-private fun QuickAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true
-) {
-    // Medium size from the Expressive icon button scale; the label becomes
-    // the content description.
-    FilledTonalIconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
-        shapes = IconButtonDefaults.shapes()
-    ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(IconButtonDefaults.mediumIconSize))
-    }
-}
-
 // ── Clipboard ──────────────────────────────────────────────────────────────
-
-/**
- * The last clipboard sync (direction and time; the text itself is never stored)
- * and a button that sends the current clipboard to the Mac.
- */
-@Composable
-fun ClipboardCard(items: List<ActivityItem>, onSendClipboard: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val last = remember(items) { items.firstOrNull { it.type == "clipboard_sent" || it.type == "clipboard_received" } }
-    val now = System.currentTimeMillis()
-    Column(modifier = modifier.fillMaxWidth().padding(top = 16.dp)) {
-        PageCard(modifier = Modifier.fillMaxWidth()) {
-            CardHeader(stringResource(R.string.home_section_clipboard))
-            ListItem(
-                leadingContent = {
-                    Box(
-                        modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
-                    }
-                },
-                content = {
-                    Text(
-                        when {
-                            last == null -> stringResource(R.string.clipboard_never)
-                            last.type == "clipboard_sent" -> stringResource(R.string.clipboard_last_sent)
-                            else -> stringResource(R.string.clipboard_last_received)
-                        }
-                    )
-                },
-                supportingContent = last?.let { { Text(formatTimeAgo(it.timestamp, now)) } },
-                trailingContent = {
-                    // An icon instead of a label, so the row never fights the
-                    // button for width; the label stays as the description.
-                    FilledTonalIconButton(
-                        onClick = onSendClipboard,
-                        enabled = enabled,
-                        modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
-                        shapes = IconButtonDefaults.shapes()
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(R.string.clipboard_send_now), modifier = Modifier.size(IconButtonDefaults.mediumIconSize))
-                    }
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-            )
-        }
-    }
-}
 
 // ── Headphones ─────────────────────────────────────────────────────────────
 

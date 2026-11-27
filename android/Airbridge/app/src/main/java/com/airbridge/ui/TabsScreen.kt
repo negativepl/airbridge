@@ -99,6 +99,16 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.airbridge.R
 import java.util.Locale
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.animateFloatingActionButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
  * The main tabs: Home, Screen sharing and Mac Files, switched with a fade-through under one shared
@@ -226,26 +236,24 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
     Scaffold(
         containerColor = MaterialTheme.colorScheme.pageBackground,
         bottomBar = {
-            // Short Material 3 Expressive navigation bar, one container step off the page.
-            ShortNavigationBar(
-                containerColor = MaterialTheme.colorScheme.dockContainer,
+            // Floating navigation pill over the content: the tab on screen
+            // opens into a labelled pill, the others stay icons.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center
             ) {
-                navItems.forEachIndexed { index, item ->
-                    ShortNavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedTab = index
-                        },
-                        icon = {
-                            Icon(
-                                item.icon,
-                                contentDescription = stringResource(item.labelRes)
-                            )
-                        },
-                        label = { Text(stringResource(item.labelRes)) }
-                    )
-                }
+                FloatingNavBar(
+                    labels = navItems.map { stringResource(it.labelRes) },
+                    icons = navItems.map { it.icon },
+                    selected = selectedTab,
+                    onSelect = { index ->
+                        if (index != selectedTab) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        selectedTab = index
+                    }
+                )
             }
         },
         floatingActionButton = {
@@ -258,6 +266,12 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                         ToggleFloatingActionButton(
                             checked = fabMenuExpanded,
                             onCheckedChange = { fabMenuExpanded = it },
+                            // Files only: it uploads into the folder open on the
+                            // Mac. Home has its own "Send to Mac" group.
+                            modifier = Modifier.animateFloatingActionButton(
+                                visible = selectedTab == 2,
+                                alignment = Alignment.BottomEnd
+                            )
                         ) {
                             val showingClose by remember {
                                 derivedStateOf { checkedProgress > 0.5f }
@@ -273,10 +287,8 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                         }
                     }
                 ) {
-                    // Identical FAB on every tab — same three actions. The send
-                    // destination (current Mac folder vs default) is decided in
-                    // the picker callbacks above, so the menu never swaps items
-                    // between tabs and the tab switch stays smooth.
+                    // Both items upload into the folder open on the Mac (decided
+                    // in the picker callbacks above).
                     FloatingActionButtonMenuItem(
                         onClick = {
                             fabMenuExpanded = false
@@ -293,14 +305,6 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                         icon = { Icon(Icons.Rounded.Photo, contentDescription = null) },
                         text = { Text(stringResource(R.string.action_send_photo)) }
                     )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            sendClipboardAction()
-                        },
-                        icon = { Icon(Icons.Rounded.ContentPaste, contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_send_clipboard)) }
-                    )
                 }
             }
         },
@@ -312,8 +316,9 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
         // Tabs run under both bars (no Scaffold padding); each tab
         // reserves the top bar height and the dock height plus the FAB
         // clearance itself, and the bars are opaque.
-        val pageBottomClearance = fabClearance + innerPadding.calculateBottomPadding()
-        val topInset = TopAppBarDefaults.TopAppBarExpandedHeight +
+        LaunchedEffect(selectedTab) { if (selectedTab != 2) fabMenuExpanded = false }
+        val navClearance = innerPadding.calculateBottomPadding() + 16.dp
+        val topInset = BarHeight +
             WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         Box(modifier = Modifier.fillMaxSize()) {
             val tabEnterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -342,14 +347,14 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                             0 -> MainScreen(
                                 viewModel = viewModel,
                                 onScanQr = onScanQr,
-                                bottomClearance = pageBottomClearance,
+                                bottomClearance = navClearance,
                                 topInset = topInset,
                                 onSendFile = sendFileAction,
                                 onSendPhoto = sendPhotoAction,
                                 onSendClipboard = sendClipboardAction
                             )
-                            1 -> ScreenShareScreen(bottomClearance = pageBottomClearance, topInset = topInset)
-                            2 -> MacFilesScreen(viewModel = viewModel, bottomClearance = pageBottomClearance, topInset = topInset)
+                            1 -> ScreenShareScreen(bottomClearance = navClearance, topInset = topInset)
+                            2 -> MacFilesScreen(viewModel = viewModel, bottomClearance = navClearance + fabClearance, topInset = topInset)
                         }
                     }
                 }
@@ -405,8 +410,8 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                         Column {
                             Text(
                                 h.title,
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.pageTitleColor,
-                                fontWeight = FontWeight(450),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -438,11 +443,19 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenSettings) {
+                    FilledTonalIconButton(
+                        onClick = onOpenSettings,
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ),
+                        modifier = Modifier.padding(end = 8.dp).size(48.dp)
+                    ) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.nav_settings))
                     }
                 },
                 titleHorizontalAlignment = Alignment.Start,
+                expandedHeight = BarHeight,
                 // The bar stays the page colour under scrolled content, as in Google One.
                 colors = pageTopAppBarColors(tintWhenScrolled = false),
                 scrollBehavior = topBarBehaviors[selectedTab],
@@ -611,3 +624,71 @@ private fun SendConfirmationSheet(
 
 /** What the shared top bar shows: the tab, the Mac folder on the Files tab, and their labels. */
 private data class BarHeader(val tab: Int, val path: String, val title: String, val subtitle: String?)
+
+/** Height of the shared top bar: room for the headline-size page title and the round settings button. */
+private val BarHeight = 72.dp
+
+/**
+ * The floating navigation pill: one primary-container capsule, the tab on
+ * screen opens into a primary pill with its label (on the expressive spring,
+ * a small positive change), the others are icons. Colours cross-fade on the
+ * effects spring.
+ */
+@Composable
+private fun FloatingNavBar(
+    labels: List<String>,
+    icons: List<ImageVector>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.primaryContainer)
+            .padding(6.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isSelected = index == selected
+            val container by animateColorAsState(
+                if (isSelected) colors.primary else colors.primary.copy(alpha = 0f),
+                motion.defaultEffectsSpec(),
+                label = "navContainer"
+            )
+            val content by animateColorAsState(
+                if (isSelected) colors.onPrimary else colors.onPrimaryContainer,
+                motion.defaultEffectsSpec(),
+                label = "navContent"
+            )
+            Row(
+                modifier = Modifier
+                    .height(56.dp)
+                    .clip(CircleShape)
+                    .background(container)
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(index) })
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icons[index], contentDescription = label, tint = content)
+                AnimatedVisibility(
+                    visible = isSelected,
+                    enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkHorizontally(MotionScheme.standard().fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = content,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics { }
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -21,6 +21,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val recentActivity: StateFlow<List<ActivityItem>> = AirbridgeService.recentActivity
     val stats: StateFlow<Stats> = AirbridgeService.statsFlow
     val transferProgress: StateFlow<Float?> = AirbridgeService.transferProgress
+    val transferTotalBytes: StateFlow<Long> = AirbridgeService.transferTotalBytes
     val transferFileName: StateFlow<String?> = AirbridgeService.transferFileName
     val transferSpeedBps: StateFlow<Long> = AirbridgeService.transferSpeedBps
     val transferEtaSeconds: StateFlow<Int> = AirbridgeService.transferEtaSeconds

@@ -342,4 +342,16 @@
     <string name="widget_settings_done">Gotowe</string>
     <string name="channel_files_quiet_name">Przesyłanie plików (ciche)</string>
     <string name="channel_files_quiet_desc">Postęp i zakończenie bez wyskakiwania, gdy pokazuje je wyspa Atol</string>
+    <string name="home_send_title">Wyślij na Maca</string>
+    <string name="home_send_scan">Skanuj</string>
+    <string name="home_monitor_live">Na żywo</string>
+    <string name="home_monitor_cpu_long">Procesor</string>
+    <string name="home_monitor_ram_long">Pamięć</string>
+    <string name="home_battery">Bateria Maca</string>
+    <string name="home_battery_adapter">Bateria Maca, zasilacz</string>
+    <string name="transfer_to_mac">Wysyłanie na Maca</string>
+    <string name="transfer_from_mac">Odbieranie z Maca</string>
+    <string name="transfer_bytes_of">%1$s z %2$s</string>
+    <string name="transfer_eta">jeszcze ok. %1$s</string>
+    <string name="home_battery_label_charging">Bateria Maca, ładowanie</string>
 </resources>

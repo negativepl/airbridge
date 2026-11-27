@@ -325,4 +325,16 @@
     <string name="widget_settings_done">Done</string>
     <string name="channel_files_quiet_name">File transfers (quiet)</string>
     <string name="channel_files_quiet_desc">Progress and completion without pop-ups while the Atol island shows them</string>
+    <string name="home_send_title">Send to Mac</string>
+    <string name="home_send_scan">Scan</string>
+    <string name="home_monitor_live">Live</string>
+    <string name="home_monitor_cpu_long">Processor</string>
+    <string name="home_monitor_ram_long">Memory</string>
+    <string name="home_battery">Mac battery</string>
+    <string name="home_battery_adapter">Mac battery, on power adapter</string>
+    <string name="transfer_to_mac">Sending to Mac</string>
+    <string name="transfer_from_mac">Receiving from Mac</string>
+    <string name="transfer_bytes_of">%1$s of %2$s</string>
+    <string name="transfer_eta">about %1$s left</string>
+    <string name="home_battery_label_charging">Mac battery, charging</string>
 </resources>

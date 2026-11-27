@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The OFL requires the licence to travel with the bundled Google Sans Flex
+     font. Nothing references it from code until the About screen links it,
+     so keep it from resource shrinking explicitly. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/ofl" />

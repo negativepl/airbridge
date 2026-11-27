@@ -55,7 +55,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     // Nadpisuje BOM: komponenty M3 Expressive (LoadingIndicator, WavyProgress, ButtonGroup,
     // FAB menu, MaterialShapes) istnieją dopiero w linii 1.5.0 (BOM wciąż daje 1.4).
-    implementation("androidx.compose.material3:material3:1.5.0-rc01")
+    implementation("androidx.compose.material3:material3:1.5.0")
+    // Tonal colour scheme from the AirBridge seed (HCT, PaletteStyle.TonalSpot).
+    // It excludes androidx.compose.material3, so the version above applies.
+    implementation("com.materialkolor:material-kolor:5.0.1")
     // Navigation 3: back stack of serializable keys, predictive back.
     implementation("androidx.navigation3:navigation3-runtime:1.2.1")
     implementation("androidx.navigation3:navigation3-ui:1.2.1")
