@@ -11,6 +11,7 @@ import QuartzCore
 ///     swift scripts/island.swift rec:<name>:<ms>      # top centre, 60 fps
 ///     swift scripts/island.swift add:/path/to/file    # put a file on the shelf
 ///     swift scripts/island.swift open                 # open the shelf
+///     swift scripts/island.swift sim:transfer|sim:failed   # fake island states
 ///     swift scripts/island.swift mouse:glide:x1:y1:x2:y2:ms   # top-left points
 ///     swift scripts/island.swift mouse:click:x:y
 ///     swift scripts/island.swift mouse:scroll:x:y:dy  # dy < 0 scrolls down
@@ -24,6 +25,9 @@ import QuartzCore
 @MainActor
 enum IslandDebugRecorder {
     static let requestName = Notification.Name("com.airbridge.debug.island")
+
+    /// Set by the app (it owns FileTransferService): runs `debugSimulate`.
+    static var simulate: ((String) -> Void)?
 
     static func start() {
         DistributedNotificationCenter.default().addObserver(forName: requestName, object: nil, queue: .main) { note in
@@ -39,6 +43,8 @@ enum IslandDebugRecorder {
             TransferPopup.shared.showShelf(on: NSScreen.main)
         } else if argument == "send" {
             TransferPopup.shared.debugSendShelf()
+        } else if argument.hasPrefix("sim:") {
+            simulate?(String(argument.dropFirst(4)))
         } else if argument == "clear" {
             ShelfStore.shared.clear()
         } else if argument.hasPrefix("mouse:") {

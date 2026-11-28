@@ -303,54 +303,15 @@ struct TransferPopupView: View {
         return .idle(connected: connectionService.isConnected)
     }
 
-    private func tint(for state: TransferPopupState) -> Color {
+    /// The island's only colour: a result. Green when a file has gone or
+    /// arrived, red when a transfer was refused or broke off; every other
+    /// state is the plain glass surface.
+    private var statusTone: IslandStatusLight.Tone {
         switch state {
-        case .idle: return .accentColor
-        case .incoming, .waiting, .transferring, .headphonePrompt, .captureWaiting: return .accentColor
-        case .clipboardReceived, .shelf: return .accentColor
-        case .complete, .incomingCall, .callInProgress: return .green
-        case .rejected, .failed: return .red
+        case .complete: return .success
+        case .rejected, .failed: return .failure
+        default: return .none
         }
-    }
-
-    /// Three-color palette per state for the aurora-style background.
-    /// SwiftUI interpolates each color independently when the state
-    /// changes, so transitions blend the three colors smoothly.
-    private func palette(for state: TransferPopupState) -> GradientPalette {
-        switch state {
-        case .idle, .incoming, .waiting, .transferring, .headphonePrompt, .captureWaiting, .shelf:
-            return GradientPalette(primary: .blue, secondary: .cyan, tertiary: .purple)
-        case .clipboardReceived:
-            return GradientPalette(primary: .green, secondary: .mint, tertiary: .teal)
-        case .complete, .incomingCall, .callInProgress:
-            return GradientPalette(primary: .green, secondary: .mint, tertiary: .teal)
-        case .rejected, .failed:
-            return GradientPalette(primary: .red, secondary: .orange, tertiary: .pink)
-        }
-    }
-
-    private func intensity(for state: TransferPopupState) -> Double {
-        switch state {
-        case .idle(let connected): return connected ? (isTargeted ? 1.0 : 0.7) : 0.0
-        case .incoming: return 0.9
-        case .waiting: return 0.75
-        case .transferring: return 1.0
-        case .complete: return 0.95
-        case .rejected: return 0.85
-        case .failed: return 0.85
-        case .headphonePrompt: return 0.9
-        case .clipboardReceived: return 0.9
-        case .incomingCall: return 1.0
-        case .callInProgress: return 0.9
-        case .captureWaiting: return 0.8
-        case .shelf: return isTargeted ? 1.0 : 0.6
-        }
-    }
-
-    /// Progress value for the current transfer (0 when not transferring).
-    private var transferProgress: Double {
-        if case .transferring(_, let p, _) = state { return p }
-        return 0
     }
 
     /// Arriving out of the peek (see `TransferPopupPresentation.entranceOrigin`).
@@ -374,12 +335,10 @@ struct TransferPopupView: View {
         return full
     }
 
-    /// The shelf's shell is glass (the desktop shows through its lower part).
-    private var shelfGlass: Bool { state == .shelf }
-
-    /// Liquid Glass under a black veil that is opaque at the notch and thins
-    /// out toward the bottom edge.
-    private var shelfGlassShell: some View {
+    /// The island's one surface, in every state: Liquid Glass under a black
+    /// veil that is opaque at the notch (so the top is one with it) and thins
+    /// out toward the bottom edge, where the desktop shows through.
+    private var glassShell: some View {
         GeometryReader { geo in
             let h = max(geo.size.height, 1)
             let solid = min(0.9, (notchInset + 18) / h)
@@ -486,32 +445,14 @@ struct TransferPopupView: View {
         let islandSize = shellSize
         Group {
             ZStack {
-                // Layer 1: solid black outer shell. Square TOP corners hang
-                // flush with the screen edge / notch so it blends seamlessly;
-                // only the bottom corners are rounded.
-                Self.islandShape
-                    .fill(Color.black)
-                    // Glass look of the shelf: the black thins out downward
-                    // over Liquid Glass, so the desktop shows through the
-                    // lower part while the top stays one with the notch.
-                    .opacity(shelfGlass ? 0 : 1)
-                if shelfGlass {
-                    shelfGlassShell
-                        .transition(.opacity)
-                }
+                // Layer 1: the shell. Square TOP corners hang flush with the
+                // screen edge / notch; only the bottom corners are rounded.
+                glassShell
 
-                // Layer 2: aurora — drifting light at the bottom, and the
-                // shell's edge picking that light up (plus the progress comet).
-                TransferStateEffects(
-                    palette: palette(for: state),
-                    intensity: intensity(for: state),
-                    notchInset: notchInset,
-                    transferProgress: transferProgress,
-                    reduceMotion: reduceMotion
-                )
-                .opacity(shelfGlass ? 0 : 1)
-                .clipShape(Self.islandShape)
-                .allowsHitTesting(false)
+                // Layer 2: the status light — the only colour, and only for
+                // a result (see `statusTone`).
+                IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion)
+                    .allowsHitTesting(false)
 
                 // Layer 3: inner pill — glass material hosting the content.
                 // `.id(stateKind)` + `.transition(...)` so SwiftUI mounts/
@@ -565,10 +506,8 @@ struct TransferPopupView: View {
                     .frame(width: islandSize.width + Self.islandShape.earRadius * 2, height: 120)
                     .offset(y: -120)
             }
-            // No shadow on the glass shelf: it would reach past the window's
-            // padding and get cut into a square at the bottom and the sides
-            // (the shelf fills the window's height); the glass has its own edge.
-            .shadow(color: .black.opacity(shelfGlass ? 0 : 0.35), radius: 24, y: 10)
+            // No shadow: it reached past the window's padding and was cut
+            // into a square; the glass has its own edge.
         }
         // Rejection / failure shake: sideways only. No rotation — Liquid
         // Glass renders mirrored artefacts when rotated, and a tilt pushed
@@ -623,7 +562,7 @@ struct TransferPopupView: View {
         )
         .contentShape(Rectangle())
         // The one animation for a state change: shell size, content swap and
-        // (in TransferStateEffects) the light's colour, all on one ~0.3 s beat.
+        // the status light, all on one ~0.3 s beat.
         // Keyed on the state KIND so progress ticks never restart it.
         .animation(reduceMotion ? .easeOut(duration: 0.2) : Self.stateSpring, value: stateKind)
         // Drag-over: the shell opens up (and closes again) with a livelier spring.
@@ -1207,237 +1146,77 @@ private struct IslandEntrance: ViewModifier {
     }
 }
 
-// MARK: - TransferStateEffects
-// One radial glow anchored at the BOTTOM edge of the pill, its color
-// driven by the popup's state tint. Uses a native SwiftUI `Rectangle`
-// with `RadialGradient` fill (NOT `Canvas`) so that SwiftUI's built-in
-// animation system can smoothly interpolate the gradient's colors when
-// the popup state changes — this is what makes the color transitions
-// actually smooth instead of hard-cutting. Canvas is a black box to
-// SwiftUI's animation engine; native shape fills are not.
-//
-// Continuous drift and breathing pulse come from two independent
-// @State doubles animated via `withAnimation(...repeatForever...)`,
-// which coexist with the state-driven color/intensity animation.
+// MARK: - IslandStatusLight
+// The island's only colour, and only for a result: light rising from the
+// bottom edge (a soft band inside it and a bright rim on it), green when a
+// file has gone or arrived, red when a transfer was refused or broke off.
+// It flashes in fast (the system reacting) and settles slowly to a low glow
+// that stays while the result is on screen (asymmetric: in 0.14 s, out
+// 0.9 s). With Reduce Motion it fades in and out without the flash.
 
-// Three-color palette for the aurora-style background blobs. Each state
-// of the popup gets a different palette so the gradient color smoothly
-// shifts between accent (blue/cyan/indigo), complete (green/mint/teal),
-// and rejected (red/orange/pink) — and the SHAPE of the gradient stays
-// alive at all times via independently-drifting blobs.
-struct GradientPalette: Equatable {
-    let primary: Color
-    let secondary: Color
-    let tertiary: Color
-}
+struct IslandStatusLight: View {
+    enum Tone: Equatable { case none, success, failure }
 
-private struct TransferStateEffects: View {
-    let palette: GradientPalette
-    let intensity: Double
-    let notchInset: CGFloat
-    let transferProgress: Double
+    let tone: Tone
     var reduceMotion: Bool = false
 
-    @State private var revealed: Bool = false
-    @State private var animPrimary: Color = .blue
-    @State private var animSecondary: Color = .cyan
-    @State private var animTertiary: Color = .purple
-    @State private var animIntensity: Double = 0.5
-    /// Smoothly-animated mirror of transferProgress. All energy
-    /// parameters (speed, amplitude, pulse) read this so idle↔transfer
-    /// transitions are seamless — same blobs, different energy.
-    @State private var animTP: Double = 0
+    @State private var level: Double = 0
+    @State private var color: Color = .green
+    @State private var settle: Task<Void, Never>?
 
     var body: some View {
-        TimelineView(.animation) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let tp = animTP
-            let twoPi = 2.0 * .pi
-
-            // ── Ambient energy: constant and calm. Progress does NOT speed
-            // the drift up (fast wobble + high-rate pulsing read as flicker);
-            // instead progress drives a soft left-to-right light fill below.
-            let st = reduceMotion ? 0.0 : t * 0.55   // slow, constant drift (none under reduced motion)
-            let yAmp = 1.0
-            let breathe = reduceMotion ? 1.0 : 1.0 + sin(t * twoPi * 0.35) * 0.08   // gentle 0.35 Hz
-            let glow = animIntensity * breathe
-            let aurora = glow
-            let blurR = 22.0
-
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                let topMaskCutoff = max(0.04, (notchInset + 12) / h)
-
-                ZStack {
-                    // Three wide, slow glows anchored at the bottom — ambient
-                    // light, not visible moving shapes.
-                    blob(color: animPrimary, opacity: aurora,
-                         cx: 0.25 + sin(st * twoPi / 9.0) * 0.10,
-                         cy: 0.98 + cos(st * twoPi / 11.0) * 0.06 * yAmp,
-                         radius: w * 0.34)
-
-                    blob(color: animSecondary, opacity: aurora,
-                         cx: 0.75 + cos(st * twoPi / 12.0) * 0.10,
-                         cy: 1.02 + sin(st * twoPi / 10.0) * 0.05 * yAmp,
-                         radius: w * 0.36)
-
-                    blob(color: animTertiary, opacity: aurora * 0.85,
-                         cx: 0.50 + sin(st * twoPi / 14.0) * 0.12,
-                         cy: 0.95 + cos(st * twoPi / 9.5) * 0.07 * yAmp,
-                         radius: w * 0.30)
-
-                    // Progress as light: a soft fill that grows left→right with
-                    // the transfer, so "how far along" is legible at a glance.
-                    if tp > 0.005 {
-                        RoundedRectangle(cornerRadius: h * 0.5, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: animPrimary.opacity(glow * 0.85), location: 0),
-                                        .init(color: animPrimary.opacity(glow * 0.55), location: 0.8),
-                                        .init(color: .clear, location: 1.0),
-                                    ],
-                                    startPoint: .leading, endPoint: .trailing
-                                )
-                            )
-                            .frame(width: max(w * 0.12, w * tp), height: h * 0.5)
-                            .position(x: max(w * 0.12, w * tp) / 2, y: h * 0.95)
-                    }
-                }
-                .compositingGroup()
-                .blur(radius: blurR)
-                .scaleEffect(x: 1.0, y: revealed ? 1.0 : 0.0, anchor: .bottom)
-                .opacity(revealed ? 1.0 : 0.0)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .clear, location: topMaskCutoff),
-                            .init(color: .black.opacity(0.3), location: topMaskCutoff + 0.25),
-                            .init(color: .black.opacity(0.7), location: 0.6),
-                            .init(color: .black, location: 0.75),
-                            .init(color: .black, location: 1.0),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay {
-                    edgeLight(width: w, height: h, glow: aurora, progress: tp)
-                        .opacity(revealed ? 1 : 0)
-                }
-            }
-        }
-        .onAppear {
-            animPrimary = palette.primary
-            animSecondary = palette.secondary
-            animTertiary = palette.tertiary
-            animIntensity = intensity
-            animTP = transferProgress
-            // Rises with the shell, not after it: same moment, same length.
-            withAnimation(.easeOut(duration: 0.3)) {
-                revealed = true
-            }
-        }
-        // The light changes colour on the shell's beat (TransferPopupView.stateSpring),
-        // so a state change ends everywhere at once.
-        .onChange(of: palette.primary) { _, new in
-            withAnimation(.easeInOut(duration: 0.3)) { animPrimary = new }
-        }
-        .onChange(of: palette.secondary) { _, new in
-            withAnimation(.easeInOut(duration: 0.3)) { animSecondary = new }
-        }
-        .onChange(of: palette.tertiary) { _, new in
-            withAnimation(.easeInOut(duration: 0.3)) { animTertiary = new }
-        }
-        .onChange(of: intensity) { _, new in
-            withAnimation(.easeInOut(duration: 0.3)) { animIntensity = new }
-        }
-        // Progress follows the data closely; a long ease made the light lag the bar.
-        .onChange(of: transferProgress) { _, new in
-            withAnimation(.easeOut(duration: 0.2)) { animTP = new }
-        }
-    }
-
-    /// The shell's edge, lit by the aurora: a faint hairline all round, the
-    /// palette colour strongest along the bottom where the light pools, a soft
-    /// bloom behind it, and during a transfer a bright comet on the bottom
-    /// edge sitting exactly where the progress fill ends.
-    private func edgeLight(width w: CGFloat, height h: CGFloat, glow: Double, progress tp: Double) -> some View {
-        let shape = TransferPopupView.islandShape
-        let bottomHalf = LinearGradient(
-            stops: [.init(color: .clear, location: 0.35), .init(color: .black, location: 0.8)],
-            startPoint: .top, endPoint: .bottom
-        )
-        // The rim belongs to the part of the shell below the screen edge: it
-        // fades out toward the top, so no line runs along the screen edge or
-        // around the ears where the shell flows out of it.
-        let topCut = min(0.6, max(0.04, notchInset / max(h, 1)))
-        let belowScreenEdge = LinearGradient(
-            stops: [.init(color: .clear, location: 0), .init(color: .clear, location: topCut),
-                    .init(color: .black, location: min(1, topCut + 0.3))],
-            startPoint: .top, endPoint: .bottom
-        )
-        return ZStack {
-            // Hairline: the shell has an edge even with the light off.
-            shape.stroke(Color.white.opacity(0.10), lineWidth: 2)
-
-            // Colour picked up from the light below.
-            shape.stroke(
+        GeometryReader { geo in
+            let h = geo.size.height
+            let shape = TransferPopupView.islandShape
+            let bottomEdge = LinearGradient(
+                stops: [.init(color: .clear, location: 0.55), .init(color: .black, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+            ZStack {
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.15),
-                        .init(color: animSecondary.opacity(0.45 * glow), location: 0.6),
-                        .init(color: animPrimary.opacity(0.95 * glow), location: 1.0),
+                        .init(color: color.opacity(0.55 * level), location: 0),
+                        .init(color: color.opacity(0.16 * level), location: 0.45),
+                        .init(color: .clear, location: 1),
                     ],
-                    startPoint: .top, endPoint: .bottom
-                ),
-                lineWidth: 3
-            )
-
-            // Bloom of that edge, bottom only.
-            shape.stroke(animPrimary.opacity(0.7 * glow), lineWidth: 6)
-                .blur(radius: 7)
-                .mask(bottomHalf)
-
-            // Progress comet: a bright head on the bottom edge at the fill's end.
-            if tp > 0.005 {
-                let head = min(max(tp, 0.06), 0.98)
-                let comet = LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: max(0, head - 0.16)),
-                        .init(color: animSecondary.opacity(0.9), location: max(0, head - 0.03)),
-                        .init(color: .white.opacity(0.95), location: head),
-                        .init(color: .clear, location: min(1, head + 0.02)),
-                    ],
-                    startPoint: .leading, endPoint: .trailing
+                    startPoint: .bottom, endPoint: .top
                 )
-                shape.stroke(comet, lineWidth: 5)
-                    .mask(bottomHalf)
-                shape.stroke(comet, lineWidth: 12)
-                    .blur(radius: 6)
-                    .mask(bottomHalf)
+                .frame(height: min(h * 0.6, 96))
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .blur(radius: 14)
+                shape.stroke(color.opacity(0.9 * level), lineWidth: 2.5)
+                    .mask(bottomEdge)
+                shape.stroke(color.opacity(0.55 * level), lineWidth: 12)
+                    .blur(radius: 8)
+                    .mask(bottomEdge)
             }
+            .frame(width: geo.size.width, height: h)
+            .clipShape(shape)
+            .blendMode(.plusLighter)
         }
-        // Strokes are centred on the outline (doubled widths above); clipping
-        // to the shell keeps the inner half, i.e. a border drawn inside.
-        .frame(width: w, height: h)
-        .clipShape(shape)
-        .mask(belowScreenEdge)
+        .onAppear { light(tone) }
+        .onChange(of: tone) { _, new in light(new) }
     }
 
-    private func blob(
-        color: Color, opacity: Double,
-        cx: Double, cy: Double, radius: CGFloat
-    ) -> some View {
-        RadialGradient(
-            colors: [color.opacity(opacity), .clear],
-            center: UnitPoint(x: cx, y: cy),
-            startRadius: 0,
-            endRadius: radius
-        )
-        .blendMode(.plusLighter)
+    private func light(_ tone: Tone) {
+        settle?.cancel()
+        guard tone != .none else {
+            withAnimation(.easeOut(duration: 0.25)) { level = 0 }
+            return
+        }
+        let new: Color = tone == .success ? .green : .red
+        // From dark the colour is just set; lit, it crossfades.
+        if level < 0.01 { color = new } else { withAnimation(.easeOut(duration: 0.2)) { color = new } }
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.3)) { level = 0.45 }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.14)) { level = 1 }
+        settle = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(170))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.9)) { level = 0.35 }
+        }
     }
 }
 

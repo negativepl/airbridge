@@ -72,6 +72,9 @@ struct AirbridgeApp: App {
         filesBrowser.configure(connectionService: connection, fileTransferService: fileTransfer)
         hotkey.configure(connectionService: connection, fileTransferService: fileTransfer)
         TransferPopup.shared.configure(connectionService: connection, fileTransferService: fileTransfer, clipboardService: clipboard)
+        #if DEBUG
+        IslandDebugRecorder.simulate = { [weak fileTransfer] kind in fileTransfer?.debugSimulate(kind) }
+        #endif
         connection.registerHandlers(clipboard: clipboard, fileTransfer: fileTransfer, gallery: gallery, sms: sms, files: filesBrowser, notifications: notifications)
         connection.mirrorService = mirror
         connection.pairingService = pairing

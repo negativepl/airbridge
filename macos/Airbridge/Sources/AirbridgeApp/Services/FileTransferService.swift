@@ -1219,3 +1219,37 @@ final class FileTransferService: MessageHandler {
     }
 }
 
+
+#if DEBUG
+// Debug-only island states without a phone (IslandDebugRecorder "sim:…"):
+// "transfer" runs a 1.6 s fake send to completion, "failed" shows the
+// broken-off state. Same properties the real paths set.
+extension FileTransferService {
+    func debugSimulate(_ kind: String) {
+        TransferPopup.shared.show()
+        fileTransferFileName = "Zdjęcie 2026-11-28.heic"
+        isReceivingFile = false
+        switch kind {
+        case "transfer":
+            Task { @MainActor in
+                for step in 1...40 {
+                    fileTransferProgress = Double(step) / 40
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+                try? await Task.sleep(for: .seconds(2))
+                fileTransferProgress = 0
+                TransferPopup.shared.hide(delay: 0)
+            }
+        case "failed":
+            isFailed = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2.5))
+                isFailed = false
+                TransferPopup.shared.hide(delay: 0)
+            }
+        default:
+            break
+        }
+    }
+}
+#endif
