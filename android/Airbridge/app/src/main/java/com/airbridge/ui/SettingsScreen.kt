@@ -708,6 +708,20 @@ private fun PairedDeviceCard(
     // with a bin, then the confirmation asks; cancelling slides it back.
     val swipe = rememberSwipeToDismissBoxState()
     LaunchedEffect(showConfirm) { if (!showConfirm) swipe.reset() }
+    // A tick as the swipe crosses the threshold (the bin grows): the stock
+    // gesture-threshold haptic going in, a lighter segment tick backing out.
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lastTarget by remember { mutableStateOf(swipe.targetValue) }
+    LaunchedEffect(swipe.targetValue) {
+        val armed = swipe.targetValue == SwipeToDismissBoxValue.EndToStart
+        if (swipe.targetValue != lastTarget) {
+            haptic.performHapticFeedback(
+                if (armed) androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate
+                else androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick
+            )
+        }
+        lastTarget = swipe.targetValue
+    }
     val removeLabel = stringResource(R.string.pairing_remove)
 
     // The paired Mac the way Home shows it: its wallpaper cut into the link
@@ -751,40 +765,14 @@ private fun PairedDeviceCard(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.size(64.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(if (isConnected) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (wallpaper != null) {
-                        Image(
-                            bitmap = wallpaper,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.LaptopMac,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 2.dp, y = 2.dp)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .border(3.dp, MaterialTheme.colorScheme.cardContainer, CircleShape)
-                        .background(if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-                        // The dot is the only status cue, so it carries the words.
-                        .semantics { contentDescription = statusLabel }
+            // The same picture as Home's Mac card: the wallpaper in the link
+            // shape with the green dot in the cookie's valley.
+            Box(modifier = Modifier.semantics { contentDescription = statusLabel }) {
+                com.airbridge.ui.home.MacPicture(
+                    wallpaperBase64 = null,
+                    state = if (isConnected) com.airbridge.ui.home.MacLinkState.Connected else com.airbridge.ui.home.MacLinkState.Offline,
+                    size = 64.dp,
+                    bitmap = wallpaper
                 )
             }
             Spacer(Modifier.width(16.dp))
