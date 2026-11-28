@@ -374,10 +374,8 @@ struct TransferPopupView: View {
         return full
     }
 
-    /// Developer switch while the two shelf looks are compared:
-    /// `defaults write com.airbridge.macos islandShelfLook glass|light`.
-    @AppStorage("islandShelfLook") private var shelfLook = "glass"
-    private var shelfGlass: Bool { state == .shelf && shelfLook == "glass" }
+    /// The shelf's shell is glass (the desktop shows through its lower part).
+    private var shelfGlass: Bool { state == .shelf }
 
     /// Liquid Glass under a black veil that is opaque at the notch and thins
     /// out toward the bottom edge.
@@ -509,7 +507,6 @@ struct TransferPopupView: View {
                     intensity: intensity(for: state),
                     notchInset: notchInset,
                     transferProgress: transferProgress,
-                    clean: state == .shelf && !shelfGlass,
                     reduceMotion: reduceMotion
                 )
                 .opacity(shelfGlass ? 0 : 1)
@@ -568,7 +565,10 @@ struct TransferPopupView: View {
                     .frame(width: islandSize.width + Self.islandShape.earRadius * 2, height: 120)
                     .offset(y: -120)
             }
-            .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+            // No shadow on the glass shelf: it would reach past the window's
+            // padding and get cut into a square at the bottom and the sides
+            // (the shelf fills the window's height); the glass has its own edge.
+            .shadow(color: .black.opacity(shelfGlass ? 0 : 0.35), radius: 24, y: 10)
         }
         // Rejection / failure shake: sideways only. No rotation — Liquid
         // Glass renders mirrored artefacts when rotated, and a tilt pushed
@@ -1236,15 +1236,9 @@ private struct TransferStateEffects: View {
     let intensity: Double
     let notchInset: CGFloat
     let transferProgress: Double
-    /// Clean light instead of the coloured aurora: the shell stays black and
-    /// only its bottom edge catches a white light (a soft band just inside
-    /// the edge and a bright rim that fades out toward the corners).
-    var clean: Bool = false
     var reduceMotion: Bool = false
 
     @State private var revealed: Bool = false
-    /// 0 = aurora, 1 = clean light; animated, so a state change crossfades.
-    @State private var animClean: Double = 0
     @State private var animPrimary: Color = .blue
     @State private var animSecondary: Color = .cyan
     @State private var animTertiary: Color = .purple
@@ -1267,9 +1261,8 @@ private struct TransferStateEffects: View {
             let yAmp = 1.0
             let breathe = reduceMotion ? 1.0 : 1.0 + sin(t * twoPi * 0.35) * 0.08   // gentle 0.35 Hz
             let glow = animIntensity * breathe
-            let aurora = glow * (1 - animClean)
+            let aurora = glow
             let blurR = 22.0
-            let cleanGlow = animClean
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -1334,12 +1327,6 @@ private struct TransferStateEffects: View {
                     edgeLight(width: w, height: h, glow: aurora, progress: tp)
                         .opacity(revealed ? 1 : 0)
                 }
-                .overlay {
-                    if animClean > 0.001 {
-                        cleanLight(width: w, height: h, time: reduceMotion ? 0 : t, strength: cleanGlow)
-                            .opacity(revealed ? 1 : 0)
-                    }
-                }
             }
         }
         .onAppear {
@@ -1348,7 +1335,6 @@ private struct TransferStateEffects: View {
             animTertiary = palette.tertiary
             animIntensity = intensity
             animTP = transferProgress
-            animClean = clean ? 1 : 0
             // Rises with the shell, not after it: same moment, same length.
             withAnimation(.easeOut(duration: 0.3)) {
                 revealed = true
@@ -1364,9 +1350,6 @@ private struct TransferStateEffects: View {
         }
         .onChange(of: palette.tertiary) { _, new in
             withAnimation(.easeInOut(duration: 0.3)) { animTertiary = new }
-        }
-        .onChange(of: clean) { _, new in
-            withAnimation(.easeInOut(duration: 0.3)) { animClean = new ? 1 : 0 }
         }
         .onChange(of: intensity) { _, new in
             withAnimation(.easeInOut(duration: 0.3)) { animIntensity = new }
@@ -1442,73 +1425,6 @@ private struct TransferStateEffects: View {
         .frame(width: w, height: h)
         .clipShape(shape)
         .mask(belowScreenEdge)
-    }
-
-    /// How bright the clean light is at `x` (0…1 along the bottom edge) at
-    /// time `t`. A few soft sources sit along the edge; each swells and
-    /// fades and widens in its own rhythm, built from sines of unrelated
-    /// periods so the whole never repeats visibly, and nothing travels
-    /// (they barely move). Zero at the corners.
-    private static func cleanLightLevel(at x: Double, time t: Double) -> Double {
-        // (position, width, phase) per source; periods between ~5 and ~13 s.
-        let sources: [(Double, Double, Double)] = [(0.2, 0.13, 0.0), (0.43, 0.17, 1.7), (0.62, 0.12, 3.1), (0.82, 0.14, 4.6)]
-        var level = 0.0
-        for (i, (base, width, phase)) in sources.enumerated() {
-            let k = Double(i) + 1
-            let swell = (sin(t / (5.3 + k * 1.9) * 2 * .pi + phase)
-                         + sin(t / (8.1 + k * 1.3) * 2 * .pi + phase * 1.6)
-                         + sin(t / (12.7 - k * 0.9) * 2 * .pi + phase * 0.7)) / 3   // −1…1
-            let amplitude = 0.35 + 0.65 * (swell * 0.5 + 0.5)
-            let w = width * (0.8 + 0.35 * (sin(t / (6.7 + k) * 2 * .pi + phase * 2) * 0.5 + 0.5))
-            let centre = base + 0.012 * sin(t / (9.3 + k * 2.1) * 2 * .pi + phase)
-            let d = (x - centre) / w
-            level += amplitude * exp(-d * d)
-        }
-        let corners = pow(max(0, sin(.pi * x)), 0.8)
-        return min(1, level * 0.85) * corners
-    }
-
-    /// The clean light: black shell, white light caught by the bottom edge
-    /// only. A soft band rising a little from the edge and a bright rim on
-    /// it, both shaped along the edge by `cleanLightLevel`.
-    private func cleanLight(width w: CGFloat, height h: CGFloat, time t: Double, strength: Double) -> some View {
-        let shape = TransferPopupView.islandShape
-        let samples = 32
-        let along = LinearGradient(
-            stops: (0...samples).map { i in
-                let x = Double(i) / Double(samples)
-                return .init(color: .black.opacity(Self.cleanLightLevel(at: x, time: t)), location: x)
-            },
-            startPoint: .leading, endPoint: .trailing
-        )
-        let bottomEdge = LinearGradient(
-            stops: [.init(color: .clear, location: 0.7), .init(color: .black, location: 1)],
-            startPoint: .top, endPoint: .bottom
-        )
-        return ZStack {
-            // Band of light just inside the bottom edge.
-            LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(0.4 * strength), location: 0),
-                    .init(color: .white.opacity(0.12 * strength), location: 0.4),
-                    .init(color: .clear, location: 1),
-                ],
-                startPoint: .bottom, endPoint: .top
-            )
-            .frame(height: min(h * 0.32, 70))
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .blur(radius: 10)
-            // Bright rim on the edge itself, and its bloom.
-            shape.stroke(Color.white.opacity(0.85 * strength), lineWidth: 2.5)
-                .mask(bottomEdge)
-            shape.stroke(Color.white.opacity(0.65 * strength), lineWidth: 12)
-                .blur(radius: 8)
-                .mask(bottomEdge)
-        }
-        .frame(width: w, height: h)
-        .mask(along)
-        .clipShape(shape)
-        .blendMode(.plusLighter)
     }
 
     private func blob(
