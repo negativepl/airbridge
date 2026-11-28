@@ -1227,10 +1227,7 @@ private struct TransferStateEffects: View {
             let glow = animIntensity * breathe
             let aurora = glow * (1 - animClean)
             let blurR = 22.0
-            // Where the clean light is brightest along the bottom edge: it
-            // drifts slowly, like a reflection on glass, never parked.
-            let lightX = reduceMotion ? 0.5 : 0.5 + sin(t * twoPi / 9.0) * 0.16
-            let cleanGlow = animClean * breathe
+            let cleanGlow = animClean
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -1297,7 +1294,7 @@ private struct TransferStateEffects: View {
                 }
                 .overlay {
                     if animClean > 0.001 {
-                        cleanLight(width: w, height: h, x: lightX, strength: cleanGlow)
+                        cleanLight(width: w, height: h, time: reduceMotion ? 0 : t, strength: cleanGlow)
                             .opacity(revealed ? 1 : 0)
                     }
                 }
@@ -1405,17 +1402,41 @@ private struct TransferStateEffects: View {
         .mask(belowScreenEdge)
     }
 
+    /// How bright the clean light is at `x` (0…1 along the bottom edge) at
+    /// time `t`. A few soft sources sit along the edge; each swells and
+    /// fades and widens in its own rhythm, built from sines of unrelated
+    /// periods so the whole never repeats visibly, and nothing travels
+    /// (they barely move). Zero at the corners.
+    private static func cleanLightLevel(at x: Double, time t: Double) -> Double {
+        // (position, width, phase) per source; periods between ~5 and ~13 s.
+        let sources: [(Double, Double, Double)] = [(0.2, 0.13, 0.0), (0.43, 0.17, 1.7), (0.62, 0.12, 3.1), (0.82, 0.14, 4.6)]
+        var level = 0.0
+        for (i, (base, width, phase)) in sources.enumerated() {
+            let k = Double(i) + 1
+            let swell = (sin(t / (5.3 + k * 1.9) * 2 * .pi + phase)
+                         + sin(t / (8.1 + k * 1.3) * 2 * .pi + phase * 1.6)
+                         + sin(t / (12.7 - k * 0.9) * 2 * .pi + phase * 0.7)) / 3   // −1…1
+            let amplitude = 0.35 + 0.65 * (swell * 0.5 + 0.5)
+            let w = width * (0.8 + 0.35 * (sin(t / (6.7 + k) * 2 * .pi + phase * 2) * 0.5 + 0.5))
+            let centre = base + 0.012 * sin(t / (9.3 + k * 2.1) * 2 * .pi + phase)
+            let d = (x - centre) / w
+            level += amplitude * exp(-d * d)
+        }
+        let corners = pow(max(0, sin(.pi * x)), 0.8)
+        return min(1, level * 0.85) * corners
+    }
+
     /// The clean light: black shell, white light caught by the bottom edge
-    /// only. A soft band rising a little from the edge, a bright rim on it,
-    /// both strongest around `x` and gone well before the corners.
-    private func cleanLight(width w: CGFloat, height h: CGFloat, x: Double, strength: Double) -> some View {
+    /// only. A soft band rising a little from the edge and a bright rim on
+    /// it, both shaped along the edge by `cleanLightLevel`.
+    private func cleanLight(width w: CGFloat, height h: CGFloat, time t: Double, strength: Double) -> some View {
         let shape = TransferPopupView.islandShape
+        let samples = 32
         let along = LinearGradient(
-            stops: [
-                .init(color: .clear, location: max(0, x - 0.42)),
-                .init(color: .black, location: x),
-                .init(color: .clear, location: min(1, x + 0.42)),
-            ],
+            stops: (0...samples).map { i in
+                let x = Double(i) / Double(samples)
+                return .init(color: .black.opacity(Self.cleanLightLevel(at: x, time: t)), location: x)
+            },
             startPoint: .leading, endPoint: .trailing
         )
         let bottomEdge = LinearGradient(
