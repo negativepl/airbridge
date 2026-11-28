@@ -93,96 +93,107 @@ struct IslandShelfView: View {
     let isTargeted: Bool
     let onSend: () -> Void
 
+    /// One grid for the whole shelf: 16 pt from the glass edge on every side
+    /// (the pill pads 12, this 4), 10 pt between the three rows, and the
+    /// title, the first thumbnail and the Close button on one leading edge.
+    static let inset: CGFloat = 4
+    static let rowSpacing: CGFloat = 10
+    static let thumbnail: CGFloat = 64
+    static let buttonHeight: CGFloat = 32
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L10n.shelfTitle)
-                    .font(.ab(.callout, weight: .semibold))
-                if !store.items.isEmpty {
-                    Text(summary)
-                        .font(.ab(.footnote, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                }
-                Spacer(minLength: 8)
-                if !store.items.isEmpty {
-                    Button(L10n.shelfClear) { store.clear() }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
-                }
-            }
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            header
+            files
+            footer
+        }
+        .padding(Self.inset)
+    }
 
-            ZStack {
-                if store.items.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "tray")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
-                        Text(isTargeted ? L10n.shelfReleaseToAdd : L10n.shelfEmpty)
-                            .font(.ab(.subheadline, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .contentTransition(.opacity)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 10) {
-                            ForEach(store.items) { item in
-                                ShelfTile(item: item) { store.remove(item) }
-                                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                            }
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.top, 6)
-                    }
-                    .scrollIndicators(.never)
-                }
+    // Title and count on the left, Clear on the right, on one baseline.
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(L10n.shelfTitle)
+                .font(.ab(.callout, weight: .semibold))
+            if !store.items.isEmpty {
+                Text(summary)
+                    .font(.ab(.footnote, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                // A file over a shelf that already holds some: the drop area is outlined.
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                    .opacity(isTargeted ? 1 : 0)
-            }
-            .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
-
-            HStack(spacing: 10) {
-                // Close sits apart from "Clear" (top right): one puts the shelf
-                // away with its files, the other empties it.
-                Button(L10n.close) { TransferPopup.shared.closeShelf() }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                Spacer(minLength: 8)
-                if !isConnected {
-                    Text(L10n.noDeviceConnected)
-                        .font(.ab(.footnote, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                // Island-style glass (as the island's own buttons): the system
-                // prominent style turns grey in a panel of an inactive app and
-                // reads as disabled.
-                let canSend = !store.items.isEmpty && isConnected
-                Button(action: onSend) {
-                    Text(L10n.shelfSend)
-                        .font(.ab(.subheadline, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 32)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(
-                    canSend ? .regular.tint(Color.accentColor).interactive() : .regular,
-                    in: .capsule
-                )
-                .opacity(canSend ? 1 : 0.45)
-                .disabled(!canSend)
+            Spacer(minLength: 8)
+            if !store.items.isEmpty {
+                Button(L10n.shelfClear) { store.clear() }
+                    .buttonStyle(.plain)
+                    .font(.ab(.footnote, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
+        .frame(height: 20)
+    }
+
+    private var files: some View {
+        ZStack {
+            if store.items.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "tray")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(isTargeted ? L10n.shelfReleaseToAdd : L10n.shelfEmpty)
+                        .font(.ab(.subheadline, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(store.items) { item in
+                            ShelfTile(item: item, size: Self.thumbnail) { store.remove(item) }
+                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        }
+                    }
+                    // Room for the remove badges, which stick out of the
+                    // thumbnails' top-right corners; none on the leading side,
+                    // so the first thumbnail lines up with the title.
+                    .padding(.top, 7)
+                    .padding(.trailing, 7)
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // A file over a shelf that already holds some: the drop area is outlined.
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .padding(-4)
+                .opacity(isTargeted && !store.items.isEmpty ? 1 : 0)
+        }
+        .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
+    }
+
+    // Two buttons of one height, vertically centred: Close (plain glass) at
+    // the leading edge, Send (accent glass) at the trailing one. Close sits
+    // apart from Clear: one puts the shelf away with its files, the other
+    // empties it.
+    private var footer: some View {
+        let canSend = !store.items.isEmpty && isConnected
+        return HStack(alignment: .center, spacing: 10) {
+            ShelfCapsuleButton(title: L10n.close, height: Self.buttonHeight) {
+                TransferPopup.shared.closeShelf()
+            }
+            Spacer(minLength: 8)
+            if !isConnected {
+                Text(L10n.noDeviceConnected)
+                    .font(.ab(.footnote, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            ShelfCapsuleButton(title: L10n.shelfSend, height: Self.buttonHeight, prominent: true, enabled: canSend, action: onSend)
+        }
     }
 
     private var summary: String {
@@ -191,8 +202,38 @@ struct IslandShelfView: View {
     }
 }
 
+/// The shelf's text buttons, in the island's glass (as its round buttons):
+/// the system bordered / prominent styles turn grey in a panel of an inactive
+/// app and read as disabled.
+private struct ShelfCapsuleButton: View {
+    let title: String
+    let height: CGFloat
+    var prominent = false
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.ab(.subheadline, weight: .semibold))
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .padding(.horizontal, 16)
+                .frame(height: height)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            prominent && enabled ? .regular.tint(Color.accentColor).interactive() : .regular.interactive(),
+            in: .capsule
+        )
+        .opacity(enabled ? 1 : 0.45)
+        .disabled(!enabled)
+    }
+}
+
 private struct ShelfTile: View {
     let item: ShelfItem
+    let size: CGFloat
     let onRemove: () -> Void
 
     var body: some View {
@@ -200,26 +241,27 @@ private struct ShelfTile: View {
             Image(nsImage: item.thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable()
                 .scaledToFit()
-                .frame(width: 56, height: 56)
-                .clipShape(.rect(cornerRadius: 6, style: .continuous))
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    Button(action: onRemove) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color(white: 0.35))
+                    }
+                    .buttonStyle(.plain)
+                    // Centred on the thumbnail's corner.
+                    .offset(x: 7, y: -7)
+                    .help(L10n.remove)
+                    .accessibilityLabel(L10n.remove)
+                }
             Text(item.url.lastPathComponent)
                 .font(.ab(.caption, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 72)
-        }
-        .overlay(alignment: .topTrailing) {
-            Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Color(white: 0.35))
-            }
-            .buttonStyle(.plain)
-            .offset(x: -2, y: -6)
-            .help(L10n.remove)
-            .accessibilityLabel(L10n.remove)
+                .frame(width: size)
         }
         .help(item.url.lastPathComponent)
     }
