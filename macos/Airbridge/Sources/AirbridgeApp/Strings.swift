@@ -48,6 +48,24 @@ enum L10n {
     static var openAirbridge: String { isPL ? "Otwórz AirBridge" : "Open AirBridge" }
     static var connectedToDevice: String { isPL ? "Połączono z" : "Connected to" }
     static var dropFileHere: String { isPL ? "Upuść plik tutaj" : "Drop file here" }
+    static var shelfTitle: String { isPL ? "Półka" : "Shelf" }
+    static var shelfClear: String { isPL ? "Wyczyść" : "Clear" }
+    static var shelfEmpty: String { isPL ? "Przeciągnij pliki tutaj" : "Drag files here" }
+    static var shelfReleaseToAdd: String { isPL ? "Upuść, aby dodać do półki" : "Release to add to the shelf" }
+    static var shelfSend: String { isPL ? "Wyślij na telefon" : "Send to Phone" }
+    static var shelfSetting: String { isPL ? "Półka na pliki pod notchem" : "File shelf under the notch" }
+    static var shelfSettingFooter: String {
+        isPL ? "Wyspa pod notchem lub na środku górnej krawędzi ekranu. Najedź na nią, aby ją odsłonić, a kliknij lub przeciągnij nad nią plik, aby otworzyć półkę. Skrót także otwiera półkę."
+             : "The island under the notch, or at the centre of the top edge of the screen. Hover to reveal it; click it or drag a file over it to open the shelf. The shortcut opens the shelf as well."
+    }
+    static var remove: String { isPL ? "Usuń" : "Remove" }
+    static func filesCount(_ n: Int) -> String {
+        guard isPL else { return n == 1 ? "1 file" : "\(n) files" }
+        let mod10 = n % 10, mod100 = n % 100
+        if n == 1 { return "1 plik" }
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) pliki" }
+        return "\(n) plików"
+    }
     static var noDeviceConnected: String { isPL ? "Brak połączenia z urządzeniem" : "No device connected" }
 
     // Clipboard receipt shown in the transfer popup
@@ -77,7 +95,7 @@ enum L10n {
     static var clipboardReceiptSetting: String {
         isPL ? "Pokazuj odebraną zawartość schowka" : "Show received clipboard content"
     }
-    static var quickDropShortcut: String { isPL ? "Skrót Quick Drop" : "Quick Drop shortcut" }
+    static var quickDropShortcut: String { "Quick Drop" }
     static var pressNewShortcut: String { isPL ? "Naciśnij nowy skrót..." : "Press new shortcut..." }
     static var resetToDefault: String { isPL ? "Przywróć domyślny" : "Reset to default" }
 }

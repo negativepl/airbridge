@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage("launchAtLogin") private var launchAtLogin = false
     @AppStorage("playSound") private var playSound = true
     @AppStorage("clipboardReceipt") private var clipboardReceipt = true
+    @AppStorage(IslandShelfSettings.enabledKey) private var shelfEnabled = true
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
     @AppStorage("showInDock") private var showInDock = false
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
@@ -281,6 +282,10 @@ struct SettingsView: View {
 
     private var quickDropSection: some View {
         Section {
+            Toggle(L10n.shelfSetting, isOn: $shelfEnabled)
+                .onChange(of: shelfEnabled) { _, _ in
+                    IslandShelfTrigger.shared.refresh()
+                }
             LabeledContent(L10n.isPL ? "Dostęp do Dostępności" : "Accessibility Access") {
                 HStack(spacing: 10) {
                     Label {
@@ -329,8 +334,9 @@ struct SettingsView: View {
         } header: {
             Text(L10n.quickDropShortcut)
         } footer: {
-            Text(L10n.isPL ? "Skrót działa w całym systemie tylko z dostępem do Dostępności."
-                           : "The shortcut works system-wide only with Accessibility access.")
+            Text((shelfEnabled ? L10n.shelfSettingFooter + " " : "")
+                 + (L10n.isPL ? "Skrót działa w całym systemie tylko z dostępem do Dostępności."
+                              : "The shortcut works system-wide only with Accessibility access."))
                 .foregroundStyle(.secondary)
         }
     }

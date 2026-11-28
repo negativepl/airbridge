@@ -26,20 +26,22 @@ enum TransferPopupState: Equatable {
     case callInProgress(caller: String, startedAt: Date, headphonesMoved: Bool)
     /// This Mac asked the phone for a scan (`isScan`) or a photo and waits for it.
     case captureWaiting(isScan: Bool)
+    /// The file shelf: files waiting to go to the phone (see `ShelfStore`).
+    case shelf
 
     /// States the popup may leave on its own: nothing is in flight, so the
     /// idle countdown (with its hover pause) applies. A clipboard receipt is a
     /// notice, not a job — it must never hold the island open.
     var autoHides: Bool {
         switch self {
-        case .idle, .clipboardReceived: return true
+        case .idle, .clipboardReceived, .shelf: return true
         default: return false
         }
     }
 
     var filename: String {
         switch self {
-        case .idle, .headphonePrompt, .clipboardReceived, .incomingCall, .callInProgress, .captureWaiting:
+        case .idle, .headphonePrompt, .clipboardReceived, .incomingCall, .callInProgress, .captureWaiting, .shelf:
             return ""
         case .incoming(let f, _),
              .waiting(let f),

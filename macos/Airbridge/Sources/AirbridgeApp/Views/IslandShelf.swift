@@ -1,0 +1,605 @@
+import AppKit
+import SwiftUI
+@preconcurrency import QuickLookThumbnailing
+
+// MARK: - Settings
+
+/// The file shelf under the notch (hover to peek, click or drag a file to
+/// open). Off: the island and Quick Drop behave as before — a drop sends at once.
+enum IslandShelfSettings {
+    static let enabledKey = "islandShelfEnabled"
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+    }
+    /// Height of the open shelf (the shell, without the notch inset).
+    static let shelfHeight: CGFloat = 214
+}
+
+// MARK: - Shelf store
+
+/// One file waiting on the shelf. Only the reference is kept: nothing is
+/// copied, the file goes out from where it lies.
+@Observable
+@MainActor
+final class ShelfItem: Identifiable {
+    let id = UUID()
+    let url: URL
+    let size: Int64
+    var thumbnail: NSImage?
+
+    init(url: URL, size: Int64) {
+        self.url = url
+        self.size = size
+    }
+}
+
+/// Files put on the shelf. They stay there when the island closes, until they
+/// are sent or removed.
+@Observable
+@MainActor
+final class ShelfStore {
+    static let shared = ShelfStore()
+    private(set) var items: [ShelfItem] = []
+
+    var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+
+    /// Adds regular files; folders and duplicates are skipped.
+    func add(_ urls: [URL]) {
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true else { continue }
+            let standard = url.standardizedFileURL
+            guard !items.contains(where: { $0.url.standardizedFileURL == standard }) else { continue }
+            let item = ShelfItem(url: url, size: Int64(values?.fileSize ?? 0))
+            items.append(item)
+            loadThumbnail(for: item)
+        }
+    }
+
+    func remove(_ item: ShelfItem) {
+        items.removeAll { $0.id == item.id }
+    }
+
+    func clear() { items.removeAll() }
+
+    /// Sends everything through the transfer queue (one offer per file) and
+    /// empties the shelf.
+    func sendAll(using fileTransferService: FileTransferService) {
+        let urls = items.map(\.url)
+        items.removeAll()
+        for url in urls { fileTransferService.sendFile(url: url) }
+    }
+
+    private func loadThumbnail(for item: ShelfItem) {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let request = QLThumbnailGenerator.Request(
+            fileAt: item.url,
+            size: CGSize(width: 56, height: 56),
+            scale: scale,
+            representationTypes: .all
+        )
+        Task { @MainActor in
+            guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
+            item.thumbnail = representation.nsImage
+        }
+    }
+}
+
+// MARK: - Shelf view (inside the island's glass pill)
+
+struct IslandShelfView: View {
+    let store: ShelfStore
+    let isConnected: Bool
+    let isTargeted: Bool
+    let onSend: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(L10n.shelfTitle)
+                    .font(.ab(.callout, weight: .semibold))
+                if !store.items.isEmpty {
+                    Text(summary)
+                        .font(.ab(.footnote, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength: 8)
+                if !store.items.isEmpty {
+                    Button(L10n.shelfClear) { store.clear() }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
+            }
+
+            ZStack {
+                if store.items.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "tray")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(isTargeted ? L10n.shelfReleaseToAdd : L10n.shelfEmpty)
+                            .font(.ab(.subheadline, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(store.items) { item in
+                                ShelfTile(item: item) { store.remove(item) }
+                                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.top, 6)
+                    }
+                    .scrollIndicators(.never)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                // A file over a shelf that already holds some: the drop area is outlined.
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .opacity(isTargeted ? 1 : 0)
+            }
+            .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
+
+            HStack(spacing: 10) {
+                if !isConnected {
+                    Text(L10n.noDeviceConnected)
+                        .font(.ab(.footnote, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                // Island-style glass (as the island's own buttons): the system
+                // prominent style turns grey in a panel of an inactive app and
+                // reads as disabled.
+                let canSend = !store.items.isEmpty && isConnected
+                Button(action: onSend) {
+                    Text(L10n.shelfSend)
+                        .font(.ab(.subheadline, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(
+                    canSend ? .regular.tint(Color.accentColor).interactive() : .regular,
+                    in: .capsule
+                )
+                .opacity(canSend ? 1 : 0.45)
+                .disabled(!canSend)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+    }
+
+    private var summary: String {
+        let size = ByteCountFormatter.string(fromByteCount: store.totalSize, countStyle: .file)
+        return "\(L10n.filesCount(store.items.count)), \(size)"
+    }
+}
+
+private struct ShelfTile: View {
+    let item: ShelfItem
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(nsImage: item.thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 56, height: 56)
+                .clipShape(.rect(cornerRadius: 6, style: .continuous))
+            Text(item.url.lastPathComponent)
+                .font(.ab(.caption, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: 72)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 16))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Color(white: 0.35))
+            }
+            .buttonStyle(.plain)
+            .offset(x: -2, y: -6)
+            .help(L10n.remove)
+            .accessibilityLabel(L10n.remove)
+        }
+        .help(item.url.lastPathComponent)
+    }
+}
+
+// MARK: - Peek (hover over the notch)
+
+@Observable
+@MainActor
+final class IslandPeekModel {
+    var expanded = false
+}
+
+/// What hovering over the notch shows: the black notch grows a few points to
+/// the sides (and down), with the tray on the left and the count on the right.
+/// Without a notch: a small pill hanging from the top edge.
+struct IslandPeekView: View {
+    let model: IslandPeekModel
+    let store: ShelfStore
+    /// Notch size; `.zero` on a screen without one.
+    let notchSize: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let wing: CGFloat = 30
+    static let pillSize = CGSize(width: 140, height: 26)
+
+    static func expandedSize(notch: CGSize) -> CGSize {
+        notch.width > 0
+            ? CGSize(width: notch.width + wing * 2, height: notch.height + 4)
+            : pillSize
+    }
+
+    private var hasNotch: Bool { notchSize.width > 0 }
+
+    var body: some View {
+        let full = Self.expandedSize(notch: notchSize)
+        let collapsed = hasNotch ? notchSize : CGSize(width: full.width * 0.6, height: 0)
+        let size = model.expanded ? full : collapsed
+        ZStack(alignment: .top) {
+            IslandShape(bottomRadius: hasNotch ? 12 : 13, earRadius: hasNotch ? 8 : 6)
+                .fill(Color.black)
+            HStack(spacing: 6) {
+                Image(systemName: "tray")
+                // With a notch the two sit in the wings on either side of it.
+                if hasNotch { Spacer(minLength: 0) }
+                if !store.items.isEmpty {
+                    Text("\(store.items.count)").monospacedDigit()
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color(white: 0.78))
+            .padding(.horizontal, hasNotch ? 10 : 0)
+            .frame(height: hasNotch ? notchSize.height : full.height)
+            .frame(maxWidth: .infinity)
+            .opacity(model.expanded ? 1 : 0)
+            .animation(model.expanded ? .easeOut(duration: 0.18).delay(0.06) : .easeIn(duration: 0.1), value: model.expanded)
+        }
+        .frame(width: size.width, height: size.height)
+        // (Clicks are taken by `PeekClickView`: a SwiftUI tap gesture does not
+        // get the first click in a panel of an inactive app.)
+        // Resting, nothing is drawn (a black shape over the notch would show
+        // at its corners). Waking, it appears at once at the notch's own size,
+        // hidden behind it, and grows out; going back, it fades as it lands.
+        .opacity(model.expanded ? 1 : 0)
+        .animation(model.expanded ? .linear(duration: 0.03) : .easeIn(duration: 0.1).delay(0.14), value: model.expanded)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.26, bounce: 0.12), value: model.expanded)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+// MARK: - Trigger (hover / drag at the top edge)
+
+/// Takes the click on the peek in AppKit: first click, no activation.
+private final class PeekClickView: NSView {
+    private let onClick: () -> Void
+    init(onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+    override func mouseDown(with event: NSEvent) { onClick() }
+}
+
+/// A panel AppKit does not push below the menu bar: the peek has to sit in
+/// the notch itself.
+private final class TopEdgePanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Watches the pointer at the top centre of every screen. Resting, nothing is
+/// visible and nothing takes clicks: the monitors only read the pointer.
+/// Hover over the notch (or the top-edge strip on a screen without one) for
+/// 150 ms → the peek; click it → the shelf. A file dragged there opens the
+/// shelf at once. Over a full-screen app (see `isUsable`) the shelf stays away.
+@MainActor
+final class IslandShelfTrigger {
+    static let shared = IslandShelfTrigger()
+
+    @MainActor
+    private final class ScreenSlot {
+        let screen: NSScreen
+        let panel: NSPanel
+        let model = IslandPeekModel()
+        let notchSize: CGSize
+        init(screen: NSScreen, panel: NSPanel, notchSize: CGSize) {
+            self.screen = screen
+            self.panel = panel
+            self.notchSize = notchSize
+        }
+    }
+
+    private var monitors: [Any] = []
+    private var slots: [ScreenSlot] = []
+    private var screenObserver: Any?
+    private var hoverTask: Task<Void, Never>?
+    private var peekSlot: ScreenSlot?
+    private var pollTimer: Timer?
+    private var dragChangeCount = 0
+    private var isFileDrag = false
+
+    private init() {}
+
+    /// Starts or stops everything according to the setting.
+    func refresh() {
+        stop()
+        guard IslandShelfSettings.isEnabled else { return }
+        rebuildSlots()
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated { self?.handle(type) }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated { self?.handle(type) }
+            return event
+        }) { monitors.append(local) }
+        Diag.log("Island", "shelf trigger on: \(slots.count) screen(s), \(monitors.count) monitor(s)")
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rebuildSlots() }
+        }
+    }
+
+    func stop() {
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors.removeAll()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        hoverTask?.cancel()
+        hoverTask = nil
+        stopPolling()
+        peekSlot = nil
+        for slot in slots { slot.panel.orderOut(nil) }
+        slots.removeAll()
+    }
+
+    // MARK: Geometry
+
+    private static func notchSize(of screen: NSScreen) -> CGSize {
+        let top = screen.safeAreaInsets.top
+        // Developer check of the no-notch pill on a notched Mac:
+        // `defaults write com.airbridge.macos islandDebugNoNotch -bool true`.
+        guard top > 0, !UserDefaults.standard.bool(forKey: "islandDebugNoNotch"),
+              let left = screen.auxiliaryTopLeftArea,
+              let right = screen.auxiliaryTopRightArea else { return .zero }
+        let width = screen.frame.width - left.width - right.width
+        return width > 0 ? CGSize(width: width, height: top) : .zero
+    }
+
+    /// Where a resting pointer wakes the peek: the notch itself, or a thin
+    /// strip at the very top edge of a screen without one.
+    private func hoverZone(_ slot: ScreenSlot) -> CGRect {
+        let frame = slot.screen.frame
+        let size = slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: 200, height: 6)
+        return CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// Where a dragged file opens the shelf: more generous than the hover zone.
+    private func dragZone(_ slot: ScreenSlot) -> CGRect {
+        let frame = slot.screen.frame
+        let width = max(slot.notchSize.width, 200) + 120
+        let height = max(slot.notchSize.height, 24) + 16
+        return CGRect(x: frame.midX - width / 2, y: frame.maxY - height, width: width, height: height)
+    }
+
+    /// The peek's visible shape on screen, with a little slack for leaving it.
+    private func peekRect(_ slot: ScreenSlot) -> CGRect {
+        let frame = slot.screen.frame
+        let size = IslandPeekView.expandedSize(notch: slot.notchSize)
+        return CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
+            .insetBy(dx: -6, dy: -6)
+    }
+
+    private func slot(containing point: CGPoint) -> ScreenSlot? {
+        slots.first { NSMouseInRect(point, $0.screen.frame, false) }
+    }
+
+    /// False while the screen shows a full-screen app. Read from the window
+    /// list (owners and bounds only, no screen recording needed): a full-screen
+    /// space has a window covering the whole screen (below the notch, on a
+    /// notched one) and no Dock window. The Dock check is what tells it apart
+    /// from a zoomed window with the Dock hidden, which has the same bounds.
+    private func isUsable(_ slot: ScreenSlot) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return true }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? slot.screen.frame.height
+        let frame = slot.screen.frame
+        let screenCG = CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+        let safeTop = slot.screen.safeAreaInsets.top
+        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
+        var dockPresent = false
+        var covered = false
+        for window in list {
+            guard let boundsDict = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
+                  bounds.intersects(screenCG),
+                  let layer = window[kCGWindowLayer as String] as? Int else { continue }
+            if layer == dockLevel, window[kCGWindowOwnerName as String] as? String == "Dock" {
+                dockPresent = true
+            } else if layer == 0,
+                      abs(bounds.minX - screenCG.minX) <= 1, bounds.width >= screenCG.width - 1,
+                      bounds.maxY >= screenCG.maxY - 1, bounds.minY <= screenCG.minY + safeTop + 1 {
+                covered = true
+            }
+        }
+        return !(covered && (safeTop == 0 || !dockPresent))
+    }
+
+    // MARK: Panels
+
+    private func rebuildSlots() {
+        let wasPeeking = peekSlot != nil
+        peekSlot = nil
+        stopPolling()
+        for slot in slots { slot.panel.orderOut(nil) }
+        slots = NSScreen.screens.map(makeSlot)
+        if wasPeeking { hoverTask?.cancel() }
+    }
+
+    private func makeSlot(for screen: NSScreen) -> ScreenSlot {
+        let notch = Self.notchSize(of: screen)
+        let full = IslandPeekView.expandedSize(notch: notch)
+        let width = full.width + 40
+        let height = full.height + 12
+        let frame = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height)
+        let panel = TopEdgePanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        // Above the menu bar, below the island itself (popUpMenu level).
+        // (Not `isFloatingPanel`: setting it drops the level back to .floating.)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.hasShadow = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        let slot = ScreenSlot(screen: screen, panel: panel, notchSize: notch)
+        let hosting = NSHostingView(rootView: IslandPeekView(model: slot.model, store: ShelfStore.shared, notchSize: notch))
+        let click = PeekClickView { [weak self, weak slot] in
+            guard let self, let slot else { return }
+            self.openShelf(from: slot)
+        }
+        click.frame = NSRect(origin: .zero, size: frame.size)
+        hosting.frame = click.bounds
+        hosting.autoresizingMask = [.width, .height]
+        click.addSubview(hosting)
+        panel.contentView = click
+        panel.setFrame(frame, display: false)
+        panel.orderFrontRegardless()
+        return slot
+    }
+
+    // MARK: Events
+
+    private func handle(_ type: NSEvent.EventType) {
+        let point = NSEvent.mouseLocation
+        switch type {
+        case .leftMouseDown:
+            dragChangeCount = NSPasteboard(name: .drag).changeCount
+            isFileDrag = false
+        case .leftMouseUp:
+            isFileDrag = false
+        case .leftMouseDragged:
+            if !isFileDrag {
+                let pasteboard = NSPasteboard(name: .drag)
+                if pasteboard.changeCount != dragChangeCount,
+                   pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) {
+                    isFileDrag = true
+                }
+            }
+            guard isFileDrag, let slot = slot(containing: point), NSMouseInRect(point, dragZone(slot), false) else { return }
+            guard !TransferPopup.shared.isShelfOpen, isUsable(slot) else { return }
+            openShelf(from: slot)
+        case .mouseMoved:
+            guard peekSlot == nil else { return }  // the poll owns a visible peek
+            guard !TransferPopup.shared.isShowing,
+                  let slot = slot(containing: point), NSMouseInRect(point, hoverZone(slot), false) else {
+                hoverTask?.cancel()
+                hoverTask = nil
+                return
+            }
+            guard hoverTask == nil else { return }
+            // A short dwell, so passing through on the way to the menu bar
+            // does not wake it.
+            hoverTask = Task { @MainActor [weak self, weak slot] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled, let slot else { return }
+                self.hoverTask = nil
+                let now = NSEvent.mouseLocation
+                guard NSMouseInRect(now, self.hoverZone(slot), false),
+                      !TransferPopup.shared.isShowing else { return }
+                guard self.isUsable(slot) else {
+                    Diag.log("Island", "peek skipped: full-screen space")
+                    return
+                }
+                self.showPeek(slot)
+            }
+        default:
+            break
+        }
+    }
+
+    private func showPeek(_ slot: ScreenSlot) {
+        peekSlot = slot
+        slot.panel.ignoresMouseEvents = false
+        slot.model.expanded = true
+        startPolling()
+    }
+
+    private func hidePeek(after delay: Duration = .zero) {
+        guard let slot = peekSlot else { return }
+        peekSlot = nil
+        stopPolling()
+        slot.panel.ignoresMouseEvents = true
+        if delay == .zero {
+            slot.model.expanded = false
+        } else {
+            // Opening the shelf: it grows over the peek from the same notch,
+            // so the peek just goes once it is covered.
+            Task { @MainActor in
+                try? await Task.sleep(for: delay)
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { slot.model.expanded = false }
+            }
+        }
+    }
+
+    private func openShelf(from slot: ScreenSlot) {
+        hoverTask?.cancel()
+        hoverTask = nil
+        TransferPopup.shared.showShelf(on: slot.screen)
+        hidePeek(after: .milliseconds(350))
+    }
+
+    private func startPolling() {
+        stopPolling()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+    }
+
+    private func stopPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func poll() {
+        guard let slot = peekSlot else { return stopPolling() }
+        if TransferPopup.shared.isShowing || !NSMouseInRect(NSEvent.mouseLocation, peekRect(slot), false) {
+            hidePeek()
+        }
+    }
+}

@@ -22,6 +22,9 @@ final class TransferPopupPresentation {
     /// not by SwiftUI's `.onDrop`: the SwiftUI path activated the app when a
     /// drag lingered, which brought the main window to the front.
     var isDropTargeted: Bool = false
+    /// The island shows the file shelf (opened from the peek, by a drag or by
+    /// the shortcut). Outranked only by a call and an incoming offer.
+    var isShelfOpen: Bool = false
 }
 
 // MARK: - IslandDropView
@@ -207,7 +210,14 @@ struct TransferPopupView: View {
             return CGSize(width: w * 0.94, height: h * 0.90)
         case .captureWaiting:
             return CGSize(width: w * 0.88, height: h * 0.90)
+        case .shelf:
+            return CGSize(width: w, height: IslandShelfSettings.shelfHeight)
         }
+    }
+
+    /// Height the window is laid out for: the tallest state the island can take.
+    static func layoutHeight(islandHeight: Double) -> CGFloat {
+        IslandShelfSettings.isEnabled ? max(islandHeight, IslandShelfSettings.shelfHeight) : islandHeight
     }
 
     private var state: TransferPopupState {
@@ -223,6 +233,9 @@ struct TransferPopupView: View {
                 filename: fileTransferService.fileTransferFileName,
                 sizeBytes: fileTransferService.incomingOfferFileSize
             )
+        }
+        if presentation.isShelfOpen {
+            return .shelf
         }
         if fileTransferService.isRejected {
             return .rejected(filename: fileTransferService.fileTransferFileName)
@@ -283,7 +296,7 @@ struct TransferPopupView: View {
         switch state {
         case .idle: return .accentColor
         case .incoming, .waiting, .transferring, .headphonePrompt, .captureWaiting: return .accentColor
-        case .clipboardReceived: return .accentColor
+        case .clipboardReceived, .shelf: return .accentColor
         case .complete, .incomingCall, .callInProgress: return .green
         case .rejected, .failed: return .red
         }
@@ -294,7 +307,7 @@ struct TransferPopupView: View {
     /// changes, so transitions blend the three colors smoothly.
     private func palette(for state: TransferPopupState) -> GradientPalette {
         switch state {
-        case .idle, .incoming, .waiting, .transferring, .headphonePrompt, .captureWaiting:
+        case .idle, .incoming, .waiting, .transferring, .headphonePrompt, .captureWaiting, .shelf:
             return GradientPalette(primary: .blue, secondary: .cyan, tertiary: .purple)
         case .clipboardReceived:
             return GradientPalette(primary: .green, secondary: .mint, tertiary: .teal)
@@ -319,6 +332,7 @@ struct TransferPopupView: View {
         case .incomingCall: return 1.0
         case .callInProgress: return 0.9
         case .captureWaiting: return 0.8
+        case .shelf: return isTargeted ? 1.0 : 0.6
         }
     }
 
@@ -351,6 +365,7 @@ struct TransferPopupView: View {
         case .incomingCall: return 9
         case .callInProgress: return 10
         case .captureWaiting: return 11
+        case .shelf: return 12
         }
     }
 
@@ -385,6 +400,16 @@ struct TransferPopupView: View {
             callInProgressView(caller: caller, startedAt: startedAt, headphonesMoved: headphonesMoved)
         case .captureWaiting(let isScan):
             captureWaitingView(isScan: isScan)
+        case .shelf:
+            IslandShelfView(
+                store: ShelfStore.shared,
+                isConnected: connectionService.isConnected,
+                isTargeted: isTargeted
+            ) {
+                // The shelf hands over to the transfer states, one file at a time.
+                presentation.isShelfOpen = false
+                ShelfStore.shared.sendAll(using: fileTransferService)
+            }
         }
     }
 
@@ -500,7 +525,7 @@ struct TransferPopupView: View {
         // screen edge / notch; the extra room spills to the bottom and sides.
         .frame(
             width: islandWidth + Self.windowPadding * 2,
-            height: islandHeight + notchInset + Self.windowPadding * 2,
+            height: Self.layoutHeight(islandHeight: islandHeight) + notchInset + Self.windowPadding * 2,
             alignment: .top
         )
         .contentShape(Rectangle())
@@ -1318,9 +1343,16 @@ final class TransferPopup {
     // animationTimer is gone — replaced by SwiftUI's withAnimation+spring
     // running inside the popup view itself.
 
+    /// Watches the pointer while the shelf is open: leaving it closes it.
+    private var shelfTracker: Timer?
+    private var shelfPointerEntered = false
+    private var shelfPointerLeftAt: Date?
+    private var panelNotchInset: CGFloat = 0
+
     private init() {}
 
     var isShowing: Bool { isVisible }
+    var isShelfOpen: Bool { isVisible && presentation.isShelfOpen }
 
     func configure(
         connectionService: ConnectionService,
@@ -1332,24 +1364,35 @@ final class TransferPopup {
         self.clipboardService = clipboardService
     }
 
-    /// Toggle for the global shortcut — shows in idle state, hides if visible.
+    /// Toggle for the global shortcut — shows in idle state (or the shelf,
+    /// when it is on), hides if visible.
     func toggle() {
         if isVisible {
-            hide(delay: 0)
+            hide(delay: 0, force: true)
+        } else if IslandShelfSettings.isEnabled {
+            let pointer = NSEvent.mouseLocation
+            showShelf(on: NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) })
         } else {
             show()
         }
     }
 
+    /// Opens the file shelf, in the island already up or in a new one.
+    func showShelf(on screen: NSScreen?) {
+        if !isVisible { show(on: screen) }
+        guard isVisible else { return }
+        presentation.isShelfOpen = true
+        startShelfTracking()
+    }
+
     /// Show the popup. Safe to call repeatedly — subsequent calls while
     /// already visible are a no-op (SwiftUI handles state transitions
     /// internally from the observed services).
-    func show() {
+    func show(on preferredScreen: NSScreen? = nil) {
         if isVisible { return }
         guard let connectionService, let fileTransferService, let clipboardService else { return }
+        guard let screen = preferredScreen ?? NSScreen.main else { return }
         isVisible = true
-
-        guard let screen = NSScreen.main else { return }
         let notchInset = screen.notchInset
         let (x, y, width, height) = computeLayout(screen: screen)
 
@@ -1362,7 +1405,13 @@ final class TransferPopup {
         )
         let hostingView = NSHostingView(rootView: view)
         // AppKit drag destination around the SwiftUI island (see IslandDropView).
-        let dropView = IslandDropView(presentation: presentation) { [weak fileTransferService, weak connectionService] urls in
+        let dropView = IslandDropView(presentation: presentation) { [weak self, weak fileTransferService, weak connectionService] urls in
+            // With the shelf on, a drop lands on the shelf; sending is its button.
+            if IslandShelfSettings.isEnabled {
+                ShelfStore.shared.add(urls)
+                self?.showShelf(on: nil)
+                return
+            }
             guard connectionService?.isConnected == true else { return }
             for url in urls { fileTransferService?.sendFile(url: url) }
         }
@@ -1402,6 +1451,8 @@ final class TransferPopup {
         presentation.isPresented = false
         presentation.isExiting = false
         presentation.isDropTargeted = false
+        presentation.isShelfOpen = false
+        panelNotchInset = notchInset
         window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         window.alphaValue = 1
         window.orderFrontRegardless()
@@ -1414,7 +1465,7 @@ final class TransferPopup {
         // Escape key to dismiss from idle state
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Escape
-                self?.hide(delay: 0)
+                self?.hide(delay: 0, force: true)
                 return nil
             }
             return event
@@ -1430,7 +1481,7 @@ final class TransferPopup {
         idleAutoHideTimer?.invalidate()
         idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: idleAutoHideDelay, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.hide(delay: 0)
+                self?.hide(delay: 0, force: true)
             }
         }
     }
@@ -1440,8 +1491,11 @@ final class TransferPopup {
         idleAutoHideTimer = nil
     }
 
-    func hide(delay: TimeInterval = 2.5) {
+    /// `force` closes an open shelf too. Without it (a transfer finishing,
+    /// say) the shelf the user is looking at stays.
+    func hide(delay: TimeInterval = 2.5, force: Bool = false) {
         guard isVisible, panel != nil else { return }
+        if presentation.isShelfOpen && !force { return }
 
         idleAutoHideTimer?.invalidate()
         idleAutoHideTimer = nil
@@ -1457,6 +1511,9 @@ final class TransferPopup {
             // finishing underneath must not take its buttons away. The call
             // clears its own state before asking to hide.
             if let calls = self.connectionService, calls.incomingCall != nil || calls.activeCall != nil { return }
+            // The shelf was opened while this hide was pending: it stays.
+            if self.presentation.isShelfOpen && !force { return }
+            self.stopShelfTracking()
             // Hide animation runs entirely in SwiftUI: scale + opacity reverse
             // back to 0 with a spring (slight anticipation via the spring's
             // overshoot in the opposite direction). On completion the window
@@ -1473,11 +1530,62 @@ final class TransferPopup {
                 panel.orderOut(nil)
                 self.panel = nil
                 self.isVisible = false
+                self.presentation.isShelfOpen = false
                 // The receipt lives exactly as long as the popup that shows
                 // it — otherwise a stale preview would re-appear the next
                 // time the popup opens for something else.
                 self.clipboardService?.dismissIncomingPreview()
             }
+        }
+    }
+
+    // MARK: Shelf pointer tracking
+
+    private func startShelfTracking() {
+        guard shelfTracker == nil else { return }
+        shelfPointerEntered = false
+        shelfPointerLeftAt = nil
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackShelfPointer() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        shelfTracker = timer
+    }
+
+    private func stopShelfTracking() {
+        shelfTracker?.invalidate()
+        shelfTracker = nil
+    }
+
+    /// Inside the shelf: it stays (no countdown). Out of it for 0.4 s after
+    /// having been in it, with no button held (a drag passing by): it closes.
+    /// A shelf the pointer never reached (opened by the shortcut) leaves on
+    /// the idle countdown instead.
+    private func trackShelfPointer() {
+        guard presentation.isShelfOpen, let panel else { return stopShelfTracking() }
+        let width = UserDefaults.standard.object(forKey: "islandWidth") as? Double ?? 560
+        let height = IslandShelfSettings.shelfHeight + panelNotchInset
+        let top = panel.frame.maxY - TransferPopupView.windowPadding
+        let shell = CGRect(x: panel.frame.midX - width / 2, y: top - height, width: width, height: height)
+            .insetBy(dx: -8, dy: -8)
+        if NSMouseInRect(NSEvent.mouseLocation, shell, false) {
+            shelfPointerEntered = true
+            shelfPointerLeftAt = nil
+            cancelIdleAutoHide()
+            return
+        }
+        guard shelfPointerEntered else { return }
+        guard NSEvent.pressedMouseButtons == 0 else {
+            shelfPointerLeftAt = nil
+            return
+        }
+        if let left = shelfPointerLeftAt {
+            if Date().timeIntervalSince(left) > 0.4 {
+                stopShelfTracking()
+                hide(delay: 0, force: true)
+            }
+        } else {
+            shelfPointerLeftAt = Date()
         }
     }
 
@@ -1491,7 +1599,7 @@ final class TransferPopup {
         // pushed below the notch cutout. The top of the pill sits under the
         // notch (invisible) and the pill visually "grows out of" the notch.
         let notchInset = screen.notchInset
-        let pillHeight = islandHeight + notchInset
+        let pillHeight = TransferPopupView.layoutHeight(islandHeight: islandHeight) + notchInset
 
         // Window is larger than the visible glass pill so the drop shadow
         // can render without being clipped at the window edges. The SwiftUI

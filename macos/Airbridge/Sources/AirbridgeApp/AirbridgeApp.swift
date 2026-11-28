@@ -15,6 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // się co build, więc rejestracja login itemu gubi się przy podmianie
         // bundla. Jeśli user chce autostart, a system go nie ma — rejestruj ponownie.
         LaunchAtLogin.reconcileOnLaunch()
+
+        // Półka pod notchem: monitory wskaźnika i panele-strażniki per ekran.
+        IslandShelfTrigger.shared.refresh()
+        #if DEBUG
+        IslandDebugRecorder.start()
+        #endif
     }
 }
 
