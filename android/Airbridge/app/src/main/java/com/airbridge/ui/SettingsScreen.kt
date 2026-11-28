@@ -326,7 +326,18 @@ private fun SettingsContent(
                     // Dynamic colour exists from Android 12 on.
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The whole row toggles, text included, as "Connect automatically".
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.toggleable(
+                            value = dynamicColor,
+                            role = Role.Switch,
+                            onValueChange = {
+                                dynamicColor = it
+                                prefs.edit { putBoolean(PREF_DYNAMIC_COLOR, it) }
+                            }
+                        )
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.titleMedium)
                             Text(
@@ -335,13 +346,7 @@ private fun SettingsContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
-                            checked = dynamicColor,
-                            onCheckedChange = {
-                                dynamicColor = it
-                                prefs.edit { putBoolean(PREF_DYNAMIC_COLOR, it) }
-                            }
-                        )
+                        Switch(checked = dynamicColor, onCheckedChange = null, thumbContent = checkThumb(dynamicColor))
                     }
                     // Opens top to bottom only: the default expandIn also grew the
                     // width, so the styles rolled out left to right and down.
