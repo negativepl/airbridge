@@ -28,6 +28,9 @@ final class TransferPopupPresentation {
     /// Size of the shape the island grows out of on arrival (the peek), or
     /// nil for the usual entrance.
     var entranceOrigin: CGSize?
+    /// Size of the shape the island goes back into when it grew out of the
+    /// peek: the notch itself (hidden behind it), or a sliver of the top edge.
+    var collapseSize: CGSize?
 }
 
 // MARK: - IslandDropView
@@ -180,6 +183,8 @@ struct TransferPopupView: View {
     /// The pill (glass + content) is in. Held back when growing out of the
     /// peek until the shell has room; otherwise in from the first frame.
     @State private var contentIn = false
+    /// Out of the peek: the shell has grown to its state's size.
+    @State private var grown = false
     private var isTargeted: Bool { presentation.isDropTargeted }
     /// Rejection/failure shake trigger. The motion starts from 0 (no jump on
     /// the first frame): a fast push out, then an underdamped spring back to
@@ -351,6 +356,24 @@ struct TransferPopupView: View {
     /// Arriving out of the peek (see `TransferPopupPresentation.entranceOrigin`).
     private var grownFromPeek: Bool { presentation.entranceOrigin != nil && !reduceMotion }
 
+    /// The shell's size: the state's own, except while growing out of the
+    /// peek (it starts at the peek's size) and going back (it ends at the
+    /// notch's). Heights here are below the notch; the frame adds it.
+    private var shellSize: CGSize {
+        let full = size(for: state)
+        // Growing out of the peek (and back into the notch) the shell's real
+        // size animates, not a scale; `grown` is flipped in withAnimation by
+        // the view itself (onAppear / onChange of isExiting).
+        guard grownFromPeek, !grown else { return full }
+        if presentation.isExiting, let target = presentation.collapseSize {
+            return CGSize(width: target.width, height: max(target.height - notchInset, 0))
+        }
+        if let origin = presentation.entranceOrigin {
+            return CGSize(width: origin.width, height: max(origin.height - notchInset, 0))
+        }
+        return full
+    }
+
     private var isIdleConnected: Bool {
         if case .idle(let connected) = state { return connected }
         return false
@@ -433,7 +456,7 @@ struct TransferPopupView: View {
     static let islandShape = IslandShape(bottomRadius: shellRadius, earRadius: 16)
 
     var body: some View {
-        let islandSize = size(for: state)
+        let islandSize = shellSize
         GlassEffectContainer(spacing: 0) {
             ZStack {
                 // Layer 1: solid black outer shell. Square TOP corners hang
@@ -475,9 +498,13 @@ struct TransferPopupView: View {
                 // past its edge.
                 .clipShape(.rect(cornerRadius: Self.pillRadius, style: .continuous))
                 .glassEffect(
-                    isTargeted && isIdleConnected
-                        ? .regular.tint(.accentColor).interactive()
-                        : .regular.interactive(),
+                    // Growing out of the peek the shell is plain black (the
+                    // notch coming down); the glass materialises with the
+                    // content, once the shell is open.
+                    !contentIn ? .identity
+                        : (isTargeted && isIdleConnected
+                            ? .regular.tint(.accentColor).interactive()
+                            : .regular.interactive()),
                     in: .rect(cornerRadius: Self.pillRadius, style: .continuous)
                 )
                 .padding(EdgeInsets(top: Self.pillInset + notchInset, leading: Self.pillInset,
@@ -486,6 +513,10 @@ struct TransferPopupView: View {
             // The shell morphs between the per-state sizes with a spring
             // (interruptible: a state change mid-morph retargets, no restart).
             .frame(width: islandSize.width, height: islandSize.height + notchInset)
+            // Nothing leaves the shell: while it is smaller than the pill's
+            // own insets (growing out of the peek, going back into the
+            // notch) the pill would otherwise spill out below it as a grey box.
+            .clipShape(Self.islandShape)
             // Black overscan glued to the island's top edge, extending upward
             // off-screen, so no sliver of desktop ever shows above the shell.
             // It scales/fades WITH the island on hide.
@@ -528,9 +559,7 @@ struct TransferPopupView: View {
         .modifier(IslandEntrance(
             presented: presentation.isPresented || reduceMotion,
             exiting: presentation.isExiting && !reduceMotion,
-            origin: presentation.entranceOrigin.map {
-                CGSize(width: $0.width / islandSize.width, height: $0.height / (islandSize.height + notchInset))
-            }
+            sizeAnimated: grownFromPeek
         ))
         .opacity(presentation.isPresented || (grownFromPeek && !presentation.isExiting) ? 1.0 : 0.0)
         // Arrival: opacity clears fast. Exit: it holds while the shell is being
@@ -565,7 +594,8 @@ struct TransferPopupView: View {
             // (IslandEntrance, opacity); this just flips the flag.
             presentation.isPresented = true
             if grownFromPeek {
-                withAnimation(.easeOut(duration: 0.26).delay(0.2)) { contentIn = true }
+                withAnimation(.spring(duration: 0.5, bounce: 0.12)) { grown = true }
+                withAnimation(.easeOut(duration: 0.26).delay(0.26)) { contentIn = true }
             } else {
                 contentIn = true
             }
@@ -601,6 +631,9 @@ struct TransferPopupView: View {
             // shrunken copy of the content rides along.
             guard exiting, !reduceMotion else { return }
             withAnimation(.easeIn(duration: 0.1)) { contentIn = false }
+            if grownFromPeek {
+                withAnimation(.spring(duration: 0.38, bounce: 0).delay(0.06)) { grown = false }
+            }
         }
         .onChange(of: presentation.isDropTargeted) { _, targeted in
             // While a file is hovering over the drop zone, suppress the
@@ -1103,12 +1136,12 @@ private struct IslandEntrance: ViewModifier {
     /// about the notch's width first, height follows, all anchored at the
     /// top centre so it converges on the notch itself.
     let exiting: Bool
-    /// Arriving out of the peek: start at its size (as fractions of the
-    /// shell), so the one black shape keeps growing.
-    var origin: CGSize? = nil
+    /// Out of the peek and back the shell's frame animates instead (see
+    /// `shellSize`): no scale, no blur here.
+    var sizeAnimated = false
 
-    private var hiddenScaleX: CGFloat { exiting ? 0.34 : (origin?.width ?? 0.88) }
-    private var hiddenScaleY: CGFloat { exiting ? 0.10 : (origin?.height ?? 0.62) }
+    private var hiddenScaleX: CGFloat { sizeAnimated ? 1 : (exiting ? 0.34 : 0.88) }
+    private var hiddenScaleY: CGFloat { sizeAnimated ? 1 : (exiting ? 0.10 : 0.62) }
 
     func body(content: Content) -> some View {
         content
@@ -1116,21 +1149,17 @@ private struct IslandEntrance: ViewModifier {
             // is shorter and flat (the user has moved on).
             .scaleEffect(x: 1.0, y: presented ? 1.0 : hiddenScaleY, anchor: .top)
             .animation(
-                presented ? (origin != nil ? .spring(duration: 0.5, bounce: 0.14) : .spring(duration: 0.3, bounce: 0.22))
+                presented ? .spring(duration: 0.3, bounce: 0.22)
                     : (exiting ? .spring(duration: 0.38, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
                 value: presented
             )
             .scaleEffect(x: presented ? 1.0 : hiddenScaleX, y: 1.0, anchor: .top)
             .animation(
-                // Out of the peek the shell travels much further than a plain
-                // arrival (from 280×42 to the whole shelf): slower, so the
-                // growth reads as growth and not as a cut.
-                presented ? (origin != nil ? .spring(duration: 0.44, bounce: 0.1) : .spring(duration: 0.28, bounce: 0.12))
+                presented ? .spring(duration: 0.28, bounce: 0.12)
                     : (exiting ? .spring(duration: 0.32, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
                 value: presented
             )
-            // No blur growing out of the peek: the shell is already solid.
-            .blur(radius: presented || origin != nil ? 0 : (exiting ? 14 : 10))
+            .blur(radius: presented || sizeAnimated ? 0 : (exiting ? 14 : 10))
             .animation(presented ? .easeOut(duration: 0.15) : .easeIn(duration: 0.2), value: presented)
     }
 }
@@ -1437,9 +1466,10 @@ final class TransferPopup {
     /// to Finder for a file must not put it away.
     /// `growingFrom`: the size of the shape it grows out of (the peek), so
     /// the shelf continues it instead of appearing over it.
-    func showShelf(on screen: NSScreen?, growingFrom origin: CGSize? = nil) {
+    func showShelf(on screen: NSScreen?, growingFrom origin: CGSize? = nil, collapsingTo collapse: CGSize? = nil) {
         if !isVisible {
             presentation.entranceOrigin = origin
+            presentation.collapseSize = collapse
             show(on: screen)
         }
         guard isVisible else { return }
@@ -1601,6 +1631,7 @@ final class TransferPopup {
                 self.isVisible = false
                 self.presentation.isShelfOpen = false
                 self.presentation.entranceOrigin = nil
+                self.presentation.collapseSize = nil
                 // The receipt lives exactly as long as the popup that shows
                 // it — otherwise a stale preview would re-appear the next
                 // time the popup opens for something else.

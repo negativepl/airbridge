@@ -657,7 +657,14 @@ final class IslandShelfTrigger {
         // The shelf grows out of the peek's shape (or, for a drag that did
         // not wake the peek, out of the notch it would have been).
         slot.model.opening = slot.model.expanded
-        TransferPopup.shared.showShelf(on: slot.screen, growingFrom: IslandPeekView.expandedSize(notch: slot.notchSize))
+        let peek = IslandPeekView.expandedSize(notch: slot.notchSize)
+        TransferPopup.shared.showShelf(
+            on: slot.screen,
+            growingFrom: peek,
+            // Closing goes back into the notch itself (behind it, so nothing
+            // is left showing), or up into the top edge without one.
+            collapsingTo: slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: peek.width * 0.6, height: 0)
+        )
         hidePeek(after: .milliseconds(350))
     }
 
