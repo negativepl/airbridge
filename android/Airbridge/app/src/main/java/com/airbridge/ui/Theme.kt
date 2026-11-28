@@ -152,14 +152,15 @@ val ColorScheme.pageTitleColor: Color
 
 /**
  * SPIKE: the dynamic colour style. [palette] null is Android's own scheme;
- * the others are the Material palette styles the system offers under
- * Wallpaper & style, built from the phone's seed colour.
+ * the others rebuild it from the phone's seed colour in palette styles that
+ * keep the wallpaper's hue and only differ in strength (Expressive turned a
+ * green wallpaper purple and orange, Neutral nearly grey).
  */
 enum class ColorStyle(val key: String, val palette: PaletteStyle?) {
     System("system", null),
-    Neutral("neutral", PaletteStyle.Neutral),
+    Tonal("tonal", PaletteStyle.TonalSpot),
     Vibrant("vibrant", PaletteStyle.Vibrant),
-    Expressive("expressive", PaletteStyle.Expressive);
+    Fidelity("fidelity", PaletteStyle.Fidelity);
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: System

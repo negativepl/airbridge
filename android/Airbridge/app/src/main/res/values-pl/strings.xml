@@ -140,9 +140,9 @@
     <string name="settings_dynamic_color">Kolory dynamiczne</string>
     <string name="settings_dynamic_color_off">Czarno-biały</string>
     <string name="settings_color_style_system">Systemowy</string>
-    <string name="settings_color_style_neutral">Stonowany</string>
+    <string name="settings_color_style_tonal">Tonalny</string>
     <string name="settings_color_style_vibrant">Żywy</string>
-    <string name="settings_color_style_expressive">Ekspresyjny</string>
+    <string name="settings_color_style_fidelity">Wierny</string>
     <string name="settings_color_intensity">Styl kolorów</string>
     <string name="settings_connection">Połączenie</string>
     <string name="settings_auto_connect">Łącz automatycznie</string>

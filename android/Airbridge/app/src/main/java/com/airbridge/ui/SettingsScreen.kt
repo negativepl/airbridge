@@ -319,9 +319,9 @@ private fun SettingsContent(
                     var colorStyle by remember { mutableStateOf(ColorStyle.of(prefs.getString(PREF_COLOR_STYLE, null))) }
                     val styleOptions = listOf(
                         ColorStyle.System to stringResource(R.string.settings_color_style_system),
-                        ColorStyle.Neutral to stringResource(R.string.settings_color_style_neutral),
+                        ColorStyle.Tonal to stringResource(R.string.settings_color_style_tonal),
                         ColorStyle.Vibrant to stringResource(R.string.settings_color_style_vibrant),
-                        ColorStyle.Expressive to stringResource(R.string.settings_color_style_expressive),
+                        ColorStyle.Fidelity to stringResource(R.string.settings_color_style_fidelity),
                     )
                     // Dynamic colour exists from Android 12 on.
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {

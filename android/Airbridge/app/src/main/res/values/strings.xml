@@ -136,9 +136,9 @@
     <string name="settings_dynamic_color">Dynamic colour</string>
     <string name="settings_dynamic_color_off">Black and white</string>
     <string name="settings_color_style_system">System</string>
-    <string name="settings_color_style_neutral">Muted</string>
+    <string name="settings_color_style_tonal">Tonal</string>
     <string name="settings_color_style_vibrant">Vivid</string>
-    <string name="settings_color_style_expressive">Expressive</string>
+    <string name="settings_color_style_fidelity">Faithful</string>
     <string name="settings_color_intensity">Colour style</string>
     <string name="settings_connection">Connection</string>
     <string name="settings_auto_connect">Auto-connect on startup</string>
