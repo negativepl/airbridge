@@ -68,6 +68,9 @@ class AirbridgeService : Service() {
         const val ACTION_DISCONNECT = "com.airbridge.action.DISCONNECT"
         const val ACTION_ACCEPT_FILE = "com.airbridge.action.ACCEPT_FILE"
         const val ACTION_REJECT_FILE = "com.airbridge.action.REJECT_FILE"
+        const val ACTION_ACCEPT_BATCH = "com.airbridge.action.ACCEPT_BATCH"
+        const val ACTION_REJECT_BATCH = "com.airbridge.action.REJECT_BATCH"
+        const val EXTRA_BATCH_ID = "batchId"
         const val ACTION_STOP_RING = "com.airbridge.action.STOP_RING"
         const val ACTION_HEADPHONE_TAKEOVER = "com.airbridge.action.HEADPHONE_TAKEOVER"
         const val ACTION_HEADPHONE_REFRESH = "com.airbridge.action.HEADPHONE_REFRESH"
@@ -701,55 +704,8 @@ class AirbridgeService : Service() {
                         // We make the outbound connection — Android has
                         // no LNP restriction — so the transfer always
                         // succeeds on the first try.
-                        val host = connectedHost.value
-                        val port = httpPort.value
-                        if (host != null) {
-                            serviceScope.launch {
-                                transferFileName.value = offer.filename
-                                transferIsSending.value = false
-                                transferProgress.value = 0f
-                                val entry = IncomingDownload(transferId, offer.filename)
-                                incomingDownload = entry
-                                val tempFile = httpFileDownloader.download(
-                                    host = host,
-                                    port = port,
-                                    certFingerprint = webSocketClient.certFingerprintInUse,
-                                    transferId = transferId,
-                                    filenameHint = offer.filename,
-                                    onCallCreated = { entry.call = it }
-                                ) { bytesReceived, totalBytes ->
-                                    updateTransferProgress(offer.filename, bytesReceived, totalBytes)
-                                }
-                                incomingDownload = null
-                                if (tempFile != null) {
-                                    val destDir = offer.destinationDir
-                                    if (destDir != null) {
-                                        finalizeReceivedFileToDir(offer.filename, offer.mimeType, destDir, tempFile)
-                                    } else {
-                                        finalizeReceivedFile(offer.filename, tempFile)
-                                    }
-                                } else {
-                                    Log.e(TAG, "Download failed for ${offer.filename} (cancelled=${entry.cancelled})")
-                                    transferProgress.value = null
-                                    transferFileName.value = null
-                                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                                    manager.cancel(4)
-                                    // A user-initiated cancel is not an error — the
-                                    // cancel handler already cleaned up the UI. Only a
-                                    // real failure (stall timeout, connection loss)
-                                    // gets the error notification.
-                                    if (!entry.cancelled) {
-                                        val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
-                                            .setContentTitle(getString(com.airbridge.R.string.notification_title_receive_error))
-                                            .setContentText(offer.filename)
-                                            .setSmallIcon(com.airbridge.R.drawable.ic_notification)
-                                            .setContentIntent(openAppPendingIntent())
-                                            .setAutoCancel(true)
-                                            .build()
-                                        manager.notify(3, notif)
-                                    }
-                                }
-                            }
+                        if (connectedHost.value != null) {
+                            serviceScope.launch { downloadAcceptedOffer(offer) }
                         } else {
                             Log.w(TAG, "ACCEPT_FILE: no host, cannot download")
                         }
@@ -775,6 +731,49 @@ class AirbridgeService : Service() {
                             .build()
                         manager.notify(3, notif)
                     }
+                }
+            }
+            ACTION_ACCEPT_BATCH -> {
+                val batchId = intent.getStringExtra(EXTRA_BATCH_ID) ?: return START_STICKY
+                val batch = pendingBatches.remove(batchId)
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(offerNotificationId(batchId))
+                if (batch != null) {
+                    Log.d(TAG, "Batch accepted: ${batch.files.size} files")
+                    webSocketClient.send(Message.FileTransferAccept(batchId))
+                    if (connectedHost.value != null) {
+                        // One file after another, in the Mac's order — the
+                        // transfer card and progress notification are
+                        // single-slot. A failure or cancel stops the rest.
+                        serviceScope.launch {
+                            val count = batch.files.size
+                            for ((index, file) in batch.files.withIndex()) {
+                                val label = getString(com.airbridge.R.string.notification_batch_file_position,
+                                    file.filename, index + 1, count)
+                                if (!downloadAcceptedOffer(file, label)) break
+                            }
+                        }
+                    } else {
+                        Log.w(TAG, "ACCEPT_BATCH: no host, cannot download")
+                    }
+                }
+            }
+            ACTION_REJECT_BATCH -> {
+                val batchId = intent.getStringExtra(EXTRA_BATCH_ID) ?: return START_STICKY
+                val batch = pendingBatches.remove(batchId)
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.cancel(offerNotificationId(batchId))
+                if (batch != null) {
+                    Log.d(TAG, "Batch rejected: ${batch.files.size} files")
+                    webSocketClient.send(Message.FileTransferReject(batchId))
+                    val notif = Notification.Builder(this, CHANNEL_FILES_ID)
+                        .setContentTitle(getString(com.airbridge.R.string.notification_title_files_rejected))
+                        .setContentText(resources.getQuantityString(
+                            com.airbridge.R.plurals.files_count, batch.files.size, batch.files.size))
+                        .setSmallIcon(com.airbridge.R.drawable.ic_notification)
+                        .setContentIntent(openAppPendingIntent())
+                        .setAutoCancel(true)
+                        .build()
+                    manager.notify(3, notif)
                 }
             }
             ACTION_CANCEL_TRANSFER -> {
@@ -1099,6 +1098,7 @@ class AirbridgeService : Service() {
     }
 
     private val pendingOffers = ConcurrentHashMap<String, Message.FileTransferOffer>() // transferId -> offer
+    private val pendingBatches = ConcurrentHashMap<String, Message.FileBatchOffer>() // batchId -> batch
     private val pendingOutgoingOffers = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Boolean>>()
     private var lastProgressNotifUpdate = 0L
 
@@ -1507,6 +1507,111 @@ class AirbridgeService : Service() {
         }
     }
 
+    private fun offerNotificationId(id: String) = (id.hashCode() and 0x7FFFFFFF) % 100000 + 100
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes > 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes > 1024 -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    /**
+     * Downloads one accepted Mac→phone file and saves it. INVERTED MAC→PHONE
+     * FLOW (see HttpFileDownloader docs): instead of waiting for the Mac to
+     * POST to us (blocked by macOS Local Network Privacy for ad-hoc signed
+     * apps), we fetch the file from the Mac's HTTP server via GET — Android
+     * has no such restriction. [label] is what the progress UI shows (the
+     * file name, or "name (2 of 3)" inside a batch). Returns false when the
+     * download failed or was cancelled.
+     */
+    private suspend fun downloadAcceptedOffer(
+        offer: Message.FileTransferOffer,
+        label: String = offer.filename
+    ): Boolean {
+        val host = connectedHost.value ?: return false
+        val port = httpPort.value
+        transferFileName.value = label
+        transferIsSending.value = false
+        transferProgress.value = 0f
+        val entry = IncomingDownload(offer.transferId, offer.filename)
+        incomingDownload = entry
+        val tempFile = httpFileDownloader.download(
+            host = host,
+            port = port,
+            certFingerprint = webSocketClient.certFingerprintInUse,
+            transferId = offer.transferId,
+            filenameHint = offer.filename,
+            onCallCreated = { entry.call = it }
+        ) { bytesReceived, totalBytes ->
+            updateTransferProgress(label, bytesReceived, totalBytes)
+        }
+        incomingDownload = null
+        if (tempFile != null) {
+            val destDir = offer.destinationDir
+            if (destDir != null) {
+                finalizeReceivedFileToDir(offer.filename, offer.mimeType, destDir, tempFile)
+            } else {
+                finalizeReceivedFile(offer.filename, tempFile)
+            }
+            return true
+        }
+        Log.e(TAG, "Download failed for ${offer.filename} (cancelled=${entry.cancelled})")
+        transferProgress.value = null
+        transferFileName.value = null
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(4)
+        // A user-initiated cancel is not an error — the cancel handler already
+        // cleaned up the UI. Only a real failure (stall timeout, connection
+        // loss) gets the error notification.
+        if (!entry.cancelled) {
+            val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
+                .setContentTitle(getString(com.airbridge.R.string.notification_title_receive_error))
+                .setContentText(offer.filename)
+                .setSmallIcon(com.airbridge.R.drawable.ic_notification)
+                .setContentIntent(openAppPendingIntent())
+                .setAutoCancel(true)
+                .build()
+            manager.notify(3, notif)
+        }
+        return false
+    }
+
+    /** Several files from the Mac under one question: one notification for the whole batch. */
+    private fun handleFileBatchOffer(batch: Message.FileBatchOffer) {
+        if (batch.files.isEmpty()) return
+        pendingBatches[batch.batchId] = batch
+        val sender = connectedDeviceName.value ?: "Mac"
+        val count = batch.files.size
+        val notifId = offerNotificationId(batch.batchId)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        fun answerIntent(action: String, requestCode: Int) = android.app.PendingIntent.getService(
+            this, requestCode,
+            Intent(this, AirbridgeService::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_BATCH_ID, batch.batchId)
+            },
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = resources.getQuantityString(com.airbridge.R.plurals.notification_accept_files, count, sender, count)
+        val names = batch.files.joinToString(", ") { it.filename }
+        val notif = Notification.Builder(this, CHANNEL_FILES_ID)
+            .setContentTitle(title)
+            .setContentText(formatSize(batch.totalSize))
+            .setStyle(Notification.BigTextStyle().bigText("${formatSize(batch.totalSize)}\n$names"))
+            .setSmallIcon(com.airbridge.R.drawable.ic_notification)
+            .addAction(Notification.Action.Builder(null, getString(com.airbridge.R.string.notification_reject),
+                answerIntent(ACTION_REJECT_BATCH, notifId + 50000)).build())
+            .addAction(Notification.Action.Builder(null, getString(com.airbridge.R.string.notification_accept),
+                answerIntent(ACTION_ACCEPT_BATCH, notifId)).build())
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setTimeoutAfter(INCOMING_OFFER_TIMEOUT_MS)
+            .build()
+        manager.notify(notifId, notif)
+    }
+
     private fun handleFileTransferOffer(offer: Message.FileTransferOffer) {
         pendingOffers[offer.transferId] = offer
         val sender = connectedDeviceName.value ?: "Mac"
@@ -1657,6 +1762,9 @@ class AirbridgeService : Service() {
                 }
                 Log.d(TAG, "PairResponse from ${message.deviceName}: accepted=${message.accepted}")
             }
+            is Message.FileBatchOffer -> {
+                handleFileBatchOffer(message)
+            }
             is Message.FileTransferOffer -> {
                 handleFileTransferOffer(message)
             }
@@ -1668,6 +1776,12 @@ class AirbridgeService : Service() {
             }
             is Message.FileTransferCancel -> {
                 // Mac cancelled an offer it sent us before we accepted/rejected it.
+                if (pendingBatches.remove(message.transferId) != null) {
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                        .cancel(offerNotificationId(message.transferId))
+                    Log.d(TAG, "Incoming batch offer cancelled by Mac")
+                    return
+                }
                 val offer = pendingOffers.remove(message.transferId)
                 if (offer != null) {
                     val notifId = (message.transferId.hashCode() and 0x7FFFFFFF) % 100000 + 100

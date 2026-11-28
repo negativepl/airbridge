@@ -37,6 +37,8 @@ enum IslandDebugRecorder {
             ShelfStore.shared.add([URL(fileURLWithPath: String(argument.dropFirst(4)))])
         } else if argument == "open" {
             TransferPopup.shared.showShelf(on: NSScreen.main)
+        } else if argument == "send" {
+            TransferPopup.shared.debugSendShelf()
         } else if argument == "clear" {
             ShelfStore.shared.clear()
         } else if argument.hasPrefix("mouse:") {

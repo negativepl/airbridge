@@ -34,6 +34,20 @@ class FilesMessageTest {
         assertEquals("Download", parsed.destinationDir)
     }
 
+    @Test fun fileBatchOfferParsesMacWireFormat() {
+        // Exactly what the Mac's Swift encoder emits.
+        val json = """{"type":"file_batch_offer","batch_id":"B1","files":[
+            {"transfer_id":"T1","filename":"a.pdf","mime_type":"application/pdf","file_size":10},
+            {"transfer_id":"T2","filename":"b.jpg","mime_type":"image/jpeg","file_size":20}]}"""
+        val parsed = Message.fromJson(json) as Message.FileBatchOffer
+        assertEquals("B1", parsed.batchId)
+        assertEquals(listOf("T1", "T2"), parsed.files.map { it.transferId })
+        assertEquals(30L, parsed.totalSize)
+        assertEquals(null, parsed.destinationDir)
+        val again = Message.fromJson(parsed.toJson()) as Message.FileBatchOffer
+        assertEquals(parsed, again)
+    }
+
     @Test fun filesListRequestSortSearchRoundTrip() {
         val msg = Message.FilesListRequest(
             path = "Download", page = 1, pageSize = 200,

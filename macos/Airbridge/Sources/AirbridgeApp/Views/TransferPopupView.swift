@@ -415,7 +415,7 @@ struct TransferPopupView: View {
                 isConnected: connectionService.isConnected,
                 isTargeted: isTargeted
             ) {
-                // The shelf hands over to the transfer states, one file at a time.
+                // The shelf hands over to the transfer states as one batch.
                 presentation.isShelfOpen = false
                 ShelfStore.shared.sendAll(using: fileTransferService)
             }
@@ -771,7 +771,7 @@ struct TransferPopupView: View {
                 .symbolEffect(.variableColor, options: .repeating)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                caption(isReceiving ? (L10n.isPL ? "Odbieram" : "Receiving") : (L10n.isPL ? "Wysyłam" : "Sending"))
+                caption(transferCaption(isReceiving: isReceiving))
                 headline(name)
                 HStack(spacing: 12) {
                     Text(speedText)
@@ -794,6 +794,15 @@ struct TransferPopupView: View {
         }
     }
 
+    /// "Sending" — or "Sending 2 of 3" while a batch is on the wire.
+    private func transferCaption(isReceiving: Bool) -> String {
+        if isReceiving { return L10n.isPL ? "Odbieram" : "Receiving" }
+        let count = fileTransferService.batchCount
+        let position = fileTransferService.batchPosition
+        guard count > 1, position > 0 else { return L10n.isPL ? "Wysyłam" : "Sending" }
+        return L10n.isPL ? "Wysyłam \(position) z \(count)" : "Sending \(position) of \(count)"
+    }
+
     private func completeView(isReceiving: Bool) -> some View {
         islandRow {
             glyph("checkmark.circle.fill").symbolEffect(.bounce, value: isReceiving)
@@ -801,7 +810,9 @@ struct TransferPopupView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(isReceiving
                     ? (L10n.isPL ? "Plik odebrany" : "File received")
-                    : (L10n.isPL ? "Plik wysłany" : "File sent"))
+                    : fileTransferService.batchCount > 1
+                        ? (L10n.isPL ? "Pliki wysłane" : "Files sent")
+                        : (L10n.isPL ? "Plik wysłany" : "File sent"))
                     .font(.ab(.title3, weight: .bold))
                     .foregroundStyle(.primary)
                 if isReceiving, let url = fileTransferService.lastReceivedFileURL {
@@ -1362,6 +1373,14 @@ final class TransferPopup {
     private var isVisible = false
     private weak var connectionService: ConnectionService?
     private weak var fileTransferService: FileTransferService?
+    #if DEBUG
+    /// Debug hook (`island.swift send`): the shelf's send button without a click.
+    func debugSendShelf() {
+        guard let fileTransferService else { return }
+        presentation.isShelfOpen = false
+        ShelfStore.shared.sendAll(using: fileTransferService)
+    }
+    #endif
     private weak var clipboardService: ClipboardService?
     private var idleAutoHideTimer: Timer?
     private let idleAutoHideDelay: TimeInterval = 5.0
@@ -1451,7 +1470,7 @@ final class TransferPopup {
                 return
             }
             guard connectionService?.isConnected == true else { return }
-            for url in urls { fileTransferService?.sendFile(url: url) }
+            fileTransferService?.sendFiles(urls)
         }
         dropView.frame = NSRect(x: 0, y: 0, width: width, height: height)
         hostingView.frame = dropView.bounds

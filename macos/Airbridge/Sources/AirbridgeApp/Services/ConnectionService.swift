@@ -126,6 +126,9 @@ final class ConnectionService {
     /// The active phone can bring a scan or photo request to the user. An
     /// older phone, or one not reported yet, counts as able.
     var phoneCanCapture: Bool { deviceInfo?.captureReady ?? true }
+    /// The active phone takes several files under one batch offer (one
+    /// question for all of them). Older phones get one offer per file.
+    var phoneTakesBatchOffers: Bool { activeDevice?.deviceInfo?.batchOffers ?? false }
     /// The phone's wallpaper (JPEG) for the Home hero, à la Phone Link.
     var phoneWallpaper: Data? { primaryDevice?.wallpaper }
     var connectedClientIP: String? { primaryDevice?.clientIP }

@@ -109,7 +109,7 @@ struct SendView: View {
         panel.canChooseFiles = true
         if panel.runModal() == .OK {
             let files = panel.urls.flatMap { Self.resolveFiles(from: $0) }
-            for url in files { viewModel?.sendFile(url: url) }
+            viewModel?.sendFiles(files)
         }
     }
 

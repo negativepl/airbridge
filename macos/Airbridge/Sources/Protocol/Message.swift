@@ -76,6 +76,13 @@ public enum Message: Equatable, Sendable {
     /// `captureId`: the file answers this Mac's own capture request (scan or
     /// photo), so it is accepted without asking.
     case fileTransferOffer(transferId: String, filename: String, mimeType: String, fileSize: Int64, destinationDir: String?, captureId: String? = nil)
+    /// Mac -> phone: several files offered under one question. The phone
+    /// answers with `fileTransferAccept` / `fileTransferReject` carrying
+    /// `batchId` as the transfer id, then downloads each file by its own
+    /// transfer id, in order. The Mac withdraws it with `fileTransferCancel(batchId)`.
+    /// Sent only to phones that report `DeviceInfo.batchOffers`; older ones
+    /// get one `fileTransferOffer` per file.
+    case fileBatchOffer(batchId: String, files: [BatchFile], destinationDir: String?)
     case fileTransferAccept(transferId: String)
     case fileTransferReject(transferId: String)
     case mirrorStartRequest(token: String)
@@ -283,6 +290,9 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
     /// or the phone is older.
     public let wearableName: String?
     public let wearableBattery: Int?
+    /// The phone takes several files under one `fileBatchOffer`. Nil for
+    /// older phones: they get one offer per file.
+    public let batchOffers: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case name, model, manufacturer
@@ -299,9 +309,10 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         case captureReady          = "capture_ready"
         case wearableName          = "wearable_name"
         case wearableBattery       = "wearable_battery"
+        case batchOffers           = "batch_offers"
     }
 
-    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil, wearableName: String? = nil, wearableBattery: Int? = nil) {
+    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil, wearableName: String? = nil, wearableBattery: Int? = nil, batchOffers: Bool? = nil) {
         self.name = name
         self.model = model
         self.manufacturer = manufacturer
@@ -318,6 +329,7 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         self.captureReady = captureReady
         self.wearableName = wearableName
         self.wearableBattery = wearableBattery
+        self.batchOffers = batchOffers
     }
 
     public init(from decoder: Decoder) throws {
@@ -338,6 +350,31 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         captureReady = try c.decodeIfPresent(Bool.self, forKey: .captureReady)
         wearableName = try c.decodeIfPresent(String.self, forKey: .wearableName)
         wearableBattery = try c.decodeIfPresent(Int.self, forKey: .wearableBattery)
+        batchOffers = try c.decodeIfPresent(Bool.self, forKey: .batchOffers)
+    }
+}
+
+// MARK: - BatchFile
+
+/// One file of a `fileBatchOffer`, downloaded by its own transfer id.
+public struct BatchFile: Codable, Equatable, Sendable {
+    public let transferId: String
+    public let filename: String
+    public let mimeType: String
+    public let fileSize: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case filename
+        case transferId = "transfer_id"
+        case mimeType   = "mime_type"
+        case fileSize   = "file_size"
+    }
+
+    public init(transferId: String, filename: String, mimeType: String, fileSize: Int64) {
+        self.transferId = transferId
+        self.filename = filename
+        self.mimeType = mimeType
+        self.fileSize = fileSize
     }
 }
 
@@ -469,6 +506,7 @@ extension Message: Codable {
         case smsSendRequest           = "sms_send_request"
         case smsSendResponse          = "sms_send_response"
         case fileTransferOffer        = "file_transfer_offer"
+        case fileBatchOffer           = "file_batch_offer"
         case fileTransferAccept       = "file_transfer_accept"
         case fileTransferReject       = "file_transfer_reject"
         case mirrorStartRequest       = "mirror_start_request"
@@ -576,6 +614,8 @@ extension Message: Codable {
         case moveHeadphones     = "move_headphones"
         case requestId          = "request_id"
         case captureId          = "capture_id"
+        case batchId            = "batch_id"
+        case files
         case canReply           = "can_reply"
         case connected
         case name
@@ -788,6 +828,12 @@ extension Message: Codable {
             try container.encode(fileSize, forKey: .fileSize)
             try container.encodeIfPresent(destinationDir, forKey: .destinationDir)
             try container.encodeIfPresent(captureId, forKey: .captureId)
+
+        case .fileBatchOffer(let batchId, let files, let destinationDir):
+            try container.encode(TypeKey.fileBatchOffer.rawValue, forKey: .type)
+            try container.encode(batchId, forKey: .batchId)
+            try container.encode(files, forKey: .files)
+            try container.encodeIfPresent(destinationDir, forKey: .destinationDir)
 
         case .captureRequest(let requestId, let mode):
             try container.encode(TypeKey.captureRequest.rawValue, forKey: .type)
@@ -1205,6 +1251,11 @@ extension Message: Codable {
             let captureId = try container.decodeIfPresent(String.self, forKey: .captureId)
             self = .fileTransferOffer(transferId: transferId, filename: filename, mimeType: mimeType, fileSize: fileSize,
                                       destinationDir: destinationDir, captureId: captureId)
+
+        case .fileBatchOffer:
+            self = .fileBatchOffer(batchId: try container.decode(String.self, forKey: .batchId),
+                                   files: try container.decode([BatchFile].self, forKey: .files),
+                                   destinationDir: try container.decodeIfPresent(String.self, forKey: .destinationDir))
 
         case .captureRequest:
             self = .captureRequest(requestId: try container.decode(String.self, forKey: .requestId),

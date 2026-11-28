@@ -84,6 +84,20 @@
     <string name="transfer_receiving">Odbieranie…</string>
     <string name="notification_accept_file">%s chce wysłać Ci plik</string>
     <string name="notification_accept_file_detail">%1$s (%2$s)</string>
+    <plurals name="notification_accept_files">
+        <item quantity="one">%1$s chce wysłać Ci %2$d plik</item>
+        <item quantity="few">%1$s chce wysłać Ci %2$d pliki</item>
+        <item quantity="many">%1$s chce wysłać Ci %2$d plików</item>
+        <item quantity="other">%1$s chce wysłać Ci %2$d pliku</item>
+    </plurals>
+    <plurals name="files_count">
+        <item quantity="one">%1$d plik</item>
+        <item quantity="few">%1$d pliki</item>
+        <item quantity="many">%1$d plików</item>
+        <item quantity="other">%1$d pliku</item>
+    </plurals>
+    <string name="notification_title_files_rejected">Pliki odrzucone</string>
+    <string name="notification_batch_file_position">%1$s (%2$d z %3$d)</string>
     <string name="notification_accept">Akceptuj</string>
     <string name="notification_reject">Odrzuć</string>
     <string name="transfer_progress">%d%%</string>

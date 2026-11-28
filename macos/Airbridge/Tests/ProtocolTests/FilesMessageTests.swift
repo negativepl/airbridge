@@ -38,6 +38,20 @@ final class FilesMessageTests: XCTestCase {
         XCTAssertEqual(try roundTrip(msg), msg)
     }
 
+    func testFileBatchOfferRoundTripAndWireFormat() throws {
+        let msg = Message.fileBatchOffer(batchId: "B1", files: [
+            BatchFile(transferId: "T1", filename: "a.pdf", mimeType: "application/pdf", fileSize: 10),
+            BatchFile(transferId: "T2", filename: "b.jpg", mimeType: "image/jpeg", fileSize: 20),
+        ], destinationDir: nil)
+        XCTAssertEqual(try roundTrip(msg), msg)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(msg)) as? [String: Any]
+        XCTAssertEqual(json?["type"] as? String, "file_batch_offer")
+        XCTAssertEqual(json?["batch_id"] as? String, "B1")
+        let files = json?["files"] as? [[String: Any]]
+        XCTAssertEqual(files?.first?["transfer_id"] as? String, "T1")
+        XCTAssertEqual(files?.last?["file_size"] as? Int, 20)
+    }
+
     func testFilesListRequestSortSearchRoundTrip() throws {
         let msg = Message.filesListRequest(path: "Download", page: 1, pageSize: 200,
                                            sortBy: "size", sortDir: "desc",

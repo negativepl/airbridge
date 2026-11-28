@@ -31,6 +31,11 @@ final class FileTransferService: MessageHandler {
     /// idle drop zone and flashed "Drop file here" at someone who had just
     /// accepted a file.
     private(set) var isAwaitingAcceptedTransfer = false
+    /// Outgoing batch (several files under one offer): how many files it
+    /// holds and which one is on the wire now (1-based). Zero outside a
+    /// batch. The island shows "2 of 3" from these.
+    private(set) var batchCount = 0
+    private(set) var batchPosition = 0
 
     /// A scan or photo this Mac asked the phone for, until the file arrives
     /// or the phone reports the scanner closed. Drives the island's waiting state.
@@ -51,7 +56,12 @@ final class FileTransferService: MessageHandler {
 
     @ObservationIgnored private var transferStartTime: Date?
     @ObservationIgnored private weak var connectionService: ConnectionService?
-    @ObservationIgnored private var sendQueue: [(url: URL, destinationDir: String?)] = []
+    private enum SendItem {
+        case single(URL, destinationDir: String?)
+        /// Several files under one offer — only for phones that take batches.
+        case batch([URL], destinationDir: String?)
+    }
+    @ObservationIgnored private var sendQueue: [SendItem] = []
     /// Fired when an upload to the phone has landed, with the folder it went
     /// to (nil = the phone's default download folder). The Files browser
     /// listens so the folder on screen refreshes by itself.
@@ -383,7 +393,19 @@ final class FileTransferService: MessageHandler {
     // MARK: - Sending
 
     func sendFile(url: URL, destinationDir: String? = nil) {
-        sendQueue.append((url, destinationDir))
+        sendQueue.append(.single(url, destinationDir: destinationDir))
+        processQueue()
+    }
+
+    /// Sends several files together. A phone that takes batch offers is asked
+    /// once for all of them; an older phone gets one offer per file.
+    func sendFiles(_ urls: [URL], destinationDir: String? = nil) {
+        guard !urls.isEmpty else { return }
+        if urls.count > 1, connectionService?.phoneTakesBatchOffers == true {
+            sendQueue.append(.batch(urls, destinationDir: destinationDir))
+        } else {
+            for url in urls { sendQueue.append(.single(url, destinationDir: destinationDir)) }
+        }
         processQueue()
     }
 
@@ -414,8 +436,215 @@ final class FileTransferService: MessageHandler {
     private func processQueue() {
         guard !isSendingFromQueue, !sendQueue.isEmpty else { return }
         isSendingFromQueue = true
-        let item = sendQueue.removeFirst()
-        sendSingleFile(url: item.url, destinationDir: item.destinationDir)
+        switch sendQueue.removeFirst() {
+        case .single(let url, let destinationDir):
+            sendSingleFile(url: url, destinationDir: destinationDir)
+        case .batch(let urls, let destinationDir):
+            sendBatch(urls: urls, destinationDir: destinationDir)
+        }
+    }
+
+    /// Display name for a batch: "3 pliki" / "3 files".
+    static func fileCountText(_ count: Int) -> String {
+        guard L10n.isPL else { return count == 1 ? "1 file" : "\(count) files" }
+        if count == 1 { return "1 plik" }
+        let lastTwo = count % 100, last = count % 10
+        let few = (2...4).contains(last) && !(12...14).contains(lastTwo)
+        return "\(count) \(few ? "pliki" : "plików")"
+    }
+
+    /// Several files under one offer: the phone answers once (the answer
+    /// carries `batchId`), then downloads the files one after another by their
+    /// own transfer ids. Every file is registered with the HTTP server before
+    /// the offer goes out, for the same reason as in `sendSingleFile`: the
+    /// phone's GETs follow its accept immediately.
+    private func sendBatch(urls: [URL], destinationDir: String?) {
+        guard let connectionService else {
+            isSendingFromQueue = false
+            processQueue()
+            return
+        }
+        struct Entry { let file: BatchFile; let url: URL; let offset: Int64 }
+        var entries: [Entry] = []
+        var offset: Int64 = 0
+        for url in urls {
+            let size: Int64 = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+            let file = BatchFile(transferId: UUID().uuidString, filename: url.lastPathComponent,
+                                 mimeType: Self.mimeType(for: url), fileSize: size)
+            entries.append(Entry(file: file, url: url, offset: offset))
+            offset += size
+        }
+        let totalBytes = max(offset, 1)
+        let batchId = UUID().uuidString
+        let batchName = Self.fileCountText(entries.count)
+
+        self.fileTransferFileName = batchName
+        self.fileTransferProgress = 0
+        self.batchCount = entries.count
+        self.batchPosition = 0
+        self.isWaitingForAccept = true
+        self.isRejected = false
+        self.isReceivingFile = false
+        self.isAwaitingAcceptedTransfer = false
+        self.pendingOutgoingTransferId = batchId
+        self.pendingOutgoingConnectionId = connectionService.activeDevice?.connectionId
+        TransferPopup.shared.show()
+
+        // Installed synchronously, as in `sendSingleFile`.
+        let stream = AsyncStream<OutgoingOfferResponse> { continuation in
+            self.offerResponseStream = continuation
+        }
+
+        Task {
+            var httpStreams: [AsyncStream<Bool>] = []
+            var httpContinuations: [AsyncStream<Bool>.Continuation] = []
+            for (index, entry) in entries.enumerated() {
+                let (httpStream, httpContinuation) = AsyncStream<Bool>.makeStream()
+                httpStreams.append(httpStream)
+                httpContinuations.append(httpContinuation)
+                let filename = entry.file.filename
+                let onProgress: @Sendable (Int64, Int64) -> Void = { sent, _ in
+                    Task { @MainActor in
+                        self.lastOutgoingActivity = Date()
+                        if self.batchPosition != index + 1 {
+                            self.batchPosition = index + 1
+                            self.fileTransferFileName = filename
+                        }
+                        let done = entry.offset + sent
+                        self.fileTransferProgress = max(Double(done) / Double(totalBytes), 0.001)
+                        if let start = self.transferStartTime {
+                            let elapsed = Date().timeIntervalSince(start)
+                            if Self.canEstimate(elapsed: elapsed) {
+                                let speed = Double(done) / elapsed
+                                self.transferSpeed = speed
+                                self.transferEta = Self.etaSeconds(remainingBytes: totalBytes - done, speed: speed)
+                            }
+                        }
+                    }
+                }
+                let onComplete: @Sendable (Bool) -> Void = { ok in
+                    httpContinuation.yield(ok)
+                    httpContinuation.finish()
+                }
+                await connectionService.httpServer.registerOutgoingFile(
+                    transferId: entry.file.transferId,
+                    fileURL: entry.url,
+                    filename: filename,
+                    mimeType: entry.file.mimeType,
+                    onProgress: onProgress,
+                    onComplete: onComplete
+                )
+            }
+            let unregisterAll = {
+                for entry in entries {
+                    await connectionService.httpServer.unregisterOutgoingFile(transferId: entry.file.transferId)
+                }
+                for continuation in httpContinuations { continuation.finish() }
+            }
+
+            try? await connectionService.sendToActive(
+                .fileBatchOffer(batchId: batchId, files: entries.map(\.file), destinationDir: destinationDir)
+            )
+
+            let offerTimeout = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(self.offerAcceptTimeout * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                if let phone = self.pendingOutgoingConnectionId {
+                    try? await connectionService.sendTo(
+                        Message.fileTransferCancel(transferId: batchId), connectionId: phone
+                    )
+                }
+                self.failPendingOutgoingWait()
+            }
+            var response = OutgoingOfferResponse.failed
+            for await r in stream {
+                response = r
+                break
+            }
+            offerTimeout.cancel()
+
+            guard response == .accepted else {
+                await unregisterAll()
+                self.isWaitingForAccept = false
+                self.pendingOutgoingTransferId = nil
+                self.pendingOutgoingConnectionId = nil
+                if response == .rejected { self.isRejected = true } else { self.isFailed = true }
+                TransferPopup.shared.hide(delay: 2.0)
+                try? await Task.sleep(nanoseconds: 2_800_000_000)
+                self.finishBatch()
+                return
+            }
+
+            // Accepted: same hand-over into the transferring state as a single file.
+            self.fileTransferProgress = 0.001
+            self.batchPosition = 1
+            self.fileTransferFileName = entries[0].file.filename
+            self.transferStartTime = Date()
+            self.transferSpeed = 0
+            self.transferEta = 0
+            self.isWaitingForAccept = false
+            self.pendingOutgoingTransferId = nil
+            self.pendingOutgoingConnectionId = nil
+
+            // The phone downloads in order; one stall watchdog covers the whole
+            // batch and fails whichever file is being waited on.
+            self.lastOutgoingActivity = Date()
+            let stallTimeout = self.uploadStallTimeout
+            let watchdog = Task { @MainActor in
+                let interval = max(0.05, min(5, stallTimeout / 3))
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                    guard !Task.isCancelled else { return }
+                    if Date().timeIntervalSince(self.lastOutgoingActivity) > stallTimeout {
+                        for continuation in httpContinuations {
+                            continuation.yield(false)
+                            continuation.finish()
+                        }
+                        return
+                    }
+                }
+            }
+            var success = true
+            for httpStream in httpStreams {
+                var ok = false
+                for await result in httpStream {
+                    ok = result
+                    break
+                }
+                guard ok else { success = false; break }
+                self.lastOutgoingActivity = Date()
+            }
+            watchdog.cancel()
+
+            if success {
+                self.fileTransferProgress = 1.0
+                self.fileTransferFileName = batchName
+                self.playReceiveSound()
+                self.onOutgoingTransferCompleted?(destinationDir)
+                TransferPopup.shared.hide()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            } else {
+                await unregisterAll()
+                self.fileTransferProgress = 0
+                self.fileTransferFileName = batchName
+                self.isFailed = true
+                TransferPopup.shared.hide(delay: 2.0)
+                try? await Task.sleep(nanoseconds: 2_800_000_000)
+            }
+            self.finishBatch()
+        }
+    }
+
+    /// Resets the outgoing state after a batch and moves the queue on.
+    private func finishBatch() {
+        isRejected = false
+        isFailed = false
+        fileTransferProgress = 0
+        fileTransferFileName = ""
+        batchCount = 0
+        batchPosition = 0
+        isSendingFromQueue = false
+        processQueue()
     }
 
     private func sendSingleFile(url: URL, destinationDir: String?) {

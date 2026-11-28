@@ -64,6 +64,8 @@ data class DeviceInfo(
     /** A watch connected to the phone (e.g. Pixel Watch) and its battery, when it reports one. */
     val wearableName: String? = null,
     val wearableBattery: Int? = null,
+    /** This phone takes several files under one [Message.FileBatchOffer] (one question for all). */
+    val batchOffers: Boolean = true,
 )
 
 /** The Mac's own system info — phone acts as a resource monitor for the computer. */
@@ -195,6 +197,36 @@ sealed class Message {
             put("file_size", fileSize)
             if (destinationDir != null) put("destination_dir", destinationDir)
             if (captureId != null) put("capture_id", captureId)
+        }.toString()
+    }
+
+    /**
+     * Mac -> phone: several files under one question. Answered with
+     * [FileTransferAccept] / [FileTransferReject] carrying [batchId]; after an
+     * accept each file is downloaded by its own transfer id, in order. The Mac
+     * withdraws it with [FileTransferCancel] for [batchId].
+     */
+    data class FileBatchOffer(
+        val batchId: String,
+        val files: List<FileTransferOffer>,
+        val destinationDir: String? = null
+    ) : Message() {
+        val totalSize: Long get() = files.sumOf { it.fileSize }
+
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "file_batch_offer")
+            put("batch_id", batchId)
+            put("files", org.json.JSONArray().apply {
+                files.forEach { f ->
+                    put(JSONObject().apply {
+                        put("transfer_id", f.transferId)
+                        put("filename", f.filename)
+                        put("mime_type", f.mimeType)
+                        put("file_size", f.fileSize)
+                    })
+                }
+            })
+            if (destinationDir != null) put("destination_dir", destinationDir)
         }.toString()
     }
 
@@ -869,6 +901,7 @@ sealed class Message {
                 put("charge_time_remaining_ms", info.chargeTimeRemainingMs)
                 put("app_version", info.appVersion)
                 put("capture_ready", info.captureReady)
+                put("batch_offers", info.batchOffers)
                 if (info.wearableName != null && info.wearableBattery != null) {
                     put("wearable_name", info.wearableName)
                     put("wearable_battery", info.wearableBattery)
@@ -1043,6 +1076,24 @@ sealed class Message {
                     destinationDir = if (obj.has("destination_dir")) obj.getString("destination_dir") else null,
                     captureId = if (obj.has("capture_id")) obj.getString("capture_id") else null
                 )
+                "file_batch_offer" -> {
+                    val destinationDir = if (obj.has("destination_dir")) obj.getString("destination_dir") else null
+                    val array = obj.getJSONArray("files")
+                    FileBatchOffer(
+                        batchId = obj.getString("batch_id"),
+                        files = (0 until array.length()).map { i ->
+                            val f = array.getJSONObject(i)
+                            FileTransferOffer(
+                                transferId = f.getString("transfer_id"),
+                                filename = f.getString("filename"),
+                                mimeType = f.getString("mime_type"),
+                                fileSize = f.getLong("file_size"),
+                                destinationDir = destinationDir
+                            )
+                        },
+                        destinationDir = destinationDir
+                    )
+                }
                 "file_transfer_accept" -> FileTransferAccept(
                     transferId = obj.getString("transfer_id")
                 )
@@ -1277,6 +1328,7 @@ sealed class Message {
                         chargeTimeRemainingMs = o.optLong("charge_time_remaining_ms", -1),
                         appVersion = o.optString("app_version", ""),
                         captureReady = o.optBoolean("capture_ready", true),
+                        batchOffers = o.optBoolean("batch_offers", false),
                         wearableName = if (o.has("wearable_name")) o.getString("wearable_name") else null,
                         wearableBattery = if (o.has("wearable_battery")) o.getInt("wearable_battery") else null
                     ))

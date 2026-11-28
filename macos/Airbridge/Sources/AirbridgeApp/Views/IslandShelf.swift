@@ -62,12 +62,12 @@ final class ShelfStore {
 
     func clear() { items.removeAll() }
 
-    /// Sends everything through the transfer queue (one offer per file) and
+    /// Sends everything as one batch (a single question on the phone) and
     /// empties the shelf.
     func sendAll(using fileTransferService: FileTransferService) {
         let urls = items.map(\.url)
         items.removeAll()
-        for url in urls { fileTransferService.sendFile(url: url) }
+        fileTransferService.sendFiles(urls)
     }
 
     private func loadThumbnail(for item: ShelfItem) {

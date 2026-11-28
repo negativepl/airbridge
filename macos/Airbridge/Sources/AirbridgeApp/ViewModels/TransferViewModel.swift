@@ -18,6 +18,10 @@ final class TransferViewModel {
     var fileName: String { fileTransferService.fileTransferFileName }
     var isSending: Bool { progress > 0 }
 
+    func sendFiles(_ urls: [URL]) {
+        fileTransferService.sendFiles(urls)
+    }
+
     func sendFile(url: URL) {
         fileTransferService.sendFile(url: url)
     }
