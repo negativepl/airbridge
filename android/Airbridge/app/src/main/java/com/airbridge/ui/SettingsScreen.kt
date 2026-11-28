@@ -754,8 +754,17 @@ private fun PairedDeviceCard(
             }
         }
       ) {
+        // Magnet, as in predictive back: past the threshold (the tick and the
+        // big bin) the card is pulled a further 32 dp towards the edge on the
+        // expressive spring; back under the threshold it returns to the finger.
+        val magnet by animateFloatAsState(
+            if (swipe.targetValue == SwipeToDismissBoxValue.EndToStart) 1f else 0f,
+            MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "removeMagnet"
+        )
         Row(
             modifier = Modifier
+                .graphicsLayer { translationX = -magnet * 32.dp.toPx() }
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.cardContainer)
                 .semantics {
