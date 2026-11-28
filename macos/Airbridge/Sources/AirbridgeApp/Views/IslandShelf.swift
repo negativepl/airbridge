@@ -12,7 +12,7 @@ enum IslandShelfSettings {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
     /// Height of the open shelf (the shell, without the notch inset).
-    static let shelfHeight: CGFloat = 226
+    static let shelfHeight: CGFloat = 234
 }
 
 // MARK: - Shelf store
@@ -95,7 +95,7 @@ struct IslandShelfView: View {
 
     /// One grid for the whole shelf: 16 pt from the glass edge on every side
     /// (the pill pads 12, this 4), 10 pt between the three rows, and the
-    /// title, the first thumbnail and the Close button on one leading edge.
+    /// close button, the first thumbnail and Clear on one leading edge.
     static let inset: CGFloat = 4
     static let rowSpacing: CGFloat = 10
     static let thumbnail: CGFloat = 64
@@ -110,26 +110,32 @@ struct IslandShelfView: View {
         .padding(Self.inset)
     }
 
-    // Title and count on the left, Clear on the right, on one baseline.
+    // Close first, as on a Mac window, then the title and the count.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(L10n.shelfTitle)
-                .font(.ab(.callout, weight: .semibold))
-            if !store.items.isEmpty {
-                Text(summary)
-                    .font(.ab(.footnote, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
+        HStack(alignment: .center, spacing: 10) {
+            IslandIconButton(systemName: "xmark", label: L10n.close, size: 28) {
+                TransferPopup.shared.closeShelf()
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(L10n.shelfTitle)
+                    .font(.ab(.callout, weight: .semibold))
+                if !store.items.isEmpty {
+                    Text(summary)
+                        .font(.ab(.footnote, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
             }
             Spacer(minLength: 8)
-            if !store.items.isEmpty {
-                Button(L10n.shelfClear) { store.clear() }
-                    .buttonStyle(.plain)
+            // Status on the right of the title row: the button row has no
+            // room for it.
+            if !isConnected {
+                Label(L10n.noDeviceConnected, systemImage: "iphone.slash")
                     .font(.ab(.footnote, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
-        .frame(height: 20)
     }
 
     private var files: some View {
@@ -175,23 +181,17 @@ struct IslandShelfView: View {
         .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
     }
 
-    // Two buttons of one height, vertically centred: Close (plain glass) at
-    // the leading edge, Send (accent glass) at the trailing one. Close sits
-    // apart from Clear: one puts the shelf away with its files, the other
-    // empties it.
+    // Two buttons of one height, vertically centred: Clear (plain glass) at
+    // the leading edge, Send (accent glass) at the trailing one. Clear sits
+    // away from the close button: one empties the shelf, the other puts it
+    // away with its files.
     private var footer: some View {
         let canSend = !store.items.isEmpty && isConnected
         return HStack(alignment: .center, spacing: 10) {
-            ShelfCapsuleButton(title: L10n.close, height: Self.buttonHeight) {
-                TransferPopup.shared.closeShelf()
+            ShelfCapsuleButton(title: L10n.shelfClear, height: Self.buttonHeight, enabled: !store.items.isEmpty) {
+                store.clear()
             }
             Spacer(minLength: 8)
-            if !isConnected {
-                Text(L10n.noDeviceConnected)
-                    .font(.ab(.footnote, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
             ShelfCapsuleButton(title: L10n.shelfSend, height: Self.buttonHeight, prominent: true, enabled: canSend, action: onSend)
         }
     }
