@@ -12,7 +12,7 @@ enum IslandShelfSettings {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
     /// Height of the open shelf (the shell, without the notch inset).
-    static let shelfHeight: CGFloat = 214
+    static let shelfHeight: CGFloat = 226
 }
 
 // MARK: - Shelf store
@@ -95,7 +95,7 @@ struct IslandShelfView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(L10n.shelfTitle)
                     .font(.ab(.callout, weight: .semibold))
                 if !store.items.isEmpty {
@@ -109,6 +109,9 @@ struct IslandShelfView: View {
                     Button(L10n.shelfClear) { store.clear() }
                         .buttonStyle(.borderless)
                         .controlSize(.small)
+                }
+                IslandIconButton(systemName: "xmark", label: L10n.close, size: 28) {
+                    TransferPopup.shared.closeShelf()
                 }
             }
 
@@ -226,6 +229,8 @@ private struct ShelfTile: View {
 @MainActor
 final class IslandPeekModel {
     var expanded = false
+    /// The shelf is growing out of the peek: its glyphs step aside first.
+    var opening = false
 }
 
 /// What hovering over the notch shows: the black notch grows a few points to
@@ -248,6 +253,12 @@ struct IslandPeekView: View {
     }
 
     private var hasNotch: Bool { notchSize.width > 0 }
+    private var glyphsShown: Bool { model.expanded && !model.opening }
+    private var glyphAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.15) }
+        if model.opening { return .easeIn(duration: 0.08) }
+        return glyphsShown ? .spring(duration: 0.3, bounce: 0).delay(0.07) : .easeIn(duration: 0.12)
+    }
 
     var body: some View {
         let full = Self.expandedSize(notch: notchSize)
@@ -269,8 +280,15 @@ struct IslandPeekView: View {
             .padding(.horizontal, hasNotch ? 10 : 0)
             .frame(height: hasNotch ? notchSize.height : full.height)
             .frame(maxWidth: .infinity)
-            .opacity(model.expanded ? 1 : 0)
-            .animation(model.expanded ? .easeOut(duration: 0.18).delay(0.06) : .easeIn(duration: 0.1), value: model.expanded)
+            // The glyphs come down from the top edge, the way the shape
+            // itself comes out of it, a beat after it starts to widen (so
+            // they land in room that is already there); leaving, they go
+            // back up, quicker.
+            .offset(y: glyphsShown ? 0 : -12)
+            .blur(radius: glyphsShown ? 0 : 3)
+            .opacity(glyphsShown ? 1 : 0)
+            .animation(glyphAnimation, value: glyphsShown)
+            .clipped()
         }
         .frame(width: size.width, height: size.height)
         // (Clicks are taken by `PeekClickView`: a SwiftUI tap gesture does not
@@ -280,7 +298,7 @@ struct IslandPeekView: View {
         // hidden behind it, and grows out; going back, it fades as it lands.
         .opacity(model.expanded ? 1 : 0)
         .animation(model.expanded ? .linear(duration: 0.03) : .easeIn(duration: 0.1).delay(0.14), value: model.expanded)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.26, bounce: 0.12), value: model.expanded)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.14), value: model.expanded)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
@@ -570,7 +588,10 @@ final class IslandShelfTrigger {
                 try? await Task.sleep(for: delay)
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { slot.model.expanded = false }
+                withTransaction(transaction) {
+                    slot.model.expanded = false
+                    slot.model.opening = false
+                }
             }
         }
     }
@@ -578,7 +599,10 @@ final class IslandShelfTrigger {
     private func openShelf(from slot: ScreenSlot) {
         hoverTask?.cancel()
         hoverTask = nil
-        TransferPopup.shared.showShelf(on: slot.screen)
+        // The shelf grows out of the peek's shape (or, for a drag that did
+        // not wake the peek, out of the notch it would have been).
+        slot.model.opening = slot.model.expanded
+        TransferPopup.shared.showShelf(on: slot.screen, growingFrom: IslandPeekView.expandedSize(notch: slot.notchSize))
         hidePeek(after: .milliseconds(350))
     }
 

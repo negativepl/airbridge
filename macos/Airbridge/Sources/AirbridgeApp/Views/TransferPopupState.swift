@@ -31,10 +31,11 @@ enum TransferPopupState: Equatable {
 
     /// States the popup may leave on its own: nothing is in flight, so the
     /// idle countdown (with its hover pause) applies. A clipboard receipt is a
-    /// notice, not a job — it must never hold the island open.
+    /// notice, not a job — it must never hold the island open. The shelf
+    /// stays until closed: the user may be off fetching a file.
     var autoHides: Bool {
         switch self {
-        case .idle, .clipboardReceived, .shelf: return true
+        case .idle, .clipboardReceived: return true
         default: return false
         }
     }

@@ -25,6 +25,9 @@ final class TransferPopupPresentation {
     /// The island shows the file shelf (opened from the peek, by a drag or by
     /// the shortcut). Outranked only by a call and an incoming offer.
     var isShelfOpen: Bool = false
+    /// Size of the shape the island grows out of on arrival (the peek), or
+    /// nil for the usual entrance.
+    var entranceOrigin: CGSize?
 }
 
 // MARK: - IslandDropView
@@ -174,6 +177,9 @@ struct TransferPopupView: View {
     @AppStorage("islandHeight") private var islandHeight: Double = 130
 
     @State private var showComplete = false
+    /// The pill (glass + content) is in. Held back when growing out of the
+    /// peek until the shell has room; otherwise in from the first frame.
+    @State private var contentIn = false
     private var isTargeted: Bool { presentation.isDropTargeted }
     /// Rejection/failure shake trigger. The motion starts from 0 (no jump on
     /// the first frame): a fast push out, then an underdamped spring back to
@@ -342,6 +348,9 @@ struct TransferPopupView: View {
         return 0
     }
 
+    /// Arriving out of the peek (see `TransferPopupPresentation.entranceOrigin`).
+    private var grownFromPeek: Bool { presentation.entranceOrigin != nil && !reduceMotion }
+
     private var isIdleConnected: Bool {
         if case .idle(let connected) = state { return connected }
         return false
@@ -454,6 +463,12 @@ struct TransferPopupView: View {
                         .id(stateKind)
                         .transition(reduceMotion ? .opacity : Self.stateTransition)
                 }
+                // Growing out of the peek, the black shell is there from the
+                // first frame (it continues the peek); the content comes in
+                // once the shell has room for it. (On the content, not the
+                // pill: the glass container ignores opacity on the pill.)
+                .opacity(contentIn ? 1 : 0)
+                .blur(radius: contentIn ? 0 : 6)
                 .padding(12)
                 // The pill clips its content: while the shell shrinks, the
                 // leaving content stays inside the glass instead of spilling
@@ -510,8 +525,14 @@ struct TransferPopupView: View {
         // width, so the shell lands like something with give in it instead
         // of a uniform zoom. Opacity and blur clear quickly and without
         // bounce, so they never smear the overshoot.
-        .modifier(IslandEntrance(presented: presentation.isPresented || reduceMotion, exiting: presentation.isExiting && !reduceMotion))
-        .opacity(presentation.isPresented ? 1.0 : 0.0)
+        .modifier(IslandEntrance(
+            presented: presentation.isPresented || reduceMotion,
+            exiting: presentation.isExiting && !reduceMotion,
+            origin: presentation.entranceOrigin.map {
+                CGSize(width: $0.width / islandSize.width, height: $0.height / (islandSize.height + notchInset))
+            }
+        ))
+        .opacity(presentation.isPresented || (grownFromPeek && !presentation.isExiting) ? 1.0 : 0.0)
         // Arrival: opacity clears fast. Exit: it holds while the shell is being
         // drawn into the notch and only goes at the very end (genie).
         .animation(
@@ -543,6 +564,11 @@ struct TransferPopupView: View {
             // The per-property animations live on the modifiers
             // (IslandEntrance, opacity); this just flips the flag.
             presentation.isPresented = true
+            if grownFromPeek {
+                withAnimation(.easeOut(duration: 0.2).delay(0.1)) { contentIn = true }
+            } else {
+                contentIn = true
+            }
             // Idle auto-hide countdown (also for a clipboard receipt)
             if state.autoHides {
                 TransferPopup.shared.resetIdleAutoHideTimer()
@@ -1003,9 +1029,10 @@ struct TransferPopupView: View {
 // plain one (reject / cancel / close) is clear glass. Press feedback is a
 // 0.94 scale, 120 ms — the interface heard you.
 
-private struct IslandIconButton: View {
+struct IslandIconButton: View {
     let systemName: String
     let label: String
+    var size: CGFloat = 36
     var prominent: Bool = false
     /// A colour of its own (green Answer, red Decline); implies prominent.
     var tint: Color? = nil
@@ -1019,10 +1046,10 @@ private struct IslandIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: size * 15 / 36, weight: .bold))
                 .foregroundStyle(prominent || tint != nil ? Color.white : Color.primary)
                 .symbolEffect(.wiggle, options: .repeating, isActive: ringing && !reduceMotion)
-                .frame(width: 36, height: 36)
+                .frame(width: size, height: size)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1058,9 +1085,12 @@ private struct IslandEntrance: ViewModifier {
     /// about the notch's width first, height follows, all anchored at the
     /// top centre so it converges on the notch itself.
     let exiting: Bool
+    /// Arriving out of the peek: start at its size (as fractions of the
+    /// shell), so the one black shape keeps growing.
+    var origin: CGSize? = nil
 
-    private var hiddenScaleX: CGFloat { exiting ? 0.34 : 0.88 }
-    private var hiddenScaleY: CGFloat { exiting ? 0.10 : 0.62 }
+    private var hiddenScaleX: CGFloat { exiting ? 0.34 : (origin?.width ?? 0.88) }
+    private var hiddenScaleY: CGFloat { exiting ? 0.10 : (origin?.height ?? 0.62) }
 
     func body(content: Content) -> some View {
         content
@@ -1078,7 +1108,8 @@ private struct IslandEntrance: ViewModifier {
                     : (exiting ? .spring(duration: 0.18, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
                 value: presented
             )
-            .blur(radius: presented ? 0 : (exiting ? 14 : 10))
+            // No blur growing out of the peek: the shell is already solid.
+            .blur(radius: presented || origin != nil ? 0 : (exiting ? 14 : 10))
             .animation(presented ? .easeOut(duration: 0.15) : .easeIn(duration: 0.2), value: presented)
     }
 }
@@ -1343,11 +1374,6 @@ final class TransferPopup {
     // animationTimer is gone — replaced by SwiftUI's withAnimation+spring
     // running inside the popup view itself.
 
-    /// Watches the pointer while the shelf is open: leaving it closes it.
-    private var shelfTracker: Timer?
-    private var shelfPointerEntered = false
-    private var shelfPointerLeftAt: Date?
-    private var panelNotchInset: CGFloat = 0
 
     private init() {}
 
@@ -1377,12 +1403,24 @@ final class TransferPopup {
         }
     }
 
-    /// Opens the file shelf, in the island already up or in a new one.
-    func showShelf(on screen: NSScreen?) {
-        if !isVisible { show(on: screen) }
+    /// Opens the file shelf, in the island already up or in a new one. It
+    /// stays open until closed (its ✕, Escape, the shortcut) or sent: going
+    /// to Finder for a file must not put it away.
+    /// `growingFrom`: the size of the shape it grows out of (the peek), so
+    /// the shelf continues it instead of appearing over it.
+    func showShelf(on screen: NSScreen?, growingFrom origin: CGSize? = nil) {
+        if !isVisible {
+            presentation.entranceOrigin = origin
+            show(on: screen)
+        }
         guard isVisible else { return }
         presentation.isShelfOpen = true
-        startShelfTracking()
+        cancelIdleAutoHide()
+    }
+
+    /// The shelf's ✕.
+    func closeShelf() {
+        hide(delay: 0, force: true)
     }
 
     /// Show the popup. Safe to call repeatedly — subsequent calls while
@@ -1452,7 +1490,6 @@ final class TransferPopup {
         presentation.isExiting = false
         presentation.isDropTargeted = false
         presentation.isShelfOpen = false
-        panelNotchInset = notchInset
         window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         window.alphaValue = 1
         window.orderFrontRegardless()
@@ -1513,7 +1550,6 @@ final class TransferPopup {
             if let calls = self.connectionService, calls.incomingCall != nil || calls.activeCall != nil { return }
             // The shelf was opened while this hide was pending: it stays.
             if self.presentation.isShelfOpen && !force { return }
-            self.stopShelfTracking()
             // Hide animation runs entirely in SwiftUI: scale + opacity reverse
             // back to 0 with a spring (slight anticipation via the spring's
             // overshoot in the opposite direction). On completion the window
@@ -1531,61 +1567,12 @@ final class TransferPopup {
                 self.panel = nil
                 self.isVisible = false
                 self.presentation.isShelfOpen = false
+                self.presentation.entranceOrigin = nil
                 // The receipt lives exactly as long as the popup that shows
                 // it — otherwise a stale preview would re-appear the next
                 // time the popup opens for something else.
                 self.clipboardService?.dismissIncomingPreview()
             }
-        }
-    }
-
-    // MARK: Shelf pointer tracking
-
-    private func startShelfTracking() {
-        guard shelfTracker == nil else { return }
-        shelfPointerEntered = false
-        shelfPointerLeftAt = nil
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.trackShelfPointer() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        shelfTracker = timer
-    }
-
-    private func stopShelfTracking() {
-        shelfTracker?.invalidate()
-        shelfTracker = nil
-    }
-
-    /// Inside the shelf: it stays (no countdown). Out of it for 0.4 s after
-    /// having been in it, with no button held (a drag passing by): it closes.
-    /// A shelf the pointer never reached (opened by the shortcut) leaves on
-    /// the idle countdown instead.
-    private func trackShelfPointer() {
-        guard presentation.isShelfOpen, let panel else { return stopShelfTracking() }
-        let width = UserDefaults.standard.object(forKey: "islandWidth") as? Double ?? 560
-        let height = IslandShelfSettings.shelfHeight + panelNotchInset
-        let top = panel.frame.maxY - TransferPopupView.windowPadding
-        let shell = CGRect(x: panel.frame.midX - width / 2, y: top - height, width: width, height: height)
-            .insetBy(dx: -8, dy: -8)
-        if NSMouseInRect(NSEvent.mouseLocation, shell, false) {
-            shelfPointerEntered = true
-            shelfPointerLeftAt = nil
-            cancelIdleAutoHide()
-            return
-        }
-        guard shelfPointerEntered else { return }
-        guard NSEvent.pressedMouseButtons == 0 else {
-            shelfPointerLeftAt = nil
-            return
-        }
-        if let left = shelfPointerLeftAt {
-            if Date().timeIntervalSince(left) > 0.4 {
-                stopShelfTracking()
-                hide(delay: 0, force: true)
-            }
-        } else {
-            shelfPointerLeftAt = Date()
         }
     }
 
