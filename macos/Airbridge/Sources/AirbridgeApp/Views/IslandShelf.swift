@@ -181,15 +181,21 @@ struct IslandShelfView: View {
         .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
     }
 
-    // Two buttons of one height, vertically centred: Clear (plain glass) at
-    // the leading edge, Send (accent glass) at the trailing one. Clear sits
+    // Clear (plain text) at the leading edge, Send (accent glass) at the
+    // trailing one, vertically centred. Clear sits
     // away from the close button: one empties the shelf, the other puts it
     // away with its files.
     private var footer: some View {
         let canSend = !store.items.isEmpty && isConnected
         return HStack(alignment: .center, spacing: 10) {
-            ShelfCapsuleButton(title: L10n.shelfClear, height: Self.buttonHeight, enabled: !store.items.isEmpty) {
-                store.clear()
+            // Plain text: a secondary action must not weigh as much as Send.
+            if !store.items.isEmpty {
+                Button(L10n.shelfClear) { store.clear() }
+                    .buttonStyle(.plain)
+                    .font(.ab(.subheadline, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(height: Self.buttonHeight)
+                    .contentShape(Rectangle())
             }
             Spacer(minLength: 8)
             ShelfCapsuleButton(title: L10n.shelfSend, height: Self.buttonHeight, prominent: true, enabled: canSend, action: onSend)
