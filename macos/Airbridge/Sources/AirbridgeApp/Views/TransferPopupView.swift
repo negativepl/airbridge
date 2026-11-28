@@ -472,6 +472,7 @@ struct TransferPopupView: View {
                     intensity: intensity(for: state),
                     notchInset: notchInset,
                     transferProgress: transferProgress,
+                    clean: state == .shelf,
                     reduceMotion: reduceMotion
                 )
                 .clipShape(Self.islandShape)
@@ -1193,9 +1194,15 @@ private struct TransferStateEffects: View {
     let intensity: Double
     let notchInset: CGFloat
     let transferProgress: Double
+    /// Clean light instead of the coloured aurora: the shell stays black and
+    /// only its bottom edge catches a white light (a soft band just inside
+    /// the edge and a bright rim that fades out toward the corners).
+    var clean: Bool = false
     var reduceMotion: Bool = false
 
     @State private var revealed: Bool = false
+    /// 0 = aurora, 1 = clean light; animated, so a state change crossfades.
+    @State private var animClean: Double = 0
     @State private var animPrimary: Color = .blue
     @State private var animSecondary: Color = .cyan
     @State private var animTertiary: Color = .purple
@@ -1218,7 +1225,12 @@ private struct TransferStateEffects: View {
             let yAmp = 1.0
             let breathe = reduceMotion ? 1.0 : 1.0 + sin(t * twoPi * 0.35) * 0.08   // gentle 0.35 Hz
             let glow = animIntensity * breathe
+            let aurora = glow * (1 - animClean)
             let blurR = 22.0
+            // Where the clean light is brightest along the bottom edge: it
+            // drifts slowly, like a reflection on glass, never parked.
+            let lightX = reduceMotion ? 0.5 : 0.5 + sin(t * twoPi / 9.0) * 0.16
+            let cleanGlow = animClean * breathe
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -1228,17 +1240,17 @@ private struct TransferStateEffects: View {
                 ZStack {
                     // Three wide, slow glows anchored at the bottom — ambient
                     // light, not visible moving shapes.
-                    blob(color: animPrimary, opacity: glow,
+                    blob(color: animPrimary, opacity: aurora,
                          cx: 0.25 + sin(st * twoPi / 9.0) * 0.10,
                          cy: 0.98 + cos(st * twoPi / 11.0) * 0.06 * yAmp,
                          radius: w * 0.34)
 
-                    blob(color: animSecondary, opacity: glow,
+                    blob(color: animSecondary, opacity: aurora,
                          cx: 0.75 + cos(st * twoPi / 12.0) * 0.10,
                          cy: 1.02 + sin(st * twoPi / 10.0) * 0.05 * yAmp,
                          radius: w * 0.36)
 
-                    blob(color: animTertiary, opacity: glow * 0.85,
+                    blob(color: animTertiary, opacity: aurora * 0.85,
                          cx: 0.50 + sin(st * twoPi / 14.0) * 0.12,
                          cy: 0.95 + cos(st * twoPi / 9.5) * 0.07 * yAmp,
                          radius: w * 0.30)
@@ -1280,8 +1292,14 @@ private struct TransferStateEffects: View {
                     )
                 )
                 .overlay {
-                    edgeLight(width: w, height: h, glow: glow, progress: tp)
+                    edgeLight(width: w, height: h, glow: aurora, progress: tp)
                         .opacity(revealed ? 1 : 0)
+                }
+                .overlay {
+                    if animClean > 0.001 {
+                        cleanLight(width: w, height: h, x: lightX, strength: cleanGlow)
+                            .opacity(revealed ? 1 : 0)
+                    }
                 }
             }
         }
@@ -1291,6 +1309,7 @@ private struct TransferStateEffects: View {
             animTertiary = palette.tertiary
             animIntensity = intensity
             animTP = transferProgress
+            animClean = clean ? 1 : 0
             // Rises with the shell, not after it: same moment, same length.
             withAnimation(.easeOut(duration: 0.3)) {
                 revealed = true
@@ -1306,6 +1325,9 @@ private struct TransferStateEffects: View {
         }
         .onChange(of: palette.tertiary) { _, new in
             withAnimation(.easeInOut(duration: 0.3)) { animTertiary = new }
+        }
+        .onChange(of: clean) { _, new in
+            withAnimation(.easeInOut(duration: 0.3)) { animClean = new ? 1 : 0 }
         }
         .onChange(of: intensity) { _, new in
             withAnimation(.easeInOut(duration: 0.3)) { animIntensity = new }
@@ -1381,6 +1403,49 @@ private struct TransferStateEffects: View {
         .frame(width: w, height: h)
         .clipShape(shape)
         .mask(belowScreenEdge)
+    }
+
+    /// The clean light: black shell, white light caught by the bottom edge
+    /// only. A soft band rising a little from the edge, a bright rim on it,
+    /// both strongest around `x` and gone well before the corners.
+    private func cleanLight(width w: CGFloat, height h: CGFloat, x: Double, strength: Double) -> some View {
+        let shape = TransferPopupView.islandShape
+        let along = LinearGradient(
+            stops: [
+                .init(color: .clear, location: max(0, x - 0.42)),
+                .init(color: .black, location: x),
+                .init(color: .clear, location: min(1, x + 0.42)),
+            ],
+            startPoint: .leading, endPoint: .trailing
+        )
+        let bottomEdge = LinearGradient(
+            stops: [.init(color: .clear, location: 0.7), .init(color: .black, location: 1)],
+            startPoint: .top, endPoint: .bottom
+        )
+        return ZStack {
+            // Band of light just inside the bottom edge.
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.4 * strength), location: 0),
+                    .init(color: .white.opacity(0.12 * strength), location: 0.4),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .bottom, endPoint: .top
+            )
+            .frame(height: min(h * 0.32, 70))
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .blur(radius: 10)
+            // Bright rim on the edge itself, and its bloom.
+            shape.stroke(Color.white.opacity(0.85 * strength), lineWidth: 2.5)
+                .mask(bottomEdge)
+            shape.stroke(Color.white.opacity(0.65 * strength), lineWidth: 12)
+                .blur(radius: 8)
+                .mask(bottomEdge)
+        }
+        .frame(width: w, height: h)
+        .mask(along)
+        .clipShape(shape)
+        .blendMode(.plusLighter)
     }
 
     private func blob(
