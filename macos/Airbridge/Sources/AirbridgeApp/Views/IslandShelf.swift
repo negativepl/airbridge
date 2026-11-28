@@ -386,7 +386,8 @@ private final class TopEdgePanel: NSPanel {
 /// Watches the pointer at the top centre of every screen. Resting, nothing is
 /// visible and nothing takes clicks: the monitors only read the pointer.
 /// Hover over the notch (or the top-edge strip on a screen without one) for
-/// 150 ms → the peek; click it → the shelf. A file dragged there opens the
+/// 60 ms → the peek; a click on it (or on the notch before it shows) → the
+/// shelf. A file dragged there opens the
 /// shelf at once. Over a full-screen app (see `isUsable`) the shelf stays away.
 @MainActor
 final class IslandShelfTrigger {
@@ -580,6 +581,14 @@ final class IslandShelfTrigger {
         case .leftMouseDown:
             dragChangeCount = NSPasteboard(name: .drag).changeCount
             isFileDrag = false
+            // A click on the notch opens the shelf straight away, without
+            // waiting for the peek (until it shows, the panel lets clicks
+            // through and they would reach the menu bar). A visible peek
+            // takes its own click (PeekClickView).
+            guard peekSlot == nil, !TransferPopup.shared.isShowing,
+                  let slot = slot(containing: point), NSMouseInRect(point, hoverZone(slot), false),
+                  isUsable(slot) else { return }
+            openShelf(from: slot)
         case .leftMouseUp:
             isFileDrag = false
         case .leftMouseDragged:
@@ -602,10 +611,11 @@ final class IslandShelfTrigger {
                 return
             }
             guard hoverTask == nil else { return }
-            // A short dwell, so passing through on the way to the menu bar
-            // does not wake it.
+            // A short dwell, so the pointer sweeping across the top edge does
+            // not wake it; short, because under the notch there is nothing
+            // of the menu bar it could cover.
             hoverTask = Task { @MainActor [weak self, weak slot] in
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .milliseconds(60))
                 guard let self, !Task.isCancelled, let slot else { return }
                 self.hoverTask = nil
                 let now = NSEvent.mouseLocation
