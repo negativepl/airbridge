@@ -140,7 +140,7 @@ import androidx.compose.ui.platform.LocalDensity
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: () -> Unit) {
+fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: () -> Unit, onOpenClipboard: () -> Unit) {
     data class NavItem(
         val labelRes: Int,
         val icon: ImageVector
@@ -307,7 +307,8 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                                 topInset = topInset,
                                 onSendFile = sendFileAction,
                                 onSendPhoto = sendPhotoAction,
-                                onSendClipboard = sendClipboardAction
+                                onSendClipboard = sendClipboardAction,
+                                onOpenClipboard = onOpenClipboard
                             )
                             1 -> ScreenShareScreen(bottomClearance = navClearance, topInset = topInset)
                             2 -> MacFilesScreen(

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
@@ -389,5 +390,47 @@ fun CoverActivity(items: List<com.airbridge.service.ActivityItem>, modifier: Mod
             }
         }
       }
+    }
+}
+
+/**
+ * The clipboard history's entry on Home: the latest text sent to or received
+ * from the Mac with its source and time; the whole card opens the history.
+ */
+@Composable
+fun CoverClipboard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val entries by com.airbridge.clipboard.ClipboardHistory.entries.collectAsState()
+    val latest = entries.firstOrNull()
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(com.airbridge.ui.CardCorner)
+    CoverCard(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClickLabel = stringResource(R.string.clipboard_open_history), onClick = onOpen)
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.weight(1f)) { CoverHeading(stringResource(R.string.home_section_clipboard)) }
+            androidx.compose.material3.Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant
+            )
+        }
+        if (latest == null) {
+            Text(stringResource(R.string.clipboard_never), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        } else {
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                com.airbridge.ui.ClipboardSourceIcon(latest.source)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(latest.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        com.airbridge.ui.clipboardCaption(latest, com.airbridge.ui.rememberNow()),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+        }
     }
 }

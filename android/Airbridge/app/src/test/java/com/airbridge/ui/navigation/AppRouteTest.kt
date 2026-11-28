@@ -41,6 +41,7 @@ class AppRouteTest {
     @Test fun everyRouteIsSerializable() {
         val routes: List<AppRoute> = listOf(
             AppRoute.Onboarding, AppRoute.Tabs, AppRoute.Settings, AppRoute.About,
+            AppRoute.Permissions, AppRoute.Clipboard,
             AppRoute.QrScanner, AppRoute.PairingSuccess("Mac"),
         )
         routes.forEach { kotlinx.serialization.serializer(it::class, emptyList(), false) }

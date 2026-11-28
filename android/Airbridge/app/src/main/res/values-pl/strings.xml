@@ -289,6 +289,15 @@
     <string name="clipboard_last_received">Odebrano z Maca</string>
     <string name="clipboard_never">Jeszcze nic nie synchronizowano</string>
     <string name="clipboard_send_now">Wyślij</string>
+    <string name="clipboard_from_mac">Z Maca, %1$s</string>
+    <string name="clipboard_sent_to_mac">Wysłane na Maca, %1$s</string>
+    <string name="clipboard_minutes_ago">%1$d min temu</string>
+    <string name="clipboard_send_to_mac">Wyślij na Maca</string>
+    <string name="clipboard_history_hint">Dotknij wpisu, aby skopiować go na telefonie. Android nie pozwala aplikacjom w tle odczytywać schowka, dlatego historia obejmuje treści wysłane na Maca i odebrane z niego.</string>
+    <string name="clipboard_history_empty">Teksty wysłane na Maca i odebrane z niego pojawią się tutaj</string>
+    <string name="clipboard_clear_history">Wyczyść historię</string>
+    <string name="clipboard_copied">Skopiowano do schowka</string>
+    <string name="clipboard_open_history">Otwórz historię schowka</string>
     <string name="home_section_headphones">Słuchawki</string>
     <string name="headphones_on_mac">Grają na Macu</string>
     <string name="headphones_moving">Przenoszenie…</string>

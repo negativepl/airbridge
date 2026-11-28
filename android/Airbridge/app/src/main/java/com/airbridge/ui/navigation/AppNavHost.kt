@@ -20,6 +20,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.airbridge.pairing.QrScannerScreen
 import com.airbridge.ui.AboutScreen
+import com.airbridge.ui.ClipboardScreen
 import com.airbridge.ui.MainViewModel
 import com.airbridge.ui.OnboardingScreen
 import com.airbridge.ui.PairingSuccessScreen
@@ -89,7 +90,11 @@ fun AppNavHost(
                     viewModel = viewModel,
                     onOpenSettings = { backStack.pushIfAbsent(AppRoute.Settings) },
                     onScanQr = { backStack.pushIfAbsent(AppRoute.QrScanner) },
+                    onOpenClipboard = { backStack.pushIfAbsent(AppRoute.Clipboard) },
                 )
+            }
+            entry<AppRoute.Clipboard> {
+                ClipboardScreen(onBack = { backStack.popIfTop(AppRoute.Clipboard) })
             }
             entry<AppRoute.Settings> {
                 SettingsScreen(

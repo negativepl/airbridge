@@ -10,6 +10,7 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Settings : AppRoute
     @Serializable data object About : AppRoute
     @Serializable data object Permissions : AppRoute
+    @Serializable data object Clipboard : AppRoute
     @Serializable data object QrScanner : AppRoute
     @Serializable data class PairingSuccess(val deviceName: String) : AppRoute
 }

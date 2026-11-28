@@ -13,6 +13,8 @@ import androidx.core.content.edit
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import com.airbridge.clipboard.ClipboardHistory
+import com.airbridge.clipboard.ClipboardSource
 import com.airbridge.clipboard.ClipboardSync
 import com.airbridge.discovery.NsdDiscovery
 import com.airbridge.files.FilesProvider
@@ -266,6 +268,7 @@ class AirbridgeService : Service() {
                 Log.d(TAG, "Sent link to open on the Mac")
                 return
             }
+            ClipboardHistory.add(data, ClipboardSource.PHONE)
             addActivity(svc.applicationContext, ActivityItem("clipboard_sent", "", System.currentTimeMillis()))
             svc.statsStore.recordClipboardSync()
             Log.d(TAG, "Sent clipboard to Mac (${data.length} chars)")
@@ -1673,6 +1676,8 @@ class AirbridgeService : Service() {
                     val hash = sha256(message.data)
                     lastRemoteClipHash = hash
                     clipboardSync.setClipboard(message.data)
+                    // Texts only: an image update never reaches this branch.
+                    ClipboardHistory.add(message.data, ClipboardSource.MAC)
                     addActivity(applicationContext, ActivityItem("clipboard_received", "", System.currentTimeMillis()))
                     statsStore.recordClipboardSync()
                     Log.d(TAG, "Applied remote clipboard update")

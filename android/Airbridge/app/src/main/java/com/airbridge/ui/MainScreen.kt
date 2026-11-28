@@ -74,7 +74,8 @@ fun MainScreen(
     topInset: Dp = 0.dp,
     onSendFile: () -> Unit = {},
     onSendPhoto: () -> Unit = {},
-    onSendClipboard: () -> Unit = {}
+    onSendClipboard: () -> Unit = {},
+    onOpenClipboard: () -> Unit = {}
 ) {
     val isConnected by viewModel.isConnected.collectAsState()
     val connectedDeviceName by viewModel.connectedDeviceName.collectAsState()
@@ -203,6 +204,7 @@ fun MainScreen(
         }
 
         HeadphonesCard(viewModel = viewModel)
+        com.airbridge.ui.home.CoverClipboard(onOpen = onOpenClipboard, modifier = Modifier.padding(top = com.airbridge.ui.home.CoverSpacing.Row))
         com.airbridge.ui.home.CoverActivity(activity, modifier = Modifier.padding(top = com.airbridge.ui.home.CoverSpacing.Row))
 
         Spacer(modifier = Modifier.height(bottomClearance))
