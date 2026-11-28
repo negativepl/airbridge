@@ -537,7 +537,7 @@ struct TransferPopupView: View {
         // drawn into the notch and only goes at the very end (genie).
         .animation(
             reduceMotion ? .easeOut(duration: 0.2)
-                : (presentation.isExiting ? .easeIn(duration: 0.18).delay(0.04) : .easeOut(duration: 0.15)),
+                : (presentation.isExiting ? .easeIn(duration: 0.14).delay(0.24) : .easeOut(duration: 0.15)),
             value: presentation.isPresented
         )
         .padding(.horizontal, Self.windowPadding)
@@ -565,7 +565,7 @@ struct TransferPopupView: View {
             // (IslandEntrance, opacity); this just flips the flag.
             presentation.isPresented = true
             if grownFromPeek {
-                withAnimation(.easeOut(duration: 0.2).delay(0.1)) { contentIn = true }
+                withAnimation(.easeOut(duration: 0.26).delay(0.2)) { contentIn = true }
             } else {
                 contentIn = true
             }
@@ -594,6 +594,13 @@ struct TransferPopupView: View {
             } else {
                 TransferPopup.shared.cancelIdleAutoHide()
             }
+        }
+        .onChange(of: presentation.isExiting) { _, exiting in
+            // Leaving: the content goes first, then the empty shell is drawn
+            // into the notch (the reverse of growing out of it), so no
+            // shrunken copy of the content rides along.
+            guard exiting, !reduceMotion else { return }
+            withAnimation(.easeIn(duration: 0.1)) { contentIn = false }
         }
         .onChange(of: presentation.isDropTargeted) { _, targeted in
             // While a file is hovering over the drop zone, suppress the
@@ -1109,14 +1116,17 @@ private struct IslandEntrance: ViewModifier {
             // is shorter and flat (the user has moved on).
             .scaleEffect(x: 1.0, y: presented ? 1.0 : hiddenScaleY, anchor: .top)
             .animation(
-                presented ? .spring(duration: 0.3, bounce: 0.22)
-                    : (exiting ? .spring(duration: 0.24, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
+                presented ? (origin != nil ? .spring(duration: 0.5, bounce: 0.14) : .spring(duration: 0.3, bounce: 0.22))
+                    : (exiting ? .spring(duration: 0.38, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
                 value: presented
             )
             .scaleEffect(x: presented ? 1.0 : hiddenScaleX, y: 1.0, anchor: .top)
             .animation(
-                presented ? .spring(duration: 0.28, bounce: 0.12)
-                    : (exiting ? .spring(duration: 0.18, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
+                // Out of the peek the shell travels much further than a plain
+                // arrival (from 280×42 to the whole shelf): slower, so the
+                // growth reads as growth and not as a cut.
+                presented ? (origin != nil ? .spring(duration: 0.44, bounce: 0.1) : .spring(duration: 0.28, bounce: 0.12))
+                    : (exiting ? .spring(duration: 0.32, bounce: 0) : .spring(duration: 0.2, bounce: 0)),
                 value: presented
             )
             // No blur growing out of the peek: the shell is already solid.
@@ -1579,7 +1589,11 @@ final class TransferPopup {
             // Genie: the modifiers read `isExiting` to pick the into-the-notch
             // geometry and their own timings; this transaction just flips it.
             self.presentation.isExiting = true
-            withAnimation(.spring(duration: 0.24, bounce: 0)) {
+            // The window goes when the slowest of the exit animations is
+            // done (they carry their own timings, up to ~0.4 s). A spring
+            // here reported "complete" after ~70 ms and the window was
+            // ordered out mid-flight: the exit read as a cut.
+            withAnimation(.linear(duration: 0.42)) {
                 self.presentation.isPresented = false
             } completion: {
                 panel.orderOut(nil)
