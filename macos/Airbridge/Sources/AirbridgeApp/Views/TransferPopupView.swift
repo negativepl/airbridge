@@ -374,6 +374,35 @@ struct TransferPopupView: View {
         return full
     }
 
+    /// Developer switch while the two shelf looks are compared:
+    /// `defaults write com.airbridge.macos islandShelfLook glass|light`.
+    @AppStorage("islandShelfLook") private var shelfLook = "glass"
+    private var shelfGlass: Bool { state == .shelf && shelfLook == "glass" }
+
+    /// Liquid Glass under a black veil that is opaque at the notch and thins
+    /// out toward the bottom edge.
+    private var shelfGlassShell: some View {
+        GeometryReader { geo in
+            let h = max(geo.size.height, 1)
+            let solid = min(0.9, (notchInset + 18) / h)
+            ZStack {
+                Color.clear
+                    .glassEffect(.regular, in: Self.islandShape)
+                Self.islandShape.fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: solid),
+                            .init(color: .black.opacity(0.62), location: solid + (1 - solid) * 0.4),
+                            .init(color: .black.opacity(0.18), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+            }
+        }
+    }
+
     private var isIdleConnected: Bool {
         if case .idle(let connected) = state { return connected }
         return false
@@ -457,13 +486,21 @@ struct TransferPopupView: View {
 
     var body: some View {
         let islandSize = shellSize
-        GlassEffectContainer(spacing: 0) {
+        Group {
             ZStack {
                 // Layer 1: solid black outer shell. Square TOP corners hang
                 // flush with the screen edge / notch so it blends seamlessly;
                 // only the bottom corners are rounded.
                 Self.islandShape
                     .fill(Color.black)
+                    // Glass look of the shelf: the black thins out downward
+                    // over Liquid Glass, so the desktop shows through the
+                    // lower part while the top stays one with the notch.
+                    .opacity(shelfGlass ? 0 : 1)
+                if shelfGlass {
+                    shelfGlassShell
+                        .transition(.opacity)
+                }
 
                 // Layer 2: aurora — drifting light at the bottom, and the
                 // shell's edge picking that light up (plus the progress comet).
@@ -472,15 +509,19 @@ struct TransferPopupView: View {
                     intensity: intensity(for: state),
                     notchInset: notchInset,
                     transferProgress: transferProgress,
-                    clean: state == .shelf,
+                    clean: state == .shelf && !shelfGlass,
                     reduceMotion: reduceMotion
                 )
+                .opacity(shelfGlass ? 0 : 1)
                 .clipShape(Self.islandShape)
                 .allowsHitTesting(false)
 
                 // Layer 3: inner pill — glass material hosting the content.
                 // `.id(stateKind)` + `.transition(...)` so SwiftUI mounts/
-                // unmounts per state, firing the morph.
+                // unmounts per state, firing the morph. Its own glass
+                // container: the shelf's glass shell (layer 1) must stay a
+                // separate surface, not merge with the pill.
+                GlassEffectContainer(spacing: 0) {
                 ZStack {
                     contentForState(state)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -508,6 +549,7 @@ struct TransferPopupView: View {
                             : .regular.interactive()),
                     in: .rect(cornerRadius: Self.pillRadius, style: .continuous)
                 )
+                }
                 .padding(EdgeInsets(top: Self.pillInset + notchInset, leading: Self.pillInset,
                                     bottom: Self.pillInset, trailing: Self.pillInset))
             }
