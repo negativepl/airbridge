@@ -52,9 +52,13 @@ val CardRowPadding = androidx.compose.foundation.layout.PaddingValues(horizontal
 /** Switch thumb with a check while on, the Material 3 Expressive switch. */
 fun checkThumb(checked: Boolean): (@Composable () -> Unit)? = if (checked) {
     {
+        // In the track's colour (primary), the contrast pair of the checked
+        // thumb (onPrimary) in every scheme; the stock onPrimaryContainer came
+        // out dark on the dark thumb with the Faithful style.
         androidx.compose.material3.Icon(
             Icons.Rounded.Check,
             contentDescription = null,
+            tint = androidx.compose.material3.MaterialTheme.colorScheme.primary,
             modifier = androidx.compose.ui.Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize)
         )
     }
