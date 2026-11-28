@@ -78,12 +78,15 @@ struct MenuBarView: View {
                 MenuDivider()
             }
 
-            MenuRow(title: L10n.openAirbridge) {
-                openMainWindow()
-            }
+            // Settings in a group of its own; opening and quitting the app
+            // close the menu, as in the system's own menu bar extras.
             MenuRow(title: L10n.isPL ? "Ustawienia…" : "Settings…") {
                 openMainWindow()
                 NotificationCenter.default.post(name: .airbridgeShowSettings, object: nil)
+            }
+            MenuDivider()
+            MenuRow(title: L10n.openAirbridge) {
+                openMainWindow()
             }
             MenuRow(title: L10n.quit) {
                 clipboardService.stopMonitoring()
