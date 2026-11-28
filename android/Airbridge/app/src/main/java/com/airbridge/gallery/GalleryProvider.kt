@@ -2,6 +2,7 @@ package com.airbridge.gallery
 
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -13,9 +14,57 @@ import android.util.Log
 import com.airbridge.protocol.PhotoMeta
 import java.io.ByteArrayOutputStream
 
+private const val TAG = "GalleryProvider"
+
 class GalleryProvider(private val contentResolver: ContentResolver) {
 
+    /** Stuck rows are repaired once per process, before the first listing. */
+    private var repairedPending = false
+
+    /**
+     * Files AirBridge wrote into shared storage (received from the Mac) can
+     * keep a MediaStore row stuck at IS_PENDING=1 with no size, dimensions or
+     * date, although the file on disk is complete. Pending rows are visible
+     * only to their owner, so the gallery listed them with empty metadata.
+     * Publishing a row makes MediaProvider scan the file and fill it in; a row
+     * whose file is missing or empty is removed.
+     */
+    private fun repairOwnPendingRows() {
+        if (repairedPending) return
+        repairedPending = true
+        val query = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+        }
+        try {
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                @Suppress("DEPRECATION") arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA),
+                query, null
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                @Suppress("DEPRECATION")
+                val dataCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATA)
+                while (c.moveToNext()) {
+                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol))
+                    val path = c.getString(dataCol)
+                    val complete = path != null && java.io.File(path).length() > 0
+                    if (complete) {
+                        contentResolver.update(uri, ContentValues().apply {
+                            put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        }, null, null)
+                    } else {
+                        contentResolver.delete(uri, null, null)
+                    }
+                    Log.i(TAG, "Repaired stuck pending row ${uri.lastPathSegment}: ${if (complete) "published" else "removed"}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not repair pending rows", e)
+        }
+    }
+
     fun getPhotos(page: Int, pageSize: Int): Pair<List<PhotoMeta>, Int> {
+        repairOwnPendingRows()
         val photos = mutableListOf<PhotoMeta>()
 
         val projection = arrayOf(
@@ -29,11 +78,13 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
             MediaStore.Images.Media.MIME_TYPE
         )
 
-        // Get total count first
+        // Get total count first. Rows still being written (pending) have no
+        // metadata yet and are left out of the count and the listing.
         val countCursor = contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Images.Media._ID),
-            null, null, null
+            Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_EXCLUDE) },
+            null
         )
         val totalCount = countCursor?.count ?: 0
         countCursor?.close()
@@ -45,6 +96,7 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
             putInt(ContentResolver.QUERY_ARG_LIMIT, pageSize)
             putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_EXCLUDE)
         }
         val cursor = contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -141,7 +193,7 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
 
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (e: Exception) {
-            Log.e("GalleryProvider", "decodeScaled($targetSize) failed for $photoId", e)
+            Log.e(TAG, "decodeScaled($targetSize) failed for $photoId", e)
             null
         }
     }

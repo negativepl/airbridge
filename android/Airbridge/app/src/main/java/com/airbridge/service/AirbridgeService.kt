@@ -1314,6 +1314,11 @@ class AirbridgeService : Service() {
                 tempFile.copyTo(file, overwrite = true)
                 val receivedBytes = file.length()
                 tempFile.delete()
+                // Index the finished file so the phone's gallery (and the
+                // Mac's) sees it with its size, dimensions and date.
+                android.media.MediaScannerConnection.scanFile(
+                    applicationContext, arrayOf(file.absolutePath), null, null
+                )
                 Log.d(TAG, "File received: ${file.absolutePath}")
                 addActivity(applicationContext, ActivityItem("file_received", filename, System.currentTimeMillis()))
                 statsStore.recordFileReceived(receivedBytes)
