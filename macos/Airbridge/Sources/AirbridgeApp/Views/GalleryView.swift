@@ -12,9 +12,15 @@ struct GalleryView: View {
     /// out of the tile (`navigationTransition(.zoom)`) is iOS-only, so the
     /// viewer is a layer over the grid that zooms from the tile's frame.
     @State private var openPhoto: String?
-    /// The open photo is zooming back into the grid: the title and toolbar
-    /// are the grid's again from the moment the close starts, as in Photos.
-    @State private var closing = false
+    /// The title and toolbar are the open photo's. Switched by the viewer in
+    /// the same frame as the photo's first move, in both directions, so the
+    /// toolbar never changes ahead of the motion.
+    @State private var viewerChrome = false
+    /// The Info inspector belongs to the gallery, not to the open photo: only
+    /// the user shows or hides it (⌘I), as the Finder's preview pane, and
+    /// opening or closing a photo never moves it. Presented by the main
+    /// window (see GalleryInspector).
+    let inspector: GalleryInspector
     /// The photo has landed on its tile (near the end of the zoom back), so
     /// its selection outline shows; never over the photo still in flight.
     @State private var landed = true
@@ -51,16 +57,41 @@ struct GalleryView: View {
                     prepareClose: { id in
                         // Bring the tile on screen so the photo can zoom back into it.
                         selection = id
-                        closing = true
                         scrollRequest = ScrollRequest(id: id)
                     },
-                    onLanding: { landed = true },
-                    onClosed: { openPhoto = nil; closing = false },
+                    chrome: viewerChrome,
+                    onToggleInfo: toggleInfo,
+                    onChrome: { viewerChrome = $0 },
+                    // Landing is one transaction: the photo goes, the tile and
+                    // its selection outline show, in the same frame.
+                    onClosed: { landed = true; openPhoto = nil },
                     onDelete: { photoPendingDeletion = photo }
                 )
                 .zIndex(1)
             }
         }
+        .onChange(of: infoPhoto, initial: true) { _, photo in
+            inspector.photo = photo
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            switch note.object as? String {
+            case "gallery-open":
+                if openPhoto == nil,
+                   let id = scrollProbe.visibleIDs.dropFirst(min(6, max(scrollProbe.visibleIDs.count - 1, 0))).first {
+                    selection = id
+                    open(id)
+                }
+            case "gallery-info": toggleInfo()
+            case "gallery-info-on": inspector.shown = true
+            case "gallery-info-off": inspector.shown = false
+            case "gallery-next": if let id = openPhoto { step(from: id, by: 1) }
+            case let action? where action.hasPrefix("gallery-select-"):
+                selection = String(action.dropFirst("gallery-select-".count))
+            default: break
+            }
+        }
+        #endif
         .onAppear {
             columns = min(max(savedColumns, Self.columnRange.lowerBound), Self.columnRange.upperBound)
             if connectionService.isConnected && galleryService.photos.isEmpty {
@@ -75,6 +106,9 @@ struct GalleryView: View {
         .onChange(of: connectionService.activeDeviceId) { _, _ in
             // Switched to a different phone — reload its gallery.
             openPhoto = nil
+            selection = nil
+            landed = true
+            viewerChrome = false
             if connectionService.isConnected { galleryService.clearAndReload() }
         }
         .alert(
@@ -83,8 +117,23 @@ struct GalleryView: View {
             presenting: photoPendingDeletion
         ) { photo in
             Button(L10n.isPL ? "Usuń" : "Delete", role: .destructive) {
+                // Deleting the open photo shows its neighbour, as Photos does;
+                // the last one left closes the viewer.
+                if openPhoto == photo.id {
+                    let photos = galleryService.photos
+                    if let i = photos.firstIndex(where: { $0.id == photo.id }) {
+                        let neighbour = photos.indices.contains(i + 1) ? photos[i + 1] : (i > 0 ? photos[i - 1] : nil)
+                        if let neighbour {
+                            selection = neighbour.id
+                            openPhoto = neighbour.id
+                        } else {
+                            openPhoto = nil
+                            viewerChrome = false
+                            landed = true
+                        }
+                    }
+                }
                 galleryService.deletePhoto(photoId: photo.id)
-                if openPhoto == photo.id { openPhoto = nil }
                 photoPendingDeletion = nil
             }
             Button(L10n.isPL ? "Anuluj" : "Cancel", role: .cancel) { photoPendingDeletion = nil }
@@ -182,11 +231,18 @@ struct GalleryView: View {
                 guard let request else { return }
                 proxy.scrollTo(request.id, anchor: request.anchor)
             }
+            // Over an open photo the grid's edge effect drew a darker band
+            // under the toolbar, but only while the Info column was hidden:
+            // the photo's header now looks the same either way.
+            .scrollEdgeEffectHidden(showsViewerChrome, for: .top)
         }
         // Open photo: "28 czerwca 2025 o 17:11:27" over "23 z 147", as Photos.
-        .navigationTitle(viewerDate.map { $0.formatted(date: .long, time: .standard) }
-                         ?? (L10n.isPL ? "Galeria" : "Gallery"))
-        .navigationSubtitle(closing ? visibleRange : (openPhotoPosition ?? visibleRange))
+        .navigationTitle(viewerTitle ?? (L10n.isPL ? "Galeria" : "Gallery"))
+        // Over an open photo the window toolbar draws no background: in the
+        // tab's NavigationStack it showed a lighter band that blinked for a
+        // frame whenever the Info column was shown or hidden.
+        .toolbarBackgroundVisibility(showsViewerChrome ? .hidden : .automatic, for: .windowToolbar)
+        .navigationSubtitle(showsViewerChrome ? (openPhotoPosition ?? visibleRange) : visibleRange)
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.return) {
@@ -195,9 +251,22 @@ struct GalleryView: View {
             return .handled
         }
         .toolbar {
-            if openPhoto == nil || closing { gridToolbar }
+            if !showsViewerChrome { gridToolbar }
         }
     }
+
+    private func toggleInfo() {
+        inspector.shown.toggle()
+    }
+
+    /// The photo the inspector describes: the open one, else the selected one.
+    private var infoPhoto: GalleryPhotoMeta? {
+        guard let id = openPhoto ?? selection else { return nil }
+        return galleryService.photos.first { $0.id == id }
+    }
+
+    /// The viewer's title and toolbar, while its photo still exists.
+    private var showsViewerChrome: Bool { viewerChrome && openPhotoMeta != nil }
 
     @ToolbarContentBuilder
     private var gridToolbar: some ToolbarContent {
@@ -224,6 +293,8 @@ struct GalleryView: View {
                 Label(L10n.isPL ? "Odśwież" : "Refresh", systemImage: "arrow.clockwise")
             }
         }
+        // The same Info button closes the viewer's toolbar, in the same place.
+        ToolbarItem(placement: .primaryAction) { InfoButton(action: toggleInfo) }
     }
 
     @ViewBuilder
@@ -251,8 +322,12 @@ struct GalleryView: View {
         openPhoto = id
     }
 
-    /// The open photo's date while the viewer is up (not while it closes).
-    private var viewerDate: Date? { closing ? nil : openPhotoDate }
+    /// The open photo's date while the viewer's title is up, or its name
+    /// when the phone reported no date.
+    private var viewerTitle: String? {
+        guard showsViewerChrome, let photo = openPhotoMeta else { return nil }
+        return photo.takenDate?.formatted(date: .long, time: .standard) ?? photo.filename
+    }
 
     /// "23 z 147": the open photo's place in the phone's library.
     private var openPhotoPosition: String? {
@@ -261,10 +336,11 @@ struct GalleryView: View {
         return L10n.isPL ? "\(index + 1) z \(total)" : "\(index + 1) of \(total)"
     }
 
-    private var openPhotoDate: Date? {
-        guard let id = openPhoto, let photo = galleryService.photos.first(where: { $0.id == id }) else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(photo.dateTaken) / 1000)
+    private var openPhotoMeta: GalleryPhotoMeta? {
+        guard let id = openPhoto else { return nil }
+        return galleryService.photos.first { $0.id == id }
     }
+
 
     /// Previous/next photo in the viewer; loads the next page at the end.
     private func step(from id: String, by delta: Int) {
@@ -312,7 +388,7 @@ struct GalleryView: View {
         let wanted = Set(ids)
         let dates = galleryService.photos.lazy
             .filter { wanted.contains($0.id) }
-            .map { Date(timeIntervalSince1970: TimeInterval($0.dateTaken) / 1000) }
+            .compactMap(\.takenDate)
         guard let first = dates.min(), let last = dates.max() else { return "" }
         return Self.rangeFormatter.string(from: first, to: last)
     }
@@ -385,13 +461,102 @@ private struct GalleryTile: View {
 /// as the tile's crop and ends as the whole photo. The grid dims under the
 /// window background meanwhile. A short spring without bounce: Photos is
 /// quick, and the spring can be retargeted mid-flight.
+/// ⌘I: shows or hides the Info inspector, in the grid and over a photo.
+private struct InfoButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(L10n.isPL ? "Informacje" : "Info", systemImage: "info.circle")
+        }
+        .keyboardShortcut("i", modifiers: .command)
+        .help(L10n.isPL ? "Pokaż lub ukryj informacje o zdjęciu" : "Show or hide photo info")
+    }
+}
+
+extension GalleryPhotoMeta {
+    /// When the photo was taken; nil when the phone reported no date.
+    var takenDate: Date? {
+        dateTaken > 0 ? Date(timeIntervalSince1970: TimeInterval(dateTaken) / 1000) : nil
+    }
+}
+
+/// What the gallery's Info inspector shows, shared with the main window,
+/// which presents the inspector. Presented from inside the tab, the column
+/// slid out but never slid in: on showing it the window drew nothing for
+/// ~290 ms and then the whole column in one frame (macOS 27, sidebarAdaptable
+/// TabView). Attached to the TabView it slides both ways.
+@Observable
+@MainActor
+final class GalleryInspector {
+    var shown: Bool = UserDefaults.standard.bool(forKey: "gallery.showInfo") {
+        didSet { UserDefaults.standard.set(shown, forKey: "gallery.showInfo") }
+    }
+    /// The open photo, else the selected one.
+    var photo: GalleryPhotoMeta?
+}
+
+/// The Info inspector: the photo's details as a grouped form, as in Photos.
+struct PhotoInfo: View {
+    let photo: GalleryPhotoMeta?
+
+    @ViewBuilder
+    var body: some View {
+        if let photo {
+            PhotoInfoForm(photo: photo)
+        } else {
+            ContentUnavailableView(L10n.isPL ? "Brak zaznaczenia" : "No Selection", systemImage: "photo")
+        }
+    }
+}
+
+private struct PhotoInfoForm: View {
+    let photo: GalleryPhotoMeta
+
+    var body: some View {
+        // A value the phone did not report (0) is left out rather than shown
+        // as "0 × 0" or 1 January 1970.
+        Form {
+            Section {
+                // The file name heads the panel on its own, as the title in
+                // Photos' Info: one line, shortened in the middle like Finder.
+                Text(photo.filename)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(photo.filename)
+                    .textSelection(.enabled)
+                if let taken = photo.takenDate {
+                    LabeledContent(L10n.isPL ? "Data" : "Date",
+                                   value: taken.formatted(date: .long, time: .shortened))
+                }
+            }
+            Section {
+                if photo.width > 0, photo.height > 0 {
+                    LabeledContent(L10n.isPL ? "Wymiary" : "Dimensions", value: "\(photo.width) × \(photo.height)")
+                }
+                if photo.size > 0 {
+                    LabeledContent(L10n.isPL ? "Rozmiar" : "Size",
+                                   value: ByteCountFormatter.string(fromByteCount: photo.size, countStyle: .file))
+                }
+                LabeledContent(L10n.isPL ? "Format" : "Format",
+                               value: photo.mimeType.replacingOccurrences(of: "image/", with: "").uppercased())
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 private struct PhotoViewer: View {
     let photo: GalleryPhotoMeta
     let galleryService: GalleryService
     let sourceFrame: (String) -> CGRect?
     let onStep: (Int) -> Void
     let prepareClose: (String) -> Void
-    let onLanding: () -> Void
+    /// Whether the window shows this photo's title and toolbar.
+    let chrome: Bool
+    let onToggleInfo: () -> Void
+    let onChrome: (Bool) -> Void
     let onClosed: () -> Void
     let onDelete: () -> Void
 
@@ -409,7 +574,8 @@ private struct PhotoViewer: View {
 
     init(photo: GalleryPhotoMeta, galleryService: GalleryService,
          sourceFrame: @escaping (String) -> CGRect?, onStep: @escaping (Int) -> Void,
-         prepareClose: @escaping (String) -> Void, onLanding: @escaping () -> Void,
+         prepareClose: @escaping (String) -> Void,
+         chrome: Bool, onToggleInfo: @escaping () -> Void, onChrome: @escaping (Bool) -> Void,
          onClosed: @escaping () -> Void,
          onDelete: @escaping () -> Void) {
         self.photo = photo
@@ -417,7 +583,9 @@ private struct PhotoViewer: View {
         self.sourceFrame = sourceFrame
         self.onStep = onStep
         self.prepareClose = prepareClose
-        self.onLanding = onLanding
+        self.chrome = chrome
+        self.onToggleInfo = onToggleInfo
+        self.onChrome = onChrome
         self.onClosed = onClosed
         self.onDelete = onDelete
         // First frame drawn exactly over the tile, so nothing flashes before
@@ -431,10 +599,7 @@ private struct PhotoViewer: View {
     @State private var offset: CGSize = .zero
     @State private var committedOffset: CGSize = .zero
     @State private var downloaded = false
-    @AppStorage("gallery.showInfo") private var showInfo = false
     @FocusState private var focused: Bool
-
-    private var taken: Date { Date(timeIntervalSince1970: TimeInterval(photo.dateTaken) / 1000) }
 
     private var image: NSImage? {
         galleryService.previewImages[photo.id] ?? galleryService.thumbnail(for: photo.id).image
@@ -462,12 +627,16 @@ private struct PhotoViewer: View {
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             area = frame
-            if !zoomedIn { zoomedIn = true; zoomIn() }
+            if !zoomedIn {
+                zoomedIn = true
+                zoomIn()
+            } else if hero != nil, !closing {
+                // The Info column toggled while the photo is still flying:
+                // the spring retargets to the new fitted frame, keeping its speed.
+                withAnimation(Self.zoom) { hero = fittedFrame() }
+            }
         }
-        .toolbar { if !closing { toolbar } }
-        .inspector(isPresented: $showInfo) {
-            info.inspectorColumnWidth(min: 240, ideal: 280, max: 360)
-        }
+        .toolbar { if chrome { toolbar } }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -475,6 +644,14 @@ private struct PhotoViewer: View {
         .onKeyPress(.leftArrow) { onStep(-1); return .handled }
         .onKeyPress(.rightArrow) { onStep(1); return .handled }
         .onKeyPress(.escape) { zoomOut(); return .handled }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            switch note.object as? String {
+            case "gallery-close": zoomOut()
+            default: break
+            }
+        }
+        #endif
         .onChange(of: photo.id) { _, _ in
             rotation = .zero
             downloaded = false
@@ -539,34 +716,7 @@ private struct PhotoViewer: View {
             }
             .keyboardShortcut(.delete, modifiers: .command)
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                showInfo.toggle()
-            } label: {
-                Label(L10n.isPL ? "Informacje" : "Info", systemImage: "info.circle")
-            }
-            .keyboardShortcut("i", modifiers: .command)
-        }
-    }
-
-    private var info: some View {
-        Form {
-            Section {
-                LabeledContent(L10n.isPL ? "Nazwa" : "Name") {
-                    Text(photo.filename).textSelection(.enabled)
-                }
-                LabeledContent(L10n.isPL ? "Data" : "Date",
-                               value: taken.formatted(date: .long, time: .shortened))
-            }
-            Section {
-                LabeledContent(L10n.isPL ? "Wymiary" : "Dimensions", value: "\(photo.width) × \(photo.height)")
-                LabeledContent(L10n.isPL ? "Rozmiar" : "Size",
-                               value: ByteCountFormatter.string(fromByteCount: photo.size, countStyle: .file))
-                LabeledContent(L10n.isPL ? "Format" : "Format",
-                               value: photo.mimeType.replacingOccurrences(of: "image/", with: "").uppercased())
-            }
-        }
-        .formStyle(.grouped)
+        ToolbarItem(placement: .primaryAction) { InfoButton(action: onToggleInfo) }
     }
 
     // MARK: - Zoom in and out of the tile
@@ -575,7 +725,11 @@ private struct PhotoViewer: View {
     /// exactly where photoLayer lays it out, so the hand-over is seamless.
     private func fittedFrame() -> CGRect {
         let bounds = area.insetBy(dx: Self.inset, dy: Self.inset)
-        let size = image?.size ?? CGSize(width: photo.width, height: photo.height)
+        // The photo's own proportions first: the cached thumbnail is a square
+        // crop, and the target moved mid-flight when the preview arrived.
+        let size = photo.width > 0 && photo.height > 0
+            ? CGSize(width: photo.width, height: photo.height)
+            : (image?.size ?? .zero)
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return bounds }
         let scale = min(bounds.width / size.width, bounds.height / size.height)
         let fitted = CGSize(width: size.width * scale, height: size.height * scale)
@@ -585,11 +739,13 @@ private struct PhotoViewer: View {
 
     private func zoomIn() {
         guard hero != nil else {
+            onChrome(true)
             withAnimation(Self.zoom) { backdrop = 1 }
             return
         }
         // Let the tile-sized first frame land before animating away from it.
         DispatchQueue.main.async {
+
             // .removed: the default (.logicallyComplete) fires while the spring
             // is still settling, and the hand-over then jumped a few pixels.
             withAnimation(Self.zoom, completionCriteria: .removed) {
@@ -598,6 +754,10 @@ private struct PhotoViewer: View {
             } completion: {
                 if !closing { hero = nil }
             }
+            // The animation's first rendered frame still shows the photo on
+            // its tile (measured at 60 fps): the toolbar switches one frame
+            // later, with the photo's first visible move.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { onChrome(true) }
         }
     }
 
@@ -612,14 +772,15 @@ private struct PhotoViewer: View {
         hero = fittedFrame()
         DispatchQueue.main.async {
             let target = sourceFrame(photo.id)
-            // Hand back to the tile as soon as the photo has logically landed
-            // on it: the viewer sits above the grid, so until it goes the
-            // tile's selection outline is hidden under the landing photo.
-            withAnimation(Self.zoom, completionCriteria: .logicallyComplete) {
+            // The grid's toolbar returns with the photo's first visible move,
+            // one frame after the animation starts (as on opening).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { onChrome(false) }
+            // .removed: handed over at .logicallyComplete the photo was still
+            // a pixel or two off the tile and the tile jumped into place.
+            withAnimation(Self.zoom, completionCriteria: .removed) {
                 if let target { hero = target } else { hero = nil }
                 backdrop = 0
             } completion: {
-                onLanding()
                 onClosed()
             }
         }

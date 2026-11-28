@@ -3,6 +3,7 @@ import Mirror
 
 struct MainWindow: View {
     @State private var selectedTab: NavigationItem = .home
+    @State private var galleryInspector = GalleryInspector()
     @Environment(\.openWindow) private var openWindow
 
     let connectionService: ConnectionService
@@ -19,7 +20,9 @@ struct MainWindow: View {
     let bluetoothAudioService: BluetoothAudioService
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        // A tab switch is instant, so the gallery's Info column goes and comes
+        // with its tab instead of sliding over the next one.
+        TabView(selection: Binding(get: { selectedTab }, set: { select($0) })) {
             Tab(NavigationItem.home.title, systemImage: "house.fill", value: .home) {
                 ScreenContainer(scroll: false) {
                     HomeView(
@@ -42,8 +45,19 @@ struct MainWindow: View {
             }
 
             Tab(NavigationItem.gallery.title, systemImage: "photo.on.rectangle", value: .gallery) {
-                ScreenContainer(scroll: false) {
-                    GalleryView(galleryService: galleryService, connectionService: connectionService)
+                // In a NavigationStack, as Apple's sidebarAdaptable samples: the
+                // Info column belongs to the tab (it comes and goes with it),
+                // and here it also slides in, which it did not when attached
+                // straight to the tab's content (see GalleryInspector).
+                NavigationStack {
+                    ScreenContainer(scroll: false) {
+                        GalleryView(galleryService: galleryService, connectionService: connectionService,
+                                    inspector: galleryInspector)
+                    }
+                }
+                .inspector(isPresented: $galleryInspector.shown) {
+                    PhotoInfo(photo: galleryInspector.photo)
+                        .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
                 }
             }
 
@@ -89,10 +103,16 @@ struct MainWindow: View {
             if window.contentMinSize.width < minWidth { window.contentMinSize.width = minWidth }
         }
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeShowSettings)) { _ in
-            selectedTab = .settings
+            select(.settings)
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            if let action = note.object as? String, action.hasPrefix("tab-"),
+               let tab = NavigationItem(rawValue: String(action.dropFirst(4))) { select(tab) }
+        }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeSelectTab)) { note in
-            if let raw = note.object as? String, let tab = NavigationItem(rawValue: raw) { selectedTab = tab }
+            if let raw = note.object as? String, let tab = NavigationItem(rawValue: raw) { select(tab) }
         }
         .navigationTitle(selectedTab.title)
         // Toolbar holds per-tab ACTIONS only (HIG: toolbars are for verbs, not
@@ -164,6 +184,12 @@ struct MainWindow: View {
                 }
             }
         }
+    }
+
+    private func select(_ tab: NavigationItem) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { selectedTab = tab }
     }
 
     /// Marketing name ("Galaxy Z Fold7") with a fallback to the pairing name.

@@ -253,6 +253,8 @@ extension Notification.Name {
     static let airbridgeShowSettings = Notification.Name("airbridgeShowSettings")
     /// Selects a main-window tab by `NavigationItem` raw value (the object).
     static let airbridgeSelectTab = Notification.Name("airbridgeSelectTab")
+    /// Debug builds: a named action for screen recordings ("gallery-open").
+    static let airbridgeDebugAction = Notification.Name("airbridgeDebugAction")
 }
 
 /// Small grey section title, as in the Control Center menus ("Devices").

@@ -2,6 +2,8 @@
 import AppKit
 import ScreenCaptureKit
 import SwiftUI
+import CoreImage
+import QuartzCore
 
 /// Debug-only screenshots of the app's own windows, for checking UI changes
 /// without granting screen recording to a terminal. Triggered from the shell:
@@ -22,6 +24,7 @@ enum DebugSnapshot {
             forName: requestName, object: nil, queue: .main
         ) { note in
             let target = note.object as? String ?? "home"
+            Diag.log("Snapshot", "request \(target)")
             Task { @MainActor in await handle(target) }
         }
     }
@@ -32,11 +35,62 @@ enum DebugSnapshot {
             await captureMenu()
             return
         }
+        // "action:gallery-open" — runs a debug action without capturing.
+        if target.hasPrefix("action:") {
+            NotificationCenter.default.post(name: .airbridgeDebugAction, object: String(target.dropFirst(7)))
+            return
+        }
+        // "rec:<name>:<action>:<ms>" — records the main window at 60 fps while
+        // the action runs: /tmp/airbridge-snap/rec-<name>/f000.png …
+        if target.hasPrefix("rec:") {
+            let parts = target.split(separator: ":").map(String.init)
+            guard parts.count == 4, let ms = Int(parts[3]) else { return }
+            await record(name: parts[1], action: parts[2], milliseconds: ms)
+            return
+        }
         NotificationCenter.default.post(name: .airbridgeSelectTab, object: target)
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(nanoseconds: 700_000_000)
         if let main = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             await capture(main, name: target)
+        }
+    }
+
+    private static func mainWindow() -> NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
+    private static func record(name: String, action: String, milliseconds: Int) async {
+        NSApp.activate(ignoringOtherApps: true)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard let window = mainWindow() else {
+            Diag.log("Snapshot", "record \(name): no main window (" + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }.joined(separator: ", ") + ")")
+            return
+        }
+        let folder = directory.appendingPathComponent("rec-\(name)")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let scWindow = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { return }
+            let config = SCStreamConfiguration()
+            config.width = Int(scWindow.frame.width)
+            config.height = Int(scWindow.frame.height)
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+            config.showsCursor = false
+            config.queueDepth = 8
+            let recorder = FrameRecorder()
+            let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: scWindow), configuration: config, delegate: nil)
+            try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
+            try await stream.startCapture()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            recorder.mark("action")
+            NotificationCenter.default.post(name: .airbridgeDebugAction, object: action)
+            try? await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+            try await stream.stopCapture()
+            recorder.write(to: folder)
+        } catch {
+            Diag.log("Snapshot", "record failed: \(error)")
         }
     }
 
@@ -95,6 +149,42 @@ enum DebugSnapshot {
             try rep.representation(using: .png, properties: [:])?.write(to: url)
         } catch {
             Diag.log("Snapshot", "capture failed: \(error)")
+        }
+    }
+}
+/// Collects every frame ScreenCaptureKit delivers (only changed frames are
+/// delivered, so a gap in the numbering of times means nothing moved).
+private final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
+    let queue = DispatchQueue(label: "airbridge.debug.recorder")
+    private var frames: [(time: Double, image: CGImage)] = []
+    private var marks: [(String, Double)] = []
+    private let context = CIContext()
+
+    func mark(_ label: String) {
+        let now = CACurrentMediaTime()
+        queue.async { self.marks.append((label, now)) }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let pixels = sampleBuffer.imageBuffer,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = attachments.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+              let image = context.createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels)))
+        else { return }
+        frames.append((CACurrentMediaTime(), image))
+    }
+
+    func write(to folder: URL) {
+        queue.sync {
+            let start = marks.first?.1 ?? frames.first?.time ?? 0
+            var index = ""
+            for (i, frame) in frames.enumerated() {
+                let name = String(format: "f%03d.png", i)
+                let rep = NSBitmapImageRep(cgImage: frame.image)
+                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name))
+                index += "\(name) \(Int((frame.time - start) * 1000)) ms\n"
+            }
+            try? index.write(to: folder.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)
         }
     }
 }
