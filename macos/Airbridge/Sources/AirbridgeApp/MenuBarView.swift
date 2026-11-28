@@ -25,24 +25,6 @@ struct MenuBarView: View {
             MenuDivider()
 
             if connectionService.isConnected {
-                // Headphones as a plain menu item, like the actions below it.
-                if bluetoothAudio.enabled {
-                    let onPhone = connectionService.phoneHeadphoneState?.connected == true
-                    let onMac = bluetoothAudio.selectedConnected
-                    let phase = connectionService.headphoneHandoffPhase
-                    if onPhone || onMac || phase != .idle || showHandoffSuccess {
-                        MenuRow(title: headphoneActionTitle(onPhone: onPhone, phase: phase),
-                                loading: phase == .inProgress,
-                                disabled: showHandoffSuccess) {
-                            guard phase != .inProgress else { return }
-                            if onPhone || phase == .failed {
-                                connectionService.takeoverHeadphones()
-                            } else {
-                                connectionService.sendHeadphonesToPhone()
-                            }
-                        }
-                    }
-                }
                 if connectionService.isRinging {
                     MenuRow(title: L10n.isPL ? "Zatrzymaj dzwonienie" : "Stop Ringing") {
                         connectionService.stopRingPhone()
@@ -132,7 +114,7 @@ struct MenuBarView: View {
 
     // MARK: - Phone section
 
-    /// The phone (or phones) and its watch as device rows, the way the
+    /// The phone (or phones), its watch and the headphones as device rows, the way the
     /// Bluetooth menu lists devices: a round icon, the name, one line of state.
     @ViewBuilder
     private var phoneSection: some View {
@@ -168,6 +150,33 @@ struct MenuBarView: View {
                       // Connected to the phone, not to this Mac: said in the line.
                       subtitle: L10n.isPL ? "\(level)%, połączony z telefonem" : "\(level)%, connected to the phone")
         }
+
+        // The headphones as a device, and right under them the move as a
+        // plain menu item.
+        if connectionService.isConnected, bluetoothAudio.enabled {
+            let onPhone = connectionService.phoneHeadphoneState?.connected == true
+            let onMac = bluetoothAudio.selectedConnected
+            let phase = connectionService.headphoneHandoffPhase
+            if onPhone || onMac || phase != .idle || showHandoffSuccess {
+                DeviceRow(systemImage: "earbuds",
+                          active: onMac || showHandoffSuccess,
+                          title: headphoneName,
+                          subtitle: onPhone && !showHandoffSuccess
+                              ? (L10n.isPL ? "Na telefonie" : "On the phone")
+                              : (L10n.isPL ? "Na tym Macu" : "On this Mac"))
+                if !showHandoffSuccess {
+                    MenuRow(title: headphoneActionTitle(onPhone: onPhone, phase: phase),
+                            loading: phase == .inProgress) {
+                        guard phase != .inProgress else { return }
+                        if onPhone || phase == .failed {
+                            connectionService.takeoverHeadphones()
+                        } else {
+                            connectionService.sendHeadphonesToPhone()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func openMainWindow() {
@@ -186,15 +195,20 @@ struct MenuBarView: View {
         return L10n.isPL ? "\(info.batteryPercent)%, ładowanie" : "\(info.batteryPercent)%, charging"
     }
 
+    private var headphoneName: String {
+        if let n = connectionService.phoneHeadphoneState?.name, !n.isEmpty { return n }
+        if let n = bluetoothAudio.selectedName, !n.isEmpty { return n }
+        return L10n.isPL ? "Słuchawki" : "Headphones"
+    }
+
     private func headphoneActionTitle(onPhone: Bool, phase: HeadphoneHandoffPhase) -> String {
-        if showHandoffSuccess { return L10n.isPL ? "Słuchawki są na tym Macu" : "Headphones on this Mac" }
         switch phase {
-        case .inProgress: return L10n.isPL ? "Przełączanie słuchawek…" : "Switching headphones…"
-        case .failed: return L10n.isPL ? "Nie udało się przełączyć słuchawek" : "Couldn’t switch headphones"
+        case .inProgress: return L10n.isPL ? "Przełączanie…" : "Switching…"
+        case .failed: return L10n.isPL ? "Nie udało się przełączyć, spróbuj ponownie" : "Couldn’t switch, try again"
         default: break
         }
-        return onPhone ? (L10n.isPL ? "Przełącz słuchawki na Maca" : "Switch Headphones to Mac")
-                       : (L10n.isPL ? "Przełącz słuchawki na telefon" : "Switch Headphones to Phone")
+        return onPhone ? (L10n.isPL ? "Przełącz na Maca" : "Switch to Mac")
+                       : (L10n.isPL ? "Przełącz na telefon" : "Switch to Phone")
     }
 
     /// Marketing name from device info ("Galaxy Z Fold7") with a fallback to the
