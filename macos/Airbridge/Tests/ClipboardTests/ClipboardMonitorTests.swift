@@ -72,4 +72,25 @@ final class ClipboardMonitorTests: XCTestCase {
 
         XCTAssertEqual(callCount, 0, "onChange must NOT fire when content is set from remote")
     }
+
+    // MARK: - testSkipsConcealedContent
+
+    func testSkipsConcealedAndTransientContent() {
+        let mock = MockPasteboard()
+        let monitor = ClipboardMonitor(pasteboard: mock, pollInterval: 0.05)
+
+        var received: [String] = []
+        monitor.onChange = { received.append($0.textData ?? "") }
+
+        monitor.start()
+        mock.simulateChange(string: "hunter2", markers: [NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        mock.simulateChange(string: "one-time", markers: [NSPasteboard.PasteboardType("org.nspasteboard.TransientType")])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        mock.simulateChange(string: "ordinary text")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        monitor.stop()
+
+        XCTAssertEqual(received, ["ordinary text"])
+    }
 }

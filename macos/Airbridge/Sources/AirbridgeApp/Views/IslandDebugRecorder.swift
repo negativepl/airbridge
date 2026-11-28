@@ -12,6 +12,7 @@ import QuartzCore
 ///     swift scripts/island.swift add:/path/to/file    # put a file on the shelf
 ///     swift scripts/island.swift open                 # open the shelf
 ///     swift scripts/island.swift sim:transfer|sim:failed   # fake island states
+///     swift scripts/island.swift clip:phone:<text>    # a history entry as if from the phone
 ///     swift scripts/island.swift mouse:glide:x1:y1:x2:y2:ms   # top-left points
 ///     swift scripts/island.swift mouse:click:x:y
 ///     swift scripts/island.swift mouse:scroll:x:y:dy  # dy < 0 scrolls down
@@ -45,6 +46,8 @@ enum IslandDebugRecorder {
             TransferPopup.shared.debugSendShelf()
         } else if argument.hasPrefix("sim:") {
             simulate?(String(argument.dropFirst(4)))
+        } else if argument.hasPrefix("clip:phone:") {
+            ClipboardHistory.shared.record(.text(String(argument.dropFirst(11))), origin: .phone)
         } else if argument == "clear" {
             ShelfStore.shared.clear()
         } else if argument.hasPrefix("mouse:") {
@@ -128,7 +131,7 @@ enum IslandDebugRecorder {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { return }
-            let width: CGFloat = 760, height: CGFloat = 300
+            let width: CGFloat = 760, height: CGFloat = 330
             let config = SCStreamConfiguration()
             config.sourceRect = CGRect(x: (CGFloat(display.width) - width) / 2, y: 0, width: width, height: height)
             config.width = Int(width * 2)

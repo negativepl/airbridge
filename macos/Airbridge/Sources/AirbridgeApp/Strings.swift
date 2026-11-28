@@ -66,6 +66,33 @@ enum L10n {
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) pliki" }
         return "\(n) plików"
     }
+    static var shelfFilesTitle: String { isPL ? "Pliki" : "Files" }
+    static var clipboardHistoryTitle: String { isPL ? "Schowek" : "Clipboard" }
+    static var clipboardHistoryEmpty: String { isPL ? "Skopiowane teksty i obrazy pojawią się tutaj" : "Copied text and images appear here" }
+    static var clipboardHistoryHint: String { isPL ? "Kliknij, aby skopiować" : "Click to copy" }
+    static var clipboardHistoryCopy: String { isPL ? "Kopiuj" : "Copy" }
+    static var clipboardHistoryCurrent: String { isPL ? "Obecnie w schowku" : "Currently on the clipboard" }
+    static var clipboardHistoryFromMac: String { isPL ? "Z Maca" : "From the Mac" }
+    static var clipboardHistoryFromPhone: String { isPL ? "Z telefonu" : "From the phone" }
+    static var clipboardHistoryNow: String { isPL ? "teraz" : "now" }
+    static var clipboardHistoryYesterday: String { isPL ? "wczoraj" : "yesterday" }
+    static func clipboardHistoryMinutes(_ n: Int) -> String { "\(n) min" }
+    static func clipboardHistoryCount(_ n: Int) -> String {
+        guard isPL else { return n == 1 ? "1 item" : "\(n) items" }
+        let mod10 = n % 10, mod100 = n % 100
+        if n == 1 { return "1 wpis" }
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) wpisy" }
+        return "\(n) wpisów"
+    }
+    static var clipboardHistorySetting: String { isPL ? "Historia schowka na wyspie" : "Clipboard history on the island" }
+    static var clipboardHistorySettingCaption: String {
+        isPL ? "Ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci"
+             : "The last 20 items from the Mac and the phone, kept in memory only"
+    }
+    static var clipboardPrivacyFooter: String {
+        isPL ? "Treści, które menedżery haseł oznaczają jako poufne, nie trafiają do historii ani na telefon."
+             : "Content that password managers mark as confidential stays out of the history and is not sent to the phone."
+    }
     static var noDeviceConnected: String { isPL ? "Brak połączenia z urządzeniem" : "No device connected" }
 
     // Clipboard receipt shown in the transfer popup

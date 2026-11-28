@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage("playSound") private var playSound = true
     @AppStorage("clipboardReceipt") private var clipboardReceipt = true
     @AppStorage(IslandShelfSettings.enabledKey) private var shelfEnabled = true
+    @AppStorage(ClipboardHistory.enabledKey) private var clipboardHistoryEnabled = true
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
     @AppStorage("showInDock") private var showInDock = false
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
@@ -283,9 +284,19 @@ struct SettingsView: View {
     private var quickDropSection: some View {
         Section {
             Toggle(L10n.shelfSetting, isOn: $shelfEnabled)
-                .onChange(of: shelfEnabled) { _, _ in
+                .onChange(of: shelfEnabled) { _, enabled in
                     IslandShelfTrigger.shared.refresh()
+                    if !enabled { ClipboardHistory.shared.clear() }
                 }
+            Toggle(isOn: $clipboardHistoryEnabled) {
+                Text(L10n.clipboardHistorySetting)
+                Text(L10n.clipboardHistorySettingCaption)
+            }
+            .disabled(!shelfEnabled)
+            .onChange(of: clipboardHistoryEnabled) { _, enabled in
+                // Off means gone, not hidden: nothing is kept that is not shown.
+                if !enabled { ClipboardHistory.shared.clear() }
+            }
             LabeledContent(L10n.isPL ? "Dostęp do Dostępności" : "Accessibility Access") {
                 HStack(spacing: 10) {
                     Label {
@@ -335,6 +346,7 @@ struct SettingsView: View {
             Text(L10n.quickDropShortcut)
         } footer: {
             Text((shelfEnabled ? L10n.shelfSettingFooter + " " : "")
+                 + L10n.clipboardPrivacyFooter + " "
                  + (L10n.isPL ? "Skrót działa w całym systemie tylko z dostępem do Dostępności."
                               : "The shortcut works system-wide only with Accessibility access."))
                 .foregroundStyle(.secondary)

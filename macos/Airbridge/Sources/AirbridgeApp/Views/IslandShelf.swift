@@ -11,8 +11,17 @@ enum IslandShelfSettings {
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
-    /// Height of the open shelf (the shell, without the notch inset).
-    static let shelfHeight: CGFloat = 234
+    /// Height of the open shelf (the shell, without the notch inset). With
+    /// the clipboard beside the files, 30 pt more: four history rows.
+    static var shelfHeight: CGFloat { ClipboardHistory.isEnabled ? 264 : 234 }
+    /// With the clipboard history beside the files the shelf needs room for
+    /// two columns.
+    static let twoColumnWidth: CGFloat = 720
+
+    /// Width of the open shelf for the island width set by the user.
+    static func width(base: CGFloat) -> CGFloat {
+        ClipboardHistory.isEnabled ? max(base, twoColumnWidth) : base
+    }
 }
 
 // MARK: - Shelf store
@@ -102,13 +111,26 @@ struct IslandShelfView: View {
     static let buttonHeight: CGFloat = 32
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.rowSpacing) {
-            header
-            files
-            footer
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                header
+                files
+                footer
+            }
+            if showsClipboard {
+                // A hairline between the halves, from the first content row down.
+                Rectangle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(width: 1)
+                    .padding(.top, 28 + Self.rowSpacing)
+                IslandClipboardColumn(history: ClipboardHistory.shared)
+                    .frame(width: IslandClipboardColumn.width)
+            }
         }
         .padding(Self.inset)
     }
+
+    private var showsClipboard: Bool { ClipboardHistory.isEnabled }
 
     // Close first, as on a Mac window, then the title and the count.
     private var header: some View {
@@ -117,7 +139,7 @@ struct IslandShelfView: View {
                 TransferPopup.shared.closeShelf()
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L10n.shelfTitle)
+                Text(showsClipboard ? L10n.shelfFilesTitle : L10n.shelfTitle)
                     .font(.ab(.callout, weight: .semibold))
                 if !store.items.isEmpty {
                     Text(summary)

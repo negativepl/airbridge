@@ -43,6 +43,16 @@ final class ClipboardService: MessageHandler {
     }
 
     func startMonitoring() {
+        // A history row clicked goes back on the pasteboard the ordinary way:
+        // the monitor sees the change and sends it to the phone.
+        ClipboardHistory.shared.writer = { payload in
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            switch payload {
+            case .text(let text): pasteboard.setString(text, forType: .string)
+            case .image(let data): pasteboard.setData(data, forType: .png)
+            }
+        }
         clipboardMonitor.onChange = { [weak self] content in
             Task { @MainActor in
                 self?.handleClipboardChange(content)
@@ -114,6 +124,7 @@ final class ClipboardService: MessageHandler {
             url = nil
         }
         clipboardMonitor.setClipboard(content: content)
+        Self.recordInHistory(content, origin: .phone)
 
         // The clipboard itself always syncs — the preference only governs
         // whether that is announced.
@@ -189,9 +200,25 @@ final class ClipboardService: MessageHandler {
         return url
     }
 
+    // MARK: - History
+
+    private static func recordInHistory(_ content: ClipboardContent, origin: ClipboardHistory.Origin) {
+        guard ClipboardHistory.isEnabled else { return }
+        switch content.contentType {
+        case .plainText, .html:
+            guard let text = content.textData,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            ClipboardHistory.shared.record(.text(text), origin: origin)
+        case .png:
+            guard let data = content.imageData else { return }
+            ClipboardHistory.shared.record(.image(data), origin: origin)
+        }
+    }
+
     // MARK: - Outgoing
 
     private func handleClipboardChange(_ content: ClipboardContent) {
+        Self.recordInHistory(content, origin: .mac)
         guard let connectionService, connectionService.isConnected else { return }
 
         let identity: DeviceIdentity

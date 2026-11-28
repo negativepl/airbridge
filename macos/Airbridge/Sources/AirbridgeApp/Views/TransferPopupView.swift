@@ -222,7 +222,7 @@ struct TransferPopupView: View {
         case .captureWaiting:
             return CGSize(width: w * 0.88, height: h * 0.90)
         case .shelf:
-            return CGSize(width: w, height: IslandShelfSettings.shelfHeight)
+            return CGSize(width: IslandShelfSettings.width(base: w), height: IslandShelfSettings.shelfHeight)
         }
     }
 
@@ -307,6 +307,8 @@ struct TransferPopupView: View {
     /// arrived, red when a transfer was refused or broke off; every other
     /// state is the plain glass surface.
     private var statusTone: IslandStatusLight.Tone {
+        // A clipboard row just copied: a brief green flash.
+        if case .shelf = state, ClipboardHistory.shared.copyFlash { return .success }
         switch state {
         case .complete: return .success
         case .rejected, .failed: return .failure
@@ -1494,7 +1496,9 @@ final class TransferPopup {
         // can render without being clipped at the window edges. The SwiftUI
         // body pads by `windowPadding` on each side to center the pill.
         let padding = TransferPopupView.windowPadding
-        let width = islandWidth + padding * 2
+        // Laid out for the widest state: the shelf with two columns.
+        let layoutWidth = IslandShelfSettings.isEnabled ? IslandShelfSettings.width(base: islandWidth) : islandWidth
+        let width = layoutWidth + padding * 2
         let height = pillHeight + padding * 2
 
         let screenFrame = screen.frame
