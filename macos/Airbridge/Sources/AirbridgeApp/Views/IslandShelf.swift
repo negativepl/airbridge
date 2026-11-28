@@ -372,7 +372,8 @@ private final class PeekClickView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        // Inclusive of the top row (the pointer pressed against the screen edge).
+        frame.insetBy(dx: 0, dy: -1).contains(point) ? self : nil
     }
     override func mouseDown(with event: NSEvent) { onClick() }
 }
@@ -490,8 +491,16 @@ final class IslandShelfTrigger {
             .insetBy(dx: -6, dy: -6)
     }
 
+    /// Point-in-rect that includes the top edge. At the very top of the
+    /// screen the pointer's y is exactly the screen's maxY, which
+    /// NSMouseInRect leaves out: hovering or clicking on the topmost row of
+    /// the notch did nothing.
+    private static func contains(_ rect: CGRect, _ point: CGPoint) -> Bool {
+        point.x >= rect.minX && point.x < rect.maxX && point.y >= rect.minY && point.y <= rect.maxY
+    }
+
     private func slot(containing point: CGPoint) -> ScreenSlot? {
-        slots.first { NSMouseInRect(point, $0.screen.frame, false) }
+        slots.first { Self.contains($0.screen.frame, point) }
     }
 
     /// False while the screen shows a full-screen app. Read from the window
@@ -586,7 +595,7 @@ final class IslandShelfTrigger {
             // through and they would reach the menu bar). A visible peek
             // takes its own click (PeekClickView).
             guard peekSlot == nil, !TransferPopup.shared.isShowing,
-                  let slot = slot(containing: point), NSMouseInRect(point, hoverZone(slot), false),
+                  let slot = slot(containing: point), Self.contains(hoverZone(slot), point),
                   isUsable(slot) else { return }
             openShelf(from: slot)
         case .leftMouseUp:
@@ -599,13 +608,13 @@ final class IslandShelfTrigger {
                     isFileDrag = true
                 }
             }
-            guard isFileDrag, let slot = slot(containing: point), NSMouseInRect(point, dragZone(slot), false) else { return }
+            guard isFileDrag, let slot = slot(containing: point), Self.contains(dragZone(slot), point) else { return }
             guard !TransferPopup.shared.isShelfOpen, isUsable(slot) else { return }
             openShelf(from: slot)
         case .mouseMoved:
             guard peekSlot == nil else { return }  // the poll owns a visible peek
             guard !TransferPopup.shared.isShowing,
-                  let slot = slot(containing: point), NSMouseInRect(point, hoverZone(slot), false) else {
+                  let slot = slot(containing: point), Self.contains(hoverZone(slot), point) else {
                 hoverTask?.cancel()
                 hoverTask = nil
                 return
@@ -619,7 +628,7 @@ final class IslandShelfTrigger {
                 guard let self, !Task.isCancelled, let slot else { return }
                 self.hoverTask = nil
                 let now = NSEvent.mouseLocation
-                guard NSMouseInRect(now, self.hoverZone(slot), false),
+                guard Self.contains(self.hoverZone(slot), now),
                       !TransferPopup.shared.isShowing else { return }
                 guard self.isUsable(slot) else {
                     Diag.log("Island", "peek skipped: full-screen space")
@@ -694,7 +703,7 @@ final class IslandShelfTrigger {
 
     private func poll() {
         guard let slot = peekSlot else { return stopPolling() }
-        if TransferPopup.shared.isShowing || !NSMouseInRect(NSEvent.mouseLocation, peekRect(slot), false) {
+        if TransferPopup.shared.isShowing || !Self.contains(peekRect(slot), NSEvent.mouseLocation) {
             hidePeek()
         }
     }
