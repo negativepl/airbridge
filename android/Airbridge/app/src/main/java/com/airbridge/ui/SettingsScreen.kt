@@ -1,5 +1,17 @@
 package com.airbridge.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonGroup
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,13 +29,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButton
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,7 +59,6 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +67,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.foundation.layout.size
 import android.widget.Toast
 import com.airbridge.diagnostics.DiagnosticReportExporter
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +95,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.airbridge.service.HeadphoneManager
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.clip
 
 @Composable
 fun SettingsScreen(
@@ -85,20 +109,14 @@ fun SettingsScreen(
     onThemeChanged: (String) -> Unit,
     onScanQr: () -> Unit = {},
     onBack: () -> Unit = {},
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onOpenPermissions: () -> Unit = {},
 ) {
     TopBarScreen(
         title = stringResource(R.string.nav_settings),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.nav_back)
-                )
-            }
-        }
+        navigationIcon = { BackButton(onBack) }
     ) { topInset ->
-        SettingsContent(prefs, onThemeChanged, onScanQr, onOpenAbout, topInset = topInset)
+        SettingsContent(prefs, onThemeChanged, onScanQr, onOpenAbout, onOpenPermissions, topInset = topInset)
     }
 }
 
@@ -108,6 +126,7 @@ private fun SettingsContent(
     onThemeChanged: (String) -> Unit,
     onScanQr: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenPermissions: () -> Unit,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp
 ) {
@@ -124,7 +143,6 @@ private fun SettingsContent(
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var vibrateOnSync by remember { mutableStateOf(prefs.getBoolean("vibrate_on_sync", false)) }
     var headphoneHandoff by remember {
         mutableStateOf(prefs.getBoolean("headphone_handoff_enabled", false))
     }
@@ -146,10 +164,9 @@ private fun SettingsContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = com.airbridge.ui.home.CoverSpacing.Margin)
     ) {
-        // Same distance under the bar as the first card on Home.
-        Spacer(modifier = Modifier.height(topInset + 16.dp))
+        Spacer(modifier = Modifier.height(topInset + 8.dp))
 
         // Paired devices: the device card carries its own title, so no header.
 
@@ -207,28 +224,32 @@ private fun SettingsContent(
                         com.airbridge.service.AirbridgeService.unpairMac(device.publicKeyFingerprint)
                         com.airbridge.device.WallpaperCache.delete(context, device.deviceName)
                         pairedDeviceStore.remove(device.publicKeyFingerprint)
-                    },
-                    // "Pair with a Mac" lives inside the last device's card.
-                    footer = if (device === pairedDevices.last()) {
-                        { PairMacRow(modifier = Modifier.clickable { onScanQr() }) }
-                    } else null
+                    }
                 )
-                if (device !== pairedDevices.last()) Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
 
-        if (pairedDevices.isEmpty()) {
-            PageCard(
-                onClick = { onScanQr() },
-                modifier = Modifier.fillMaxWidth(),
-            ) { PairMacRow() }
+        // Pairing has its own card, under the paired Macs.
+        PageCard(
+            onClick = { onScanQr() },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            PairMacRow(
+                stringResource(if (pairedDevices.isEmpty()) R.string.pairing_add_mac else R.string.pairing_add_new_mac)
+            )
         }
 
+        // Permissions next to pairing: both are about setting the phone up,
+        // and the one-line card sits better there than between the big sections.
+        Spacer(modifier = Modifier.height(12.dp))
+        PermissionsRow(onClick = onOpenPermissions)
+
         // Appearance section
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.settings_appearance))
-                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
                     // Jasny | Systemowy | Ciemny — systemowy w środku jako
                     // punkt neutralny między dwoma jawnymi motywami.
                     val themeOptions = listOf(
@@ -237,32 +258,151 @@ private fun SettingsContent(
                         Triple("dark", stringResource(R.string.settings_theme_dark), Icons.Rounded.DarkMode)
                     )
 
-                    // Stock button group: the pressed button widens and its
-                    // neighbours give way, the checked one takes the primary colour.
+                    // Stock Expressive button group of connected toggle buttons:
+                    // tonal when unchecked so each option reads as a button on the
+                    // card, primary when chosen; the pressed one widens and its
+                    // neighbours give way.
                     ButtonGroup(
                         overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                     ) {
-                        themeOptions.forEach { (value, label, themeIcon) ->
-                            toggleableItem(
-                                checked = themeMode == value,
-                                label = label,
-                                onCheckedChange = {
-                                    themeMode = value
-                                    prefs.edit { putString("theme_mode", value) }
-                                    onThemeChanged(value)
+                        themeOptions.forEachIndexed { index, (value, label, themeIcon) ->
+                            val select = {
+                                themeMode = value
+                                prefs.edit { putString("theme_mode", value) }
+                                onThemeChanged(value)
+                            }
+                            customItem(
+                                buttonGroupContent = {
+                                    val interaction = remember { MutableInteractionSource() }
+                                    ToggleButton(
+                                        checked = themeMode == value,
+                                        onCheckedChange = { select() },
+                                        shapes = when (index) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            themeOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        colors = ToggleButtonDefaults.colors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        interactionSource = interaction,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .animateWidth(interaction)
+                                            .semantics { role = Role.RadioButton }
+                                    ) {
+                                        Icon(themeIcon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
+                                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                                        Text(label, maxLines = 1)
+                                    }
                                 },
-                                icon = { Icon(themeIcon, contentDescription = null) },
-                                weight = 1f
+                                menuContent = { menu ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        leadingIcon = { Icon(themeIcon, contentDescription = null) },
+                                        onClick = { menu.dismiss(); select() }
+                                    )
+                                }
                             )
                         }
+                    }
+
+                    // SPIKE: black and white by default; the phone's dynamic colour
+                    // (Android 12+) as an option, with a choice of palette style.
+                    var dynamicColor by remember { mutableStateOf(prefs.getBoolean(PREF_DYNAMIC_COLOR, false)) }
+                    var colorStyle by remember { mutableStateOf(ColorStyle.of(prefs.getString(PREF_COLOR_STYLE, null))) }
+                    val styleOptions = listOf(
+                        ColorStyle.System to stringResource(R.string.settings_color_style_system),
+                        ColorStyle.Neutral to stringResource(R.string.settings_color_style_neutral),
+                        ColorStyle.Vibrant to stringResource(R.string.settings_color_style_vibrant),
+                        ColorStyle.Expressive to stringResource(R.string.settings_color_style_expressive),
+                    )
+                    // Dynamic colour exists from Android 12 on.
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (dynamicColor) styleOptions.first { it.first == colorStyle }.second else stringResource(R.string.settings_dynamic_color_off),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = dynamicColor,
+                            onCheckedChange = {
+                                dynamicColor = it
+                                prefs.edit { putBoolean(PREF_DYNAMIC_COLOR, it) }
+                            }
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(visible = dynamicColor) {
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                stringResource(R.string.settings_color_intensity),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            ButtonGroup(
+                                overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                            ) {
+                                styleOptions.forEachIndexed { index, (value, label) ->
+                                    val select = {
+                                        colorStyle = value
+                                        prefs.edit { putString(PREF_COLOR_STYLE, value.key) }
+                                    }
+                                    customItem(
+                                        buttonGroupContent = {
+                                            val interaction = remember { MutableInteractionSource() }
+                                            ToggleButton(
+                                                checked = colorStyle == value,
+                                                onCheckedChange = { select() },
+                                                shapes = when (index) {
+                                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                    styleOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                                },
+                                                colors = ToggleButtonDefaults.colors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                                interactionSource = interaction,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .animateWidth(interaction)
+                                                    .semantics { role = Role.RadioButton }
+                                            ) {
+                                                Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        },
+                                        menuContent = { menu ->
+                                            DropdownMenuItem(text = { Text(label) }, onClick = { menu.dismiss(); select() })
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     }
                 }
             }
 
 
             // Download folder section
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             run {
                 val defaultFolder = android.os.Environment.getExternalStoragePublicDirectory(
                     android.os.Environment.DIRECTORY_DOWNLOADS
@@ -285,11 +425,12 @@ private fun SettingsContent(
                 ) {
                     CardHeader(stringResource(R.string.settings_download_folder))
                     ListItem(
+                        contentPadding = CardRowPadding,
                         verticalAlignment = Alignment.CenterVertically,
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         content = {
                             Text(
-                                text = downloadFolder,
+                                text = readablePath(downloadFolder, stringResource(R.string.settings_storage_internal)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -309,68 +450,18 @@ private fun SettingsContent(
             }
 
 
-            // Notifications section
-            Spacer(modifier = Modifier.height(16.dp))
-            PageCard(modifier = Modifier.fillMaxWidth()) {
-                CardHeader(stringResource(R.string.settings_notifications))
-                ListItem(
-                    verticalAlignment = Alignment.CenterVertically,
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable {
-                        val intent = android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, com.airbridge.service.AirbridgeService.CHANNEL_ID)
-                        }
-                        context.startActivity(intent)
-                    },
-                    content = {
-                        Text(stringResource(R.string.settings_hide_notification))
-                    },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_hide_notification_desc))
-                    },
-                    trailingContent = {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                CallsOnMacRow()
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ListItem(
-                    verticalAlignment = Alignment.CenterVertically,
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    content = { Text(stringResource(R.string.settings_vibrate)) },
-                    supportingContent = { Text(stringResource(R.string.settings_vibrate_desc)) },
-                    trailingContent = {
-                        Switch(checked = vibrateOnSync, onCheckedChange = null)
-                    },
-                    modifier = Modifier.toggleable(
-                        value = vibrateOnSync,
-                        role = Role.Switch,
-                        onValueChange = {
-                            vibrateOnSync = it
-                            prefs.edit { putBoolean("vibrate_on_sync", it) }
-                        }
-                    )
-                )
-            }
-
-
             // Connection section
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.settings_connection))
                 ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     content = { Text(stringResource(R.string.settings_auto_connect)) },
                     supportingContent = { Text(stringResource(R.string.settings_auto_connect_desc)) },
                     trailingContent = {
-                        Switch(checked = autoConnect, onCheckedChange = null)
+                        Switch(checked = autoConnect, onCheckedChange = null, thumbContent = checkThumb(autoConnect))
                     },
                     modifier = Modifier.toggleable(
                         value = autoConnect,
@@ -383,16 +474,17 @@ private fun SettingsContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.settings_headphones))
                 ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     content = { Text(stringResource(R.string.settings_headphone_handoff)) },
                     supportingContent = { Text(stringResource(R.string.settings_headphone_handoff_desc)) },
                     trailingContent = {
-                        Switch(checked = headphoneHandoff, onCheckedChange = null)
+                        Switch(checked = headphoneHandoff, onCheckedChange = null, thumbContent = checkThumb(headphoneHandoff))
                     },
                     modifier = Modifier.toggleable(
                         value = headphoneHandoff,
@@ -409,8 +501,8 @@ private fun SettingsContent(
                     )
                 )
                 if (headphoneHandoff) {
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     ListItem(
+                        contentPadding = CardRowPadding,
                         verticalAlignment = Alignment.CenterVertically,
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         content = { Text(stringResource(R.string.settings_headphone_device)) },
@@ -429,14 +521,14 @@ private fun SettingsContent(
                             }
                         }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     ListItem(
+                        contentPadding = CardRowPadding,
                         verticalAlignment = Alignment.CenterVertically,
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         content = { Text(stringResource(R.string.settings_headphone_auto)) },
                         supportingContent = { Text(stringResource(R.string.settings_headphone_auto_desc)) },
                         trailingContent = {
-                            Switch(checked = headphoneAutoSwitch, onCheckedChange = null)
+                            Switch(checked = headphoneAutoSwitch, onCheckedChange = null, thumbContent = checkThumb(headphoneAutoSwitch))
                         },
                         modifier = Modifier.toggleable(
                             value = headphoneAutoSwitch,
@@ -467,6 +559,7 @@ private fun SettingsContent(
                             Column {
                                 devices.forEach { device ->
                                     ListItem(
+                                        contentPadding = CardRowPadding,
                                         verticalAlignment = Alignment.CenterVertically,
                                         content = { Text(device.name) },
                                         supportingContent = { Text(device.address) },
@@ -501,7 +594,7 @@ private fun SettingsContent(
             // Diagnostics section — builds the report off the main thread and
             // hands the file to the system share sheet; nothing is uploaded.
             if (diagnosticsUnlocked) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             val exportScope = rememberCoroutineScope()
             val exportFailedMessage = stringResource(R.string.settings_export_diagnostics_failed)
             val exportReport: () -> Unit = {
@@ -522,6 +615,7 @@ private fun SettingsContent(
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.settings_diagnostics))
                 ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { exportReport() },
@@ -535,8 +629,8 @@ private fun SettingsContent(
                         )
                     },
                 )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
@@ -550,13 +644,15 @@ private fun SettingsContent(
             }
 
             // About: update check and the About screen in one card.
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             var checkUpdateTrigger by remember { mutableStateOf(false) }
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.nav_about))
                 // Manual check only, never on a schedule.
                 val updatesAvailable = com.airbridge.update.UpdateChecker.IS_AVAILABLE
-                ListItem(
+                // Hidden, not greyed out, while the update server is offline.
+                if (updatesAvailable) ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = if (updatesAvailable) Modifier.clickable { checkUpdateTrigger = true } else Modifier.alpha(0.38f),
@@ -572,8 +668,8 @@ private fun SettingsContent(
                         )
                     },
                 )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ListItem(
+                    contentPadding = CardRowPadding,
                     verticalAlignment = Alignment.CenterVertically,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onOpenAbout() },
@@ -604,62 +700,114 @@ private fun PairedDeviceCard(
     wallpaper: androidx.compose.ui.graphics.ImageBitmap?,
     isConnected: Boolean,
     onRemove: () -> Unit,
-    /** Rows under the wallpaper, inside the same card (the pairing row on the last device). */
-    footer: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     var showConfirm by remember { mutableStateOf(false) }
+    val statusLabel = stringResource(if (isConnected) R.string.pairing_connected else R.string.pairing_status_paired)
 
+    // Removing is a swipe towards the start: the row slides off a red strip
+    // with a bin, then the confirmation asks; cancelling slides it back.
+    val swipe = rememberSwipeToDismissBoxState()
+    LaunchedEffect(showConfirm) { if (!showConfirm) swipe.reset() }
+    val removeLabel = stringResource(R.string.pairing_remove)
+
+    // The paired Mac the way Home shows it: its wallpaper cut into the link
+    // shape (Cookie9Sided while connected, a circle otherwise) with a status
+    // dot, the name and its hardware, using the full width of the card.
     PageCard(modifier = Modifier.fillMaxWidth()) {
-        if (wallpaper != null) {
-            Image(
-                bitmap = wallpaper,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+      SwipeToDismissBox(
+        state = swipe,
+        enableDismissFromStartToEnd = false,
+        onDismiss = { showConfirm = true },
+        backgroundContent = {
+            val grow by animateFloatAsState(
+                if (swipe.targetValue == SwipeToDismissBoxValue.EndToStart) 1.2f else 0.8f,
+                MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "binScale"
             )
-        } else {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            )
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(end = 28.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.graphicsLayer { scaleX = grow; scaleY = grow }
+                )
+            }
         }
+      ) {
         Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.cardContainer)
+                .semantics {
+                    // The swipe has no TalkBack equivalent, so offer it as an action.
+                    customActions = listOf(CustomAccessibilityAction(removeLabel) { showConfirm = true; true })
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(modifier = Modifier.size(64.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(if (isConnected) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (wallpaper != null) {
+                        Image(
+                            bitmap = wallpaper,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.LaptopMac,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 2.dp, y = 2.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .border(3.dp, MaterialTheme.colorScheme.cardContainer, CircleShape)
+                        .background(if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                        // The dot is the only status cue, so it carries the words.
+                        .semantics { contentDescription = statusLabel }
+                )
+            }
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(if (isConnected) R.string.pairing_connected else R.string.pairing_status_paired),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
                     text = deviceName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = { showConfirm = true }) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.pairing_remove))
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
-        if (footer != null) {
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            footer()
-        }
+      }
     }
 
     if (showConfirm) {
@@ -688,12 +836,13 @@ private fun PairedDeviceCard(
 }
 
 @Composable
-private fun PairMacRow(modifier: Modifier = Modifier) {
+private fun PairMacRow(label: String, modifier: Modifier = Modifier) {
     ListItem(
+        contentPadding = CardRowPadding,
         verticalAlignment = Alignment.CenterVertically,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier,
-        content = { Text(stringResource(R.string.pairing_add_mac)) },
+        content = { Text(label) },
         trailingContent = {
             Icon(
                 Icons.Rounded.QrCodeScanner,
@@ -706,52 +855,37 @@ private fun PairMacRow(modifier: Modifier = Modifier) {
 
 const val DIAGNOSTICS_UNLOCKED_KEY = "diagnostics_unlocked"
 
-/**
- * The Phone permission for incoming calls on the Mac. Asks in place; once the
- * system stops asking (denied twice), opens the app's settings instead.
- */
+/** Settings entry for the permissions page, with a one-line state of the essential ones. */
 @Composable
-private fun CallsOnMacRow() {
-    val context = LocalContext.current
-    val activity = context as? android.app.Activity
-    var granted by remember { mutableStateOf(callPermissionsGranted(context)) }
-    // Granted from the system settings while away: read it again on return.
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        granted = callPermissionsGranted(context)
-        onPauseOrDispose { }
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        granted = callPermissionsGranted(context)
-        val canAskAgain = activity != null && CALL_PERMISSIONS.any { p -> activity.shouldShowRequestPermissionRationale(p) }
-        if (!granted && !canAskAgain) {
-            context.startActivity(
-                android.content.Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.fromParts("package", context.packageName, null)
+private fun PermissionsRow(onClick: () -> Unit) {
+    val missing = rememberMissingEssentialPermissions()
+    PageCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            contentPadding = CardRowPadding,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            content = { Text(stringResource(R.string.settings_permissions)) },
+            supportingContent = {
+                Text(
+                    if (missing == 0) stringResource(R.string.settings_permissions_all)
+                    else pluralStringResource(R.plurals.settings_permissions_missing, missing, missing)
                 )
-            )
-        }
-    }
-    ListItem(
-        verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = if (granted) Modifier else Modifier.clickable { launcher.launch(CALL_PERMISSIONS) },
-        content = { Text(stringResource(R.string.onboarding_perm_calls_desc)) },
-        supportingContent = { Text(stringResource(R.string.onboarding_perm_calls_why)) },
-        trailingContent = {
-            if (granted) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.success
-                )
-            } else {
+            },
+            trailingContent = {
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        },
-    )
+            },
+        )
+    }
+}
+
+/** "/storage/emulated/0/Download/AirBridge" as "Internal storage › Download › AirBridge". */
+private fun readablePath(path: String, internalLabel: String): String {
+    val root = "/storage/emulated/0"
+    val rest = if (path.startsWith(root)) path.removePrefix(root) else return path
+    val parts = rest.split('/').filter { it.isNotEmpty() }
+    return (listOf(internalLabel) + parts).joinToString(" › ")
 }

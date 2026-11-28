@@ -5,10 +5,11 @@ import org.junit.Test
 
 class StatsLogicTest {
     @Test fun formatBytes_scalesUnits() {
-        assertEquals("512 B", formatBytes(512))
-        assertEquals("1.5 KB", formatBytes(1536))
-        assertEquals("2.0 MB", formatBytes(2L * 1024 * 1024))
-        assertEquals("1.0 GB", formatBytes(1024L * 1024 * 1024))
+        assertEquals("512 B", formatBytes(512, java.util.Locale.US))
+        assertEquals("1.5 KB", formatBytes(1536, java.util.Locale.US))
+        assertEquals("2.0 MB", formatBytes(2L * 1024 * 1024, java.util.Locale.US))
+        assertEquals("1.0 GB", formatBytes(1024L * 1024 * 1024, java.util.Locale.US))
+        assertEquals("1,5 KB", formatBytes(1536, java.util.Locale.forLanguageTag("pl")))
     }
 
     @Test fun formatDuration_hoursAndMinutes() {

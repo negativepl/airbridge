@@ -12,4 +12,6 @@
     <cache-path name="diagnostics" path="diagnostics/" />
     <!-- Scans and photos taken for the Mac, until they are sent. -->
     <cache-path name="capture" path="capture/" />
+    <!-- Mac files opened in the viewer or shared, never saved to Downloads. -->
+    <cache-path name="preview" path="preview/" />
 </paths>

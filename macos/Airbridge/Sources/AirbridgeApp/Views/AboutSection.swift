@@ -327,7 +327,7 @@ enum ClaudeTeam {
 
     static var members: [Member] {
         [
-            Member(name: "Claude Fable 5.1",
+            Member(name: "Claude Fable 5.2",
                    role: L10n.isPL ? "Menadżer projektu" : "Project manager"),
             Member(name: "Claude Opus 5.5",
                    role: L10n.isPL ? "Brygadzista" : "Foreman"),

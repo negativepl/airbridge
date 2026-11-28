@@ -6,16 +6,16 @@
     <string name="onboarding_welcome_title">AirBridge</string>
     <string name="onboarding_welcome_desc">Your phone and Mac, finally on the same team.</string>
     <string name="onboarding_feature_clipboard">Sync the clipboard between your phone and Mac</string>
-    <string name="onboarding_feature_files">Browse and transfer files and photos — no cloud</string>
+    <string name="onboarding_feature_files">Browse and transfer files and photos, with no cloud</string>
     <string name="onboarding_feature_notifications">Your phone notifications on your Mac</string>
     <string name="onboarding_feature_more">…and much more</string>
     <string name="onboarding_connect_title">How it works</string>
     <string name="onboarding_connect_desc">A few things worth knowing:</string>
     <string name="onboarding_how_wifi">Your phone and Mac must be on the same Wi-Fi network</string>
-    <string name="onboarding_how_auto">Your Mac is found automatically — no IP addresses, no setup</string>
-    <string name="onboarding_how_local">No internet needed — everything runs over your local network</string>
-    <string name="onboarding_how_privacy">Your data never leaves home — nothing goes to the cloud</string>
-    <string name="onboarding_how_pairing">Pair once with a QR code — after that it connects on its own</string>
+    <string name="onboarding_how_auto">Your Mac is found automatically, with no IP addresses or setup</string>
+    <string name="onboarding_how_local">No internet needed. Everything runs over your local network</string>
+    <string name="onboarding_how_privacy">Your data never leaves home and nothing goes to the cloud</string>
+    <string name="onboarding_how_pairing">Pair once with a QR code, and after that it connects on its own</string>
     <string name="onboarding_permissions_title">Permissions</string>
     <string name="onboarding_permissions_desc">Each permission turns on one feature. Data travels directly over your local network and never reaches the cloud.</string>
     <string name="onboarding_perm_notifications_desc">Notifications</string>
@@ -29,7 +29,6 @@
     <string name="onboarding_perm_files_desc">Files</string>
     <string name="onboarding_perm_files_why">Browsing and transferring the phone\'s files from the Mac</string>
     <string name="onboarding_perm_calls_desc">Calls on the Mac</string>
-    <string name="onboarding_perm_calls_why">To show incoming calls on your Mac and answer or decline them there. Without it your Mac shows only calls the phone announces as incoming</string>
     <string name="onboarding_perm_calls_short">Incoming calls on the Mac, with Answer and Decline</string>
     <string name="onboarding_perm_overlay_desc">Display over other apps</string>
     <string name="onboarding_perm_overlay_why">Starting screen sharing from the Mac while the app is in the background</string>
@@ -37,7 +36,7 @@
     <string name="onboarding_perm_notiflistener_why">Phone notifications shown on the Mac</string>
     <string name="onboarding_perm_essential_header">Essential</string>
     <string name="onboarding_perm_optional_header">Optional</string>
-    <string name="onboarding_feature_mirror">Mirror your phone screen on your Mac — and back</string>
+    <string name="onboarding_feature_mirror">Mirror your phone screen on your Mac, and back</string>
     <string name="onboarding_perm_granted_short">Granted</string>
     <string name="onboarding_next">Next</string>
 
@@ -89,7 +88,7 @@
     <string name="notification_reject">Reject</string>
     <string name="transfer_progress">%d%%</string>
     <string name="transfer_tap_collapse">Tap to collapse</string>
-    <string name="transfer_offer_timeout">The Mac did not respond — transfer cancelled</string>
+    <string name="transfer_offer_timeout">The Mac did not respond. Transfer cancelled</string>
     <string name="transfer_cancel">Cancel transfer</string>
 
     <!-- Feedback -->
@@ -134,6 +133,13 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Dynamic colour</string>
+    <string name="settings_dynamic_color_off">Black and white</string>
+    <string name="settings_color_style_system">System</string>
+    <string name="settings_color_style_neutral">Muted</string>
+    <string name="settings_color_style_vibrant">Vivid</string>
+    <string name="settings_color_style_expressive">Expressive</string>
+    <string name="settings_color_intensity">Colour style</string>
     <string name="settings_connection">Connection</string>
     <string name="settings_auto_connect">Auto-connect on startup</string>
     <string name="settings_auto_connect_desc">Automatically search for Mac when app starts</string>
@@ -154,12 +160,6 @@
     <string name="headphone_prompt_title">Headphones</string>
     <string name="headphone_prompt_text_phone">Switch the headphones to this phone?</string>
     <string name="headphone_prompt_action">Switch</string>
-
-    <string name="settings_notifications">Notifications</string>
-    <string name="settings_vibrate">Vibrate on sync</string>
-    <string name="settings_vibrate_desc">Short vibration when clipboard is synced</string>
-    <string name="settings_hide_notification">Hide background notification</string>
-    <string name="settings_hide_notification_desc">Opens system settings to disable the \"Running in background\" notification</string>
     <string name="channel_service_name">Background service</string>
     <string name="channel_service_desc">Keeps AirBridge running in the background</string>
     <string name="channel_files_name">File transfers</string>
@@ -170,7 +170,7 @@
     <string name="settings_download_folder_desc">Received files will be saved here</string>
 
     <!-- About -->
-    <string name="about_description">Bridge the gap between your Android phone and Mac. Clipboard sync, file transfers, zero cloud — everything stays on your local network.</string>
+    <string name="about_description">Connect your Android phone to your Mac. Sync the clipboard and transfer files over your local network, with no cloud.</string>
     <string name="about_created_by">Project lead</string>
     <string name="about_author">Marcin Baszewski</string>
     <string name="about_role_manager">Project manager</string>
@@ -189,6 +189,7 @@
     <string name="pairing_skip">Skip for now</string>
     <string name="pairing_no_devices">No paired devices</string>
     <string name="pairing_add_mac">Pair with Mac</string>
+    <string name="pairing_add_new_mac">Pair with a new Mac</string>
     <string name="pairing_paired_devices">Paired devices</string>
     <string name="pairing_remove">Remove</string>
     <string name="pairing_remove_confirm">Remove pairing with %s?</string>
@@ -209,7 +210,6 @@
     <string name="screen_sharing_show_mac_desc">View and control the Mac\'s main screen.</string>
     <string name="screen_sharing_second_display">Phone as second display</string>
     <string name="screen_sharing_second_display_desc">An extra desktop shaped to your phone.</string>
-    <string name="screen_sharing_start">Start</string>
     <string name="screen_sharing_connect_first">Connect to your Mac to share its screen.</string>
     <string name="update_version_mismatch">Your Mac runs AirBridge %1$s. Update both apps to keep them in sync.</string>
     <string name="home_status_connected">Connected</string>
@@ -323,18 +323,33 @@
     <string name="widget_settings_theme">Theme</string>
     <string name="widget_settings_transparency">Background transparency: %1$d%%</string>
     <string name="widget_settings_done">Done</string>
-    <string name="channel_files_quiet_name">File transfers (quiet)</string>
-    <string name="channel_files_quiet_desc">Progress and completion without pop-ups while the Atol island shows them</string>
     <string name="home_send_title">Send to Mac</string>
     <string name="home_send_scan">Scan</string>
-    <string name="home_monitor_live">Live</string>
     <string name="home_monitor_cpu_long">Processor</string>
     <string name="home_monitor_ram_long">Memory</string>
-    <string name="home_battery">Mac battery</string>
-    <string name="home_battery_adapter">Mac battery, on power adapter</string>
     <string name="transfer_to_mac">Sending to Mac</string>
     <string name="transfer_from_mac">Receiving from Mac</string>
     <string name="transfer_bytes_of">%1$s of %2$s</string>
     <string name="transfer_eta">about %1$s left</string>
-    <string name="home_battery_label_charging">Mac battery, charging</string>
+    <string name="home_power_charging">charging</string>
+    <string name="home_power_adapter">on power adapter</string>
+    <string name="home_power_battery">on battery</string>
+    <string name="home_power_joiner">, %1$s</string>
+    <string name="mac_files_action_open">Open</string>
+    <string name="mac_files_action_upload_here">Upload a file here</string>
+    <string name="mac_files_action_preview">Preview</string>
+    <string name="mac_files_action_download">Download</string>
+    <string name="mac_files_action_share">Share</string>
+    <string name="mac_files_action_save">Save to Downloads</string>
+    <string name="mac_files_viewer_close">Close preview</string>
+    <string name="mac_files_retry">Try again</string>
+    <string name="mac_files_share_failed">Could not get the file from the Mac</string>
+    <string name="mac_files_options">Options</string>
+    <string name="settings_storage_internal">Internal storage</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_permissions_all">All required permissions granted</string>
+    <plurals name="settings_permissions_missing">
+        <item quantity="one">%1$d required permission missing</item>
+        <item quantity="other">%1$d required permissions missing</item>
+    </plurals>
 </resources>

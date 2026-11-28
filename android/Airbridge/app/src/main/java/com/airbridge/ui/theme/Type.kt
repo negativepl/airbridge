@@ -23,8 +23,12 @@ private fun gsf(weight: Int, opsz: Float) = Font(
     ),
 )
 
-/** Display, headline and title styles: large optical size. */
-private val GsfLarge = FontFamily(gsf(400, 36f), gsf(500, 36f), gsf(600, 36f), gsf(700, 36f))
+/**
+ * Display, headline and title styles. Optical size 24, not the display end of
+ * the axis: higher values thin the strokes, and next to Google One the large
+ * type read light and fragile.
+ */
+private val GsfLarge = FontFamily(gsf(400, 24f), gsf(500, 24f), gsf(600, 24f), gsf(700, 24f))
 
 /** Body and label styles: text optical size. */
 private val GsfText = FontFamily(gsf(400, 18f), gsf(500, 18f), gsf(600, 18f), gsf(700, 18f))
@@ -35,17 +39,24 @@ fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 private val base = Typography()
 
 private fun TextStyle.large() = copy(fontFamily = GsfLarge)
+
+/**
+ * Headings at medium weight, as Google One sets them; the emphasized styles
+ * step up once more so they stay distinct.
+ */
+private fun TextStyle.heading() = copy(fontFamily = GsfLarge, fontWeight = FontWeight.Medium)
+private fun TextStyle.headingEmphasized() = copy(fontFamily = GsfLarge, fontWeight = FontWeight.SemiBold)
 private fun TextStyle.text() = copy(fontFamily = GsfText)
 
 /** The stock Material 3 Expressive type scale (sizes, weights, emphasized styles) on Google Sans Flex. */
 val AirbridgeTypography = Typography(
-    displayLarge = base.displayLarge.large(),
-    displayMedium = base.displayMedium.large(),
-    displaySmall = base.displaySmall.large(),
-    headlineLarge = base.headlineLarge.large(),
-    headlineMedium = base.headlineMedium.large(),
-    headlineSmall = base.headlineSmall.large(),
-    titleLarge = base.titleLarge.large(),
+    displayLarge = base.displayLarge.heading(),
+    displayMedium = base.displayMedium.heading(),
+    displaySmall = base.displaySmall.heading(),
+    headlineLarge = base.headlineLarge.heading(),
+    headlineMedium = base.headlineMedium.heading(),
+    headlineSmall = base.headlineSmall.heading(),
+    titleLarge = base.titleLarge.heading(),
     titleMedium = base.titleMedium.large(),
     titleSmall = base.titleSmall.large(),
     bodyLarge = base.bodyLarge.text(),
@@ -54,13 +65,13 @@ val AirbridgeTypography = Typography(
     labelLarge = base.labelLarge.text(),
     labelMedium = base.labelMedium.text(),
     labelSmall = base.labelSmall.text(),
-    displayLargeEmphasized = base.displayLargeEmphasized.large(),
-    displayMediumEmphasized = base.displayMediumEmphasized.large(),
-    displaySmallEmphasized = base.displaySmallEmphasized.large(),
-    headlineLargeEmphasized = base.headlineLargeEmphasized.large(),
-    headlineMediumEmphasized = base.headlineMediumEmphasized.large(),
-    headlineSmallEmphasized = base.headlineSmallEmphasized.large(),
-    titleLargeEmphasized = base.titleLargeEmphasized.large(),
+    displayLargeEmphasized = base.displayLargeEmphasized.headingEmphasized(),
+    displayMediumEmphasized = base.displayMediumEmphasized.headingEmphasized(),
+    displaySmallEmphasized = base.displaySmallEmphasized.headingEmphasized(),
+    headlineLargeEmphasized = base.headlineLargeEmphasized.headingEmphasized(),
+    headlineMediumEmphasized = base.headlineMediumEmphasized.headingEmphasized(),
+    headlineSmallEmphasized = base.headlineSmallEmphasized.headingEmphasized(),
+    titleLargeEmphasized = base.titleLargeEmphasized.headingEmphasized(),
     titleMediumEmphasized = base.titleMediumEmphasized.large(),
     titleSmallEmphasized = base.titleSmallEmphasized.large(),
     bodyLargeEmphasized = base.bodyLargeEmphasized.text(),

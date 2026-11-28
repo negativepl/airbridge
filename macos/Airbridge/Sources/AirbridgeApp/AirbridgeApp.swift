@@ -175,10 +175,12 @@ struct AirbridgeApp: App {
             // File ▸ scan or photo with the phone, next to import/export like
             // the system's own "Import from iPhone" commands.
             CommandGroup(after: .importExport) {
+                // Greyed out while the phone cannot reach the user with the
+                // request (no overlay access and notifications off).
                 Button(L10n.captureScan) { fileTransferService.requestCapture(.scan) }
-                    .disabled(!connectionService.isConnected)
+                    .disabled(!connectionService.isConnected || !connectionService.phoneCanCapture)
                 Button(L10n.capturePhoto) { fileTransferService.requestCapture(.photo) }
-                    .disabled(!connectionService.isConnected)
+                    .disabled(!connectionService.isConnected || !connectionService.phoneCanCapture)
             }
 
             // Replace Apple menu → About with our custom SwiftUI About window

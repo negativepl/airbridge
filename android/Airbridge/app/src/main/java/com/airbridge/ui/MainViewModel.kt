@@ -33,6 +33,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val macFilesPath = AirbridgeService.macFilesPath
     val macFilesNeedsPermission = AirbridgeService.macFilesNeedsPermission
     val macFilesLoading = AirbridgeService.macFilesLoading
+    val macFilesLoadedPath = AirbridgeService.macFilesLoadedPath
     val macFilesThumbnails = AirbridgeService.macFilesThumbnails
     val macFolderStats = AirbridgeService.macFolderStats
     val macDownloadedNames = AirbridgeService.macDownloadedNames
@@ -124,6 +125,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestMacStats(path: String) = AirbridgeService.requestMacFolderStats(path)
 
     fun downloadMacFile(path: String) = AirbridgeService.downloadMacFile(path)
+
+    val macPreview = AirbridgeService.macPreview
+    fun previewMacFile(path: String, share: Boolean = false) = AirbridgeService.previewMacFile(path, share)
+    fun closeMacPreview() = AirbridgeService.closeMacPreview()
+    fun saveMacPreview() = AirbridgeService.saveMacPreview()
 
     fun uploadToMac(uri: Uri, destinationDir: String) {
         val intent = Intent(getApplication(), AirbridgeService::class.java).apply {

@@ -98,7 +98,11 @@ fun AppNavHost(
                     onScanQr = { backStack.pushIfAbsent(AppRoute.QrScanner) },
                     onBack = { backStack.popIfTop(AppRoute.Settings) },
                     onOpenAbout = { backStack.pushIfAbsent(AppRoute.About) },
+                    onOpenPermissions = { backStack.pushIfAbsent(AppRoute.Permissions) },
                 )
+            }
+            entry<AppRoute.Permissions> {
+                com.airbridge.ui.PermissionsScreen(onBack = { backStack.popIfTop(AppRoute.Permissions) })
             }
             entry<AppRoute.About> {
                 AboutScreen(onBack = { backStack.popIfTop(AppRoute.About) })

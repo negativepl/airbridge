@@ -23,11 +23,12 @@ data class Stats(val today: StatCounters, val total: StatCounters)
 /** Lokalny dzień (UTC-based epoch day) z timestampu ms. Czysta funkcja — testowalna. */
 fun todayEpochDay(now: Long): Long = TimeUnit.MILLISECONDS.toDays(now)
 
-fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
-    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
-    else -> String.format(java.util.Locale.US, "%d B", bytes)
+/** Size with one decimal in the given locale's notation ("671,7 KB" in Polish). */
+fun formatBytes(bytes: Long, locale: java.util.Locale = java.util.Locale.getDefault()): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format(locale, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1024L * 1024 -> String.format(locale, "%.1f MB", bytes / (1024.0 * 1024))
+    bytes >= 1024L -> String.format(locale, "%.1f KB", bytes / 1024.0)
+    else -> String.format(locale, "%d B", bytes)
 }
 
 fun formatDuration(seconds: Long): String {

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +48,8 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -60,23 +64,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +78,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.airbridge.R
 import com.airbridge.service.ActivityItem
 import com.airbridge.service.HandoffPhase
@@ -100,9 +94,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun CardHeader(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
+        // SPIKE: the Home heading (15 sp, muted); cards are 16 dp in from the
+        // sides and 12 dp from top and bottom, the first row's 12 dp is the gap under it.
+        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
     )
 }
 
@@ -179,11 +175,11 @@ fun HeadphonesCard(viewModel: MainViewModel, modifier: Modifier = Modifier) {
         exit = fadeOut(fadeOutSpec) + shrinkVertically(cardSize, shrinkTowards = Alignment.Top),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
             PageCard(modifier = Modifier.fillMaxWidth()) {
                 CardHeader(stringResource(R.string.home_section_headphones))
-                // Sound playing on the Mac: the headphone glyph gives way to a live
-                // wave; back to the glyph when it goes quiet or the move starts.
+                // Sound playing on the Mac: the headphone glyph gives way to Atol's
+                // equalizer bars; back to the glyph when it goes quiet or the move starts.
                 val playing = macHeadphoneState?.audioActive == true && state == TakeoverState.IDLE
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -193,20 +189,43 @@ fun HeadphonesCard(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        AnimatedContent(
-                            targetState = playing,
-                            transitionSpec = {
-                                (fadeIn(fadeInSpec) + scaleIn(glyphScale, initialScale = 0.7f)) togetherWith
-                                    fadeOut(fadeOutSpec) using SizeTransform(clip = false)
-                            },
-                            contentAlignment = Alignment.Center,
-                            label = "headphoneGlyph"
-                        ) { isPlaying ->
-                            if (isPlaying) {
-                                SoundWave(color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(width = 22.dp, height = 16.dp))
-                            } else {
-                                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
-                            }
+                        // One slot, both always there: the glyph and the bars cross-fade
+                        // instead of swapping. Sound starts: the glyph shrinks away while
+                        // the bars rise from dots. Sound stops: the bars fade out at once
+                        // (frozen mid-move) while the glyph pops back in.
+                        val barsAlpha by animateFloatAsState(
+                            if (playing) 1f else 0f,
+                            if (playing) tween(durationMillis = 200) else fadeOutSpec,
+                            label = "barsAlpha"
+                        )
+                        val glyphAlpha by animateFloatAsState(
+                            if (playing) 0f else 1f,
+                            if (playing) tween(durationMillis = 200) else fadeInSpec,
+                            label = "glyphAlpha"
+                        )
+                        val glyphSize by animateFloatAsState(
+                            if (playing) 0.7f else 1f,
+                            if (playing) tween(200) else glyphScale,
+                            label = "glyphScale"
+                        )
+                        if (barsAlpha > 0f) {
+                            EqualizerBars(
+                                playing = playing,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.height(16.dp).graphicsLayer { alpha = barsAlpha }
+                            )
+                        }
+                        if (glyphAlpha > 0f) {
+                            Icon(
+                                Icons.Rounded.Headphones,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp).graphicsLayer {
+                                    alpha = glyphAlpha
+                                    scaleX = glyphSize
+                                    scaleY = glyphSize
+                                }
+                            )
                         }
                     }
                     Spacer(Modifier.width(16.dp))
@@ -298,35 +317,37 @@ fun HeadphonesCard(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 }
 
 /**
- * A sine wave sliding along, its amplitude breathing: "sound is playing" as a
- * single stroke rather than a level meter.
+ * Three equalizer bars, as in Atol's media island: each jumps to a random
+ * height at its own pace while sound plays on the Mac. They show that sound
+ * is playing, not the sound itself.
  */
 @Composable
-private fun SoundWave(color: Color, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "soundWave")
-    val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing)),
-        label = "phase"
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0.55f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "breath"
-    )
-    val stroke = with(LocalDensity.current) { 2.dp.toPx() }
-    Canvas(modifier = modifier) {
-        val midY = size.height / 2f
-        val amp = (size.height / 2f - stroke) * breath
-        val path = Path()
-        val steps = 32
-        for (i in 0..steps) {
-            val x = size.width * i / steps
-            // Two full waves across the width; edges taper so the ends sit on the axis.
-            val taper = kotlin.math.sin(Math.PI * i / steps).toFloat()
-            val y = midY + amp * taper * kotlin.math.sin(2 * 2 * Math.PI * i / steps + phase).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+private fun EqualizerBars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val bars = remember { List(3) { androidx.compose.animation.core.Animatable(0.2f) } }
+    bars.forEachIndexed { i, bar ->
+        LaunchedEffect(playing) {
+            // Stopped: the bars hold where they are while they fade out.
+            if (!playing) return@LaunchedEffect
+            bar.snapTo(0.2f)
+            val random = kotlin.random.Random(i * 7919 + 17)
+            while (true) {
+                bar.animateTo(0.25f + random.nextFloat() * 0.75f, tween(160 + random.nextInt(220)))
+            }
         }
-        drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+    val barWidth = 3.dp
+    val gap = 2.5.dp
+    Canvas(modifier.width(barWidth * 3 + gap * 2)) {
+        val w = barWidth.toPx()
+        val g = gap.toPx()
+        bars.forEachIndexed { i, bar ->
+            val h = (size.height * bar.value).coerceAtLeast(w)
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(i * (w + g), (size.height - h) / 2),
+                size = androidx.compose.ui.geometry.Size(w, h),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2),
+            )
+        }
     }
 }

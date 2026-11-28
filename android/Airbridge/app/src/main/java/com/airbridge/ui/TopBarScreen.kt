@@ -11,8 +11,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.res.stringResource
+import com.airbridge.R
 
 /**
  * A full screen with a stock top app bar: the bar is pinned and takes the
@@ -33,14 +40,29 @@ fun TopBarScreen(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(title, color = MaterialTheme.colorScheme.pageTitleColor, fontWeight = FontWeight(450)) },
+                title = { Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.pageTitleColor) },
                 navigationIcon = navigationIcon,
                 actions = actions,
-                colors = pageTopAppBarColors(),
+                // The bar stays the page colour under scrolled content, as on the
+                // tabs, so the round back button keeps its own container.
+                colors = pageTopAppBarColors(tintWhenScrolled = false),
+                expandedHeight = 72.dp,
                 scrollBehavior = scrollBehavior,
             )
         }
     ) { innerPadding ->
         content(innerPadding.calculateTopPadding())
+    }
+}
+
+/**
+ * Back as a plain icon button (no container: a filled circle beside the title
+ * read as a stray blob), with the stock press morph. Used by Settings, About
+ * and the Mac folders on the Files tab.
+ */
+@Composable
+fun BackButton(onBack: () -> Unit) {
+    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.nav_back))
     }
 }

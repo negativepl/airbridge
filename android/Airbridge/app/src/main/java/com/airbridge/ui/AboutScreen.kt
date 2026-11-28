@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -62,14 +61,7 @@ import com.airbridge.update.UpdateChecker
 fun AboutScreen(onBack: () -> Unit = {}) {
     TopBarScreen(
         title = stringResource(R.string.nav_about),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.nav_back)
-                )
-            }
-        }
+        navigationIcon = { BackButton(onBack) }
     ) { topInset ->
         AboutContent(topInset = topInset)
     }
@@ -89,52 +81,47 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // No section title here; the logo starts where a first card would.
-        Spacer(modifier = Modifier.height(topInset + 22.dp))
+        Spacer(modifier = Modifier.height(topInset + 16.dp))
 
-        // Logo on a light tile (the mark is dark, so it needs a light backdrop)
-        Box(
-            modifier = Modifier
-                .size(120.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_background),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.fillMaxSize()
-            )
+        // Mark, name and description on a card, like every other block of
+        // text in the app, instead of grey text straight on the grey page.
+        PageCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // The app mark as on the launcher icon: the green A-frame bridge.
+                Image(
+                    painter = painterResource(R.drawable.ic_app_logo),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.size(112.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.about_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
         Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = stringResource(R.string.about_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
 
         // Credits card
         PageCard(modifier = Modifier.fillMaxWidth()) {
             Column {
                 // Author — clickable to GitHub profile
                 ListItem(
+                    contentPadding = CardRowPadding,
                     leadingContent = {
                         Image(
                             painter = painterResource(R.drawable.logo_negative),
@@ -166,14 +153,14 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                 // The Claude crew — a wink at how this app actually gets built:
                 // each model listed with the job it does around here.
                 val team = listOf(
-                    Triple("Claude Fable 5.1", R.string.about_role_manager, null),
+                    Triple("Claude Fable 5.2", R.string.about_role_manager, null),
                     Triple("Claude Opus 5.5", R.string.about_role_foreman, null),
                     Triple("Claude Sonnet 5.5", R.string.about_role_engineer, null),
                     Triple("Claude Haiku 5.5", R.string.about_role_intern, null)
                 )
                 team.forEach { (name, roleRes, noteRes) ->
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     ListItem(
+                        contentPadding = CardRowPadding,
                         leadingContent = {
                             Image(
                                 painter = painterResource(R.drawable.logo_claude),
@@ -193,7 +180,7 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         var checkUpdateTrigger by remember { mutableStateOf(false) }
 
@@ -203,7 +190,9 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                 // Check for updates — opens the changelog/download sheet.
                 val updatesAvailable = UpdateChecker.IS_AVAILABLE
                 val disabledAlpha = 0.38f
-                ListItem(
+                // Hidden, not greyed out, while the update server is offline.
+                if (updatesAvailable) ListItem(
+                    contentPadding = CardRowPadding,
                     leadingContent = {
                         Icon(
                             Icons.Rounded.SystemUpdate,
@@ -228,9 +217,9 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                     modifier = if (updatesAvailable) Modifier.clickable { checkUpdateTrigger = true } else Modifier.alpha(disabledAlpha)
                 )
 
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 // Source code
                 ListItem(
+                    contentPadding = CardRowPadding,
                     leadingContent = {
                         Icon(
                             painter = painterResource(R.drawable.ic_github),
@@ -256,9 +245,9 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                     }
                 )
 
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 // Report issue
                 ListItem(
+                    contentPadding = CardRowPadding,
                     leadingContent = {
                         Icon(
                             Icons.Rounded.BugReport,
@@ -305,10 +294,9 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
             color = MaterialTheme.colorScheme.outline
         )
 
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Version in bottom right. Seven taps unlock the Diagnostics section
-        // in Settings (the Android developer-options gesture).
+        // Version centred under the licence: in a bottom corner the rounded
+        // screen clipped it. Seven taps unlock the Diagnostics section in
+        // Settings (the Android developer-options gesture).
         val prefs = remember { context.getSharedPreferences("airbridge_prefs", android.content.Context.MODE_PRIVATE) }
         var versionTaps by remember { mutableIntStateOf(0) }
         val alreadyUnlockedMsg = stringResource(R.string.diagnostics_already_unlocked)
@@ -326,7 +314,6 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
             modifier = Modifier
-                .fillMaxWidth()
                 .clickable(interactionSource = null, indication = null) {
                     if (prefs.getBoolean(DIAGNOSTICS_UNLOCKED_KEY, false)) {
                         showToast(alreadyUnlockedMsg)
@@ -343,8 +330,10 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                         left <= 3 -> showToast(tapsToGoMsgs.getValue(left))
                     }
                 }
-                .padding(bottom = 16.dp),
-            textAlign = TextAlign.End
+                // A comfortable tap target around the short label.
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         )
+
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }

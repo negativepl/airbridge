@@ -1,5 +1,9 @@
 package com.airbridge.ui.home
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonGroupScope
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonGroup
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
@@ -36,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -85,6 +88,8 @@ import com.airbridge.BuildConfig
 import com.airbridge.R
 import com.airbridge.ui.isVersionMismatch
 import com.airbridge.protocol.MacInfo
+import androidx.compose.ui.unit.IntOffset
+import com.airbridge.ui.success
 import com.airbridge.ui.PageCard
 import com.airbridge.ui.cardContainer
 import com.airbridge.ui.components.morphClip
@@ -94,6 +99,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.ui.semantics.Role
 
 /** The link to the paired Mac as Home shows it. */
 enum class MacLinkState { Connecting, Connected, Offline, Issue }
@@ -153,6 +171,9 @@ fun MacCard(
                         MacLinkState.Issue -> issueMessage
                         MacLinkState.Connected -> null
                     }
+                    if (state == MacLinkState.Connected && info != null && info.batteryPercent >= 0) {
+                        BatteryLine(info)
+                    }
                     if (state == MacLinkState.Connected && info != null &&
                         isVersionMismatch(info.appVersion, BuildConfig.VERSION_NAME)
                     ) {
@@ -173,10 +194,6 @@ fun MacCard(
                 }
             }
             when {
-                state == MacLinkState.Connected && info != null && info.batteryPercent >= 0 -> {
-                    Spacer(Modifier.height(20.dp))
-                    BatteryPill(info)
-                }
                 state == MacLinkState.Offline -> {
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = onReconnect, shapes = ButtonDefaults.shapes()) {
@@ -213,13 +230,52 @@ fun MacCard(
 }
 
 /**
+ * Where the status dot sits on Cookie9Sided: the valley nearest the bottom
+ * right diagonal, found from the shape's own curves (sampled in the unit
+ * square), and the turn that puts that valley exactly on 45 degrees. [radius]
+ * is the valley's distance from the square's centre, the point the outline
+ * is turned around.
+ */
+private object CookieValley {
+    const val ANGLE = 45.0
+    val rotation: Float
+    val radius: Float
+
+    init {
+        val poly = MaterialShapes.Cookie9Sided
+        val cx = poly.centerX; val cy = poly.centerY
+        var minR = Float.MAX_VALUE
+        val pts = ArrayList<FloatArray>()
+        for (c in poly.cubics) {
+            for (i in 0..63) {
+                val t = i / 63f; val u = 1 - t
+                val x = u * u * u * c.anchor0X + 3 * u * u * t * c.control0X + 3 * u * t * t * c.control1X + t * t * t * c.anchor1X
+                val y = u * u * u * c.anchor0Y + 3 * u * u * t * c.control0Y + 3 * u * t * t * c.control1Y + t * t * t * c.anchor1Y
+                val r = kotlin.math.hypot(x - cx, y - cy)
+                if (r < minR) minR = r
+                pts += floatArrayOf(x, y, r)
+            }
+        }
+        // Of the valley floors (the smallest radius), the one closest to 45 degrees.
+        fun diff(a: Double) = kotlin.math.abs(((a - ANGLE + 540.0) % 360.0) - 180.0)
+        val valley = pts.filter { it[2] <= minR * 1.0005f }.minBy {
+            diff(Math.toDegrees(kotlin.math.atan2((it[1] - 0.5f).toDouble(), (it[0] - 0.5f).toDouble())))
+        }
+        val dx = (valley[0] - 0.5f).toDouble(); val dy = (valley[1] - 0.5f).toDouble()
+        val angle = Math.toDegrees(kotlin.math.atan2(dy, dx))
+        rotation = (((ANGLE - angle + 540.0) % 360.0) - 180.0).toFloat()
+        radius = kotlin.math.hypot(dx, dy).toFloat()
+    }
+}
+
+/**
  * The wallpaper in the link shape with a status dot on its edge. Connecting:
  * the circle with a loading indicator over it. Connected: it morphs into
  * Cookie9Sided on the expressive spring (one elastic squeeze); lost: back to
  * the circle on the standard spring, no bounce.
  */
 @Composable
-private fun MacPicture(wallpaperBase64: String?, state: MacLinkState) {
+internal fun MacPicture(wallpaperBase64: String?, state: MacLinkState, size: androidx.compose.ui.unit.Dp = 76.dp, bitmap: ImageBitmap? = null) {
     val morph = rememberMorph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
     val connected = state == MacLinkState.Connected
     val progress = remember { Animatable(if (connected) 1f else 0f) }
@@ -228,13 +284,17 @@ private fun MacPicture(wallpaperBase64: String?, state: MacLinkState) {
         if (connected) progress.animateTo(1f, expressive)
         else progress.animateTo(0f, MotionScheme.standard().defaultSpatialSpec())
     }
-    val wallpaper by produceState<ImageBitmap?>(null, wallpaperBase64) {
-        value = wallpaperBase64?.let { decodeWallpaper(it) }
+    // A bitmap handed in (the theme's wallpaper, from the cache at start) wins,
+    // so the picture is there on the first frame instead of after decoding.
+    val decoded by produceState<ImageBitmap?>(null, wallpaperBase64, bitmap) {
+        value = if (bitmap != null) null else wallpaperBase64?.let { decodeWallpaper(it) }
     }
+    val wallpaper = bitmap ?: decoded
     val colors = MaterialTheme.colorScheme
     val dotColor by animateColorAsState(
         when (state) {
-            MacLinkState.Connected -> colors.primary
+            // SPIKE: green means connected, whatever the scheme.
+            MacLinkState.Connected -> colors.success
             MacLinkState.Connecting -> colors.tertiary
             MacLinkState.Offline -> colors.outline
             MacLinkState.Issue -> colors.error
@@ -242,11 +302,12 @@ private fun MacPicture(wallpaperBase64: String?, state: MacLinkState) {
         MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "macDot"
     )
-    Box(modifier = Modifier.size(76.dp)) {
+    Box(modifier = Modifier.size(size)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .morphClip(morph, { progress.value })
+                // Turned slightly so a valley of the cookie faces the status dot.
+                .morphClip(morph, { progress.value }, { CookieValley.rotation })
                 .background(colors.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -259,17 +320,26 @@ private fun MacPicture(wallpaperBase64: String?, state: MacLinkState) {
                     }
                 }
             }
-            if (state == MacLinkState.Connecting) {
-                LoadingIndicator(modifier = Modifier.size(40.dp))
-            }
+            // No loading indicator over the picture: on the laptop glyph it read
+            // as a black blob. Connecting shows in the line under the name.
         }
+        // The dot's centre on the outline at 45 degrees: in the cookie's valley
+        // when connected, on the circle otherwise, moving with the morph.
+        val dot = if (size < 76.dp) 16.dp else 20.dp
         Box(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 2.dp, y = 2.dp)
-                .size(20.dp)
+                .offset {
+                    val r = 0.5f + (CookieValley.radius - 0.5f) * progress.value.coerceIn(0f, 1f)
+                    val k = (CookieValley.ANGLE * Math.PI / 180.0)
+                    val px = size.toPx(); val half = dot.toPx() / 2
+                    IntOffset(
+                        (px * (0.5f + r * kotlin.math.cos(k).toFloat()) - half).roundToInt(),
+                        (px * (0.5f + r * kotlin.math.sin(k).toFloat()) - half).roundToInt()
+                    )
+                }
+                .size(dot)
                 .clip(CircleShape)
-                .border(3.dp, colors.cardContainer, CircleShape)
+                .border(1.5.dp, colors.cardContainer, CircleShape)
                 .background(dotColor)
         )
     }
@@ -289,54 +359,86 @@ private suspend fun decodeWallpaper(base64: String): ImageBitmap? = withContext(
 }
 
 /**
- * The battery as a thick pill: the track is the full charge, the fill the
- * current one, with the bolt, the percentage and what powers the Mac on it.
- * Low battery while not charging turns the fill to the error container.
+ * The Mac's battery under its name: a horizontal battery glyph filled to the
+ * level, then one phrase, "100%, na zasilaczu", the percentage in the
+ * stronger colour and weight, the power source in the quieter one.
+ * Charging fills the glyph with the primary colour, low battery (not
+ * charging) turns glyph and percentage to the error colour.
  */
 @Composable
-private fun BatteryPill(info: MacInfo) {
+internal fun BatteryLine(info: MacInfo) {
     val colors = MaterialTheme.colorScheme
     val low = info.batteryPercent <= LOW_BATTERY_PERCENT && !info.batteryCharging
-    val fill by animateColorAsState(if (low) colors.errorContainer else colors.primaryContainer, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "batteryFill")
-    val onFill = if (low) colors.onErrorContainer else colors.onPrimaryContainer
-    val fraction by animateFloatAsState(info.batteryPercent.coerceIn(0, 100) / 100f, dataSpec, label = "battery")
-    val label = stringResource(
+    val strong = if (low) colors.error else colors.onSurface
+    val fill = when {
+        low -> colors.error
+        info.batteryCharging -> colors.primary
+        else -> colors.onSurface
+    }
+    val power = stringResource(
         when {
-            info.batteryCharging -> R.string.home_battery_label_charging
-            info.onACPower -> R.string.home_battery_adapter
-            else -> R.string.home_battery
+            info.batteryCharging -> R.string.home_power_charging
+            info.onACPower -> R.string.home_power_adapter
+            else -> R.string.home_power_battery
         }
     )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .clip(CircleShape)
-            .background(colors.surfaceContainerHighest)
-            .semantics(mergeDescendants = true) {}
+    // Text boxes trimmed to the glyphs, so centring lines up with the battery.
+    val tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+    Row(
+        modifier = Modifier.padding(top = 6.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fraction)
-                .clip(CircleShape)
-                .background(fill)
+        BatteryGlyph(level = info.batteryPercent / 100f, outline = colors.onSurfaceVariant, fill = fill)
+        Spacer(Modifier.width(8.dp))
+        // Tabular figures on the number only: the font's tnum also widens
+        // the comma and the space after it.
+        val percentStyle = MaterialTheme.typography.labelLargeEmphasized.tabular().toSpanStyle().copy(color = strong)
+        val text = buildAnnotatedString {
+            withStyle(percentStyle) { append("${info.batteryPercent}%") }
+            append(stringResource(R.string.home_power_joiner, power))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeightStyle = tight),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (info.batteryCharging) {
-                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = onFill, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                "${info.batteryPercent}%",
-                style = MaterialTheme.typography.headlineSmall.tabular(),
-                color = onFill
+    }
+}
+
+/** A horizontal battery like the status bar's: outline, terminal nub, fill to [level]. */
+@Composable
+private fun BatteryGlyph(level: Float, outline: Color, fill: Color) {
+    val shown by animateFloatAsState(level.coerceIn(0f, 1f), dataSpec, label = "batteryGlyph")
+    Canvas(modifier = Modifier.size(width = 24.dp, height = 12.dp)) {
+        val stroke = 1.5.dp.toPx()
+        val nub = 2.dp.toPx()
+        val bodyW = size.width - nub - 1.dp.toPx()
+        val r = 3.dp.toPx()
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(bodyW - stroke, size.height - stroke),
+            cornerRadius = CornerRadius(r),
+            style = Stroke(stroke)
+        )
+        val nubH = size.height * 0.42f
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(size.width - nub, (size.height - nubH) / 2),
+            size = Size(nub, nubH),
+            cornerRadius = CornerRadius(nub / 2)
+        )
+        val inset = stroke + 1.dp.toPx()
+        val innerW = (bodyW - 2 * inset) * shown
+        if (innerW > 0f) {
+            drawRoundRect(
+                color = fill,
+                topLeft = Offset(inset, inset),
+                size = Size(innerW, size.height - 2 * inset),
+                cornerRadius = CornerRadius(r - inset / 2)
             )
-            Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -450,8 +552,9 @@ private fun formatEta(seconds: Int): String = when {
 // ── Send to Mac ─────────────────────────────────────────────────────────────
 
 /**
- * "Send to Mac" as one connected button group: File, the main action, in the
- * primary colour; Photo, Clipboard and Scan tonal. The outer corners of the
+ * "Send to Mac" as a card like the Mac monitor: File, Photo and Clipboard as
+ * one tonal connected button group, then Scan, the main action, apart from it
+ * as a Cookie4Sided in the primary colour. The outer corners of the
  * group are large, the inner ones small; a pressed button rounds off fully.
  */
 @Composable
@@ -463,63 +566,132 @@ fun SendToMacGroup(
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    // A card like the Mac monitor: the same header and padding, the group inside.
+    PageCard(modifier = modifier.fillMaxWidth().padding(top = 12.dp)) {
+      Column(modifier = Modifier.padding(20.dp)) {
         Text(
             stringResource(R.string.home_send_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 12.dp)
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(bottom = 16.dp)
         )
         val outer = 28.dp
         val inner = 8.dp
         val pressed = RoundedCornerShape(outer)
+        val fileLabel = stringResource(R.string.quick_file)
+        val photoLabel = stringResource(R.string.quick_photo)
+        val clipboardLabel = stringResource(R.string.quick_clipboard)
+        val scanLabel = stringResource(R.string.home_send_scan)
         Row(
             modifier = Modifier.fillMaxWidth().height(88.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            GroupButton(
-                icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
-                label = stringResource(R.string.quick_file),
-                onClick = onSendFile,
+            // Stock Expressive button group: the pressed button widens and its
+            // neighbours give way, on top of each button's own shape morph.
+            // Scan stays outside it: a fixed cookie cannot give way, so inside
+            // the group Clipboard, its neighbour, had nowhere to grow.
+            ButtonGroup(
+                overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                groupButton(
+                    Icons.AutoMirrored.Rounded.InsertDriveFile,
+                    label = fileLabel,
+                    onClick = onSendFile,
+                    enabled = enabled,
+                    shapes = ButtonShapes(RoundedCornerShape(outer, inner, inner, outer), pressed)
+                )
+                groupButton(Icons.Rounded.Photo, photoLabel, onSendPhoto, enabled, ButtonShapes(RoundedCornerShape(inner), pressed))
+                groupButton(
+                    Icons.Rounded.ContentPaste,
+                    clipboardLabel,
+                    onSendClipboard,
+                    enabled,
+                    ButtonShapes(RoundedCornerShape(inner, outer, outer, inner), pressed)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            ScanShapeButton(label = scanLabel, onClick = onScan, enabled = enabled)
+        }
+      }
+    }
+}
+
+/**
+ * Scan as a shape, not a button box: Cookie4Sided turned 20 degrees (a lobe
+ * towards the top left, as the Files FAB looks while pressed) in the primary colour, bursting into the
+ * Cookie9Sided star with a slight further turn while pressed, back on release.
+ */
+@Composable
+private fun ScanShapeButton(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val morph = rememberMorph(MaterialShapes.Cookie4Sided, MaterialShapes.Cookie9Sided)
+    val progress = remember { Animatable(0f) }
+    val press = motion.fastSpatialSpec<Float>()
+    val release = motion.defaultSpatialSpec<Float>()
+    LaunchedEffect(pressed) { progress.animateTo(if (pressed) 1f else 0f, if (pressed) press else release) }
+    val container = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.12f)
+    val content = if (enabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f)
+    Box(
+        modifier = modifier
+            .size(88.dp)
+            .morphClip(morph, { progress.value }, { 20f + progress.value * 20f })
+            .background(container)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
                 enabled = enabled,
-                primary = true,
-                shapes = ButtonShapes(RoundedCornerShape(outer, inner, inner, outer), pressed)
-            )
-            GroupButton(Icons.Rounded.Photo, stringResource(R.string.quick_photo), onSendPhoto, enabled, shapes = ButtonShapes(RoundedCornerShape(inner), pressed))
-            GroupButton(Icons.Rounded.ContentPaste, stringResource(R.string.quick_clipboard), onSendClipboard, enabled, shapes = ButtonShapes(RoundedCornerShape(inner), pressed))
-            GroupButton(
-                Icons.Rounded.DocumentScanner,
-                stringResource(R.string.home_send_scan),
-                onScan,
-                enabled,
-                shapes = ButtonShapes(RoundedCornerShape(inner, outer, outer, inner), pressed)
-            )
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, tint = content)
+            Spacer(Modifier.height(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
         }
     }
 }
 
-@Composable
-private fun RowScope.GroupButton(
+/** One tonal button of the Send to Mac group; it widens while pressed and squeezes its neighbours. */
+private fun ButtonGroupScope.groupButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     enabled: Boolean,
     shapes: ButtonShapes,
-    primary: Boolean = false,
 ) {
-    val content: @Composable RowScope.() -> Unit = {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null)
-            Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    customItem(
+        buttonGroupContent = {
+            val interaction = remember { MutableInteractionSource() }
+            FilledTonalButton(
+                onClick = onClick,
+                modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(interaction),
+                enabled = enabled,
+                shapes = shapes,
+                interactionSource = interaction,
+                contentPadding = PaddingValues(horizontal = 4.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, contentDescription = null)
+                    Spacer(Modifier.height(8.dp))
+                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        menuContent = { menu ->
+            DropdownMenuItem(
+                text = { Text(label) },
+                leadingIcon = { Icon(icon, contentDescription = null) },
+                enabled = enabled,
+                onClick = { menu.dismiss(); onClick() }
+            )
         }
-    }
-    val modifier = Modifier.weight(1f).fillMaxHeight()
-    val padding = PaddingValues(horizontal = 4.dp)
-    if (primary) {
-        Button(onClick = onClick, modifier = modifier, enabled = enabled, shapes = shapes, contentPadding = padding, content = content)
-    } else {
-        FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled, shapes = shapes, contentPadding = padding, content = content)
-    }
+    )
 }
 
 // ── Mac monitor ─────────────────────────────────────────────────────────────
@@ -532,10 +704,7 @@ fun MacMonitorCard(info: MacInfo, modifier: Modifier = Modifier) {
     val disk = frac(info.totalStorageBytes - info.freeStorageBytes, info.totalStorageBytes)
     PageCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.home_monitor_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.home_monitor_live), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            }
+            Text(stringResource(R.string.home_monitor_title), style = MaterialTheme.typography.headlineSmall)
             MonitorBar(stringResource(R.string.home_monitor_cpu_long), info.cpuLoadPercent / 100f, colors.primary)
             MonitorBar(stringResource(R.string.home_monitor_ram_long), ram, colors.secondary)
             MonitorBar(stringResource(R.string.home_monitor_disk), disk, colors.tertiary)

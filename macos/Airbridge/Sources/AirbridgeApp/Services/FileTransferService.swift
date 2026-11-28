@@ -187,7 +187,7 @@ final class FileTransferService: MessageHandler {
     /// result arrives as an ordinary file transfer, accepted automatically,
     /// saved like any received file and put on the pasteboard.
     func requestCapture(_ mode: PendingCapture.Mode) {
-        guard let connectionService, connectionService.isConnected else { return }
+        guard let connectionService, connectionService.isConnected, connectionService.phoneCanCapture else { return }
         let capture = PendingCapture(requestId: UUID().uuidString, mode: mode)
         pendingCapture = capture
         TransferPopup.shared.show()

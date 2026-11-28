@@ -54,7 +54,13 @@ data class DeviceInfo(
     val batteryPercent: Int,
     val batteryCharging: Boolean = false,
     val chargeTimeRemainingMs: Long = -1,
-    val appVersion: String = ""
+    val appVersion: String = "",
+    /**
+     * Whether a scan or photo asked for by the Mac can reach the user: the
+     * capture screen opens on its own (display over other apps) or a
+     * notification can offer it. False when neither is allowed.
+     */
+    val captureReady: Boolean = true,
 )
 
 /** The Mac's own system info — phone acts as a resource monitor for the computer. */
@@ -859,6 +865,7 @@ sealed class Message {
                 put("battery_charging", info.batteryCharging)
                 put("charge_time_remaining_ms", info.chargeTimeRemainingMs)
                 put("app_version", info.appVersion)
+                put("capture_ready", info.captureReady)
             })
         }.toString()
     }
@@ -1261,7 +1268,8 @@ sealed class Message {
                         batteryPercent = o.getInt("battery_percent"),
                         batteryCharging = o.optBoolean("battery_charging", false),
                         chargeTimeRemainingMs = o.optLong("charge_time_remaining_ms", -1),
-                        appVersion = o.optString("app_version", "")
+                        appVersion = o.optString("app_version", ""),
+                        captureReady = o.optBoolean("capture_ready", true)
                     ))
                 }
                 "wallpaper_request" -> WallpaperRequest

@@ -66,6 +66,10 @@ enum L10n {
     static var callHeadphonesMoved: String { isPL ? "Słuchawki przełączone na telefon" : "Headphones moved to the phone" }
     static var captureScan: String { isPL ? "Zeskanuj dokument telefonem" : "Scan Document with Phone" }
     static var capturePhoto: String { isPL ? "Zrób zdjęcie telefonem" : "Take Photo with Phone" }
+    static var captureNeedsPermission: String {
+        isPL ? "Telefon nie może otworzyć aparatu. Włącz w AirBridge na telefonie wyświetlanie nad innymi aplikacjami lub powiadomienia."
+             : "The phone cannot open the camera. In AirBridge on the phone, allow display over other apps or notifications."
+    }
     static var captureScanWaiting: String { isPL ? "Skanowanie dokumentu" : "Scanning a document" }
     static var capturePhotoWaiting: String { isPL ? "Zdjęcie" : "Photo" }
     static var captureOnPhone: String { isPL ? "Dokończ na telefonie" : "Continue on your phone" }

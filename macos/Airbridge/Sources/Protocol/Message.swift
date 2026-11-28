@@ -275,6 +275,10 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
     /// Sender's app version (e.g. "2.8.0-beta"). Optional so older phones that
     /// don't send it decode fine — used only for the version-parity hint.
     public let appVersion: String?
+    /// Whether the phone can bring a requested scan or photo to the user (it may
+    /// open the camera from the background, or at least post a notification).
+    /// Nil for older phones that don't send it: treated as able.
+    public let captureReady: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case name, model, manufacturer
@@ -288,9 +292,10 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         case batteryCharging      = "battery_charging"
         case chargeTimeRemainingMs = "charge_time_remaining_ms"
         case appVersion            = "app_version"
+        case captureReady          = "capture_ready"
     }
 
-    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil) {
+    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil) {
         self.name = name
         self.model = model
         self.manufacturer = manufacturer
@@ -304,6 +309,7 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         self.batteryCharging = batteryCharging
         self.chargeTimeRemainingMs = chargeTimeRemainingMs
         self.appVersion = appVersion
+        self.captureReady = captureReady
     }
 
     public init(from decoder: Decoder) throws {
@@ -321,6 +327,7 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         batteryCharging = try c.decodeIfPresent(Bool.self, forKey: .batteryCharging) ?? false
         chargeTimeRemainingMs = try c.decodeIfPresent(Int64.self, forKey: .chargeTimeRemainingMs) ?? -1
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion)
+        captureReady = try c.decodeIfPresent(Bool.self, forKey: .captureReady)
     }
 }
 

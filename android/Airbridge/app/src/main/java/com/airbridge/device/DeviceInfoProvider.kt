@@ -65,9 +65,19 @@ object DeviceInfoProvider {
             batteryPercent = battery,
             batteryCharging = charging,
             chargeTimeRemainingMs = chargeTimeMs,
-            appVersion = BuildConfig.VERSION_NAME
+            appVersion = BuildConfig.VERSION_NAME,
+            captureReady = canReachUserForCapture(context)
         )
     }
+
+    /**
+     * A scan or photo asked for by the Mac needs the capture screen to open
+     * from the background (display over other apps) or, failing that, a
+     * notification the user can tap. Without either the request goes nowhere.
+     */
+    fun canReachUserForCapture(context: Context): Boolean =
+        android.provider.Settings.canDrawOverlays(context) ||
+            androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     /**
      * The user-set device name (Settings → About → Device name) is usually the

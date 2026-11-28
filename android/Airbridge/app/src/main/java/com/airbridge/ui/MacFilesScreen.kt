@@ -59,6 +59,14 @@ import com.airbridge.R
 import com.airbridge.protocol.FileEntry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.airbridge.ui.files.MacFileActionsSheet
+import com.airbridge.ui.files.MacFileViewer
+import com.airbridge.ui.files.isImage
+import com.airbridge.ui.files.shareCachedFile
 
 /**
  * Browser for the Mac's home directory. Renders as plain content inside the
@@ -74,13 +82,21 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MacFilesScreen(viewModel: MainViewModel, bottomClearance: Dp = 0.dp, topInset: Dp = 0.dp) {
+fun MacFilesScreen(
+    viewModel: MainViewModel,
+    bottomClearance: Dp = 0.dp,
+    topInset: Dp = 0.dp,
+    onUploadTo: (String) -> Unit = {},
+) {
     val path by viewModel.macFilesPath.collectAsState()
     val entries by viewModel.macFilesEntries.collectAsState()
     val needsPermission by viewModel.macFilesNeedsPermission.collectAsState()
     val loading by viewModel.macFilesLoading.collectAsState()
+    val loadedPath by viewModel.macFilesLoadedPath.collectAsState()
     val thumbs by viewModel.macFilesThumbnails.collectAsState()
     val isConnected by viewModel.isConnected.collectAsState()
+    val preview by viewModel.macPreview.collectAsState()
+    var sheetEntry by remember { mutableStateOf<FileEntry?>(null) }
     // Per-file download progress (filename -> 0..1). A row shows a small progress
     // ring while its name is present here (queued files sit at 0 until their turn).
     val downloadProgress by viewModel.macDownloadProgress.collectAsState()
@@ -156,9 +172,23 @@ fun MacFilesScreen(viewModel: MainViewModel, bottomClearance: Dp = 0.dp, topInse
         // Live state for the current pane; the exiting pane falls back to the cache
         // (its live flows already describe the NEW folder).
         val isCurrentPane = panePath == path
-        val paneEntries = if (isCurrentPane) effectiveEntries else folderCache[panePath] ?: emptyList()
+        // A folder never opened before has nothing to show during its slide.
+        // Its listing usually lands mid-slide, and composing every row then
+        // costs frames exactly while the header and pane move; so a fresh
+        // folder fills in once its pane has settled. Cached folders slide in
+        // with their content as before.
+        val wasCached = remember(panePath) { folderCache[panePath] != null }
+        val sliding = transition.isRunning
+        val deferList = isCurrentPane && !wasCached && sliding
+        val paneEntries = when {
+            deferList -> emptyList()
+            isCurrentPane -> effectiveEntries
+            else -> folderCache[panePath] ?: emptyList()
+        }
         val paneNeedsPermission = isCurrentPane && needsPermission
-        val paneLoading = isCurrentPane && loading
+        // Until the Mac has answered for this very folder it is loading, never
+        // "empty": a fresh folder's pane shows the loader, not the empty state.
+        val paneLoading = isCurrentPane && (deferList || loading || loadedPath != panePath)
         when {
             !isConnected -> {
                 // Not connected — show a neutral empty state.
@@ -292,7 +322,7 @@ fun MacFilesScreen(viewModel: MainViewModel, bottomClearance: Dp = 0.dp, topInse
                                 ) { badge ->
                                     when (badge) {
                                         DownloadBadge.Idle -> if (thumb != null) {
-                                            ThumbImage(base64 = thumb)
+                                            ThumbImage(path = "${entry.relativePath}@${entry.modified}", base64 = thumb)
                                         } else {
                                             Icon(
                                                 imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
@@ -331,13 +361,19 @@ fun MacFilesScreen(viewModel: MainViewModel, bottomClearance: Dp = 0.dp, topInse
                                     }
                                 }
                             },
-                            // Tap a folder to open it; tap a file to download it. A file
-                            // already transferring is not re-tappable. The shape morphs on
-                            // press (native ListItem shapes).
+                            // Tap a folder to open it, an image to view it, any other
+                            // file to download it; a long press offers the options.
+                            // A file already transferring is not re-tappable. The
+                            // shape morphs on press (native ListItem shapes).
                             onClick = {
-                                if (entry.isDirectory) viewModel.openMacFolder(entry.relativePath)
-                                else viewModel.downloadMacFile(entry.relativePath)
+                                when {
+                                    entry.isDirectory -> viewModel.openMacFolder(entry.relativePath)
+                                    entry.isImage() -> viewModel.previewMacFile(entry.relativePath)
+                                    else -> viewModel.downloadMacFile(entry.relativePath)
+                                }
                             },
+                            onLongClick = { sheetEntry = entry },
+                            onLongClickLabel = stringResource(R.string.mac_files_options),
                             enabled = entry.isDirectory || !downloading,
                             shapes = ListItemDefaults.shapes(shape = shape),
                             // Stock ListItem is surface-coloured and would vanish on the surface background; the cards' colour keeps the grouped rows visible.
@@ -359,6 +395,44 @@ fun MacFilesScreen(viewModel: MainViewModel, bottomClearance: Dp = 0.dp, topInse
         }
         }
     }
+
+    sheetEntry?.let { entry ->
+        MacFileActionsSheet(
+            entry = entry,
+            onDismiss = { sheetEntry = null },
+            onPreview = { viewModel.previewMacFile(entry.relativePath) },
+            onDownload = { viewModel.downloadMacFile(entry.relativePath) },
+            onShare = { viewModel.previewMacFile(entry.relativePath, share = true) },
+            onOpenFolder = { viewModel.openMacFolder(entry.relativePath) },
+            onUploadHere = { onUploadTo(entry.relativePath) }
+        )
+    }
+
+    // A file fetched for sharing goes straight to the share sheet; one fetched
+    // for viewing opens the viewer.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shareFailedMsg = stringResource(R.string.mac_files_share_failed)
+    preview?.let { p ->
+        if (p.share) {
+            LaunchedEffect(p.file, p.failed) {
+                when {
+                    p.file != null -> { shareCachedFile(context, p.file, p.name); viewModel.closeMacPreview() }
+                    p.failed -> {
+                        android.widget.Toast.makeText(context, shareFailedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                        viewModel.closeMacPreview()
+                    }
+                }
+            }
+        } else {
+            MacFileViewer(
+                preview = p,
+                thumbBase64 = thumbs[p.path],
+                onClose = { viewModel.closeMacPreview() },
+                onSave = { viewModel.saveMacPreview() },
+                onRetry = { viewModel.previewMacFile(p.path) }
+            )
+        }
+    }
 }
 
 internal fun folderDepth(path: String): Int =
@@ -368,30 +442,46 @@ internal fun folderDepth(path: String): Int =
 /**
  * Decodes a base64-encoded JPEG/PNG string and renders it as a square thumbnail.
  */
+/** Decoded thumbnails by Mac path, so a folder opened again never decodes them twice. */
+private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(96)
+
+/**
+ * A file's thumbnail, decoded off the main thread: decoding JPEGs in
+ * composition cost the first frame of a folder slide over 100 ms (the header
+ * and pane stood still, then jumped). Until the picture is ready the plain
+ * file glyph holds its place, and the picture fades in.
+ */
 @Composable
-private fun ThumbImage(base64: String) {
-    val bitmap: Bitmap? = remember(base64) {
-        runCatching {
-            val bytes = Base64.decode(base64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        }.getOrNull()
+private fun ThumbImage(path: String, base64: String) {
+    val key = "$path#${base64.length}"
+    val image by produceState(thumbCache.get(key), key) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    val bytes = Base64.decode(base64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }?.also { thumbCache.put(key, it) }
+        }
     }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(MaterialTheme.shapes.small)
-        )
-    } else {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(40.dp)
-        )
+    Crossfade(image, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "thumb") { picture ->
+        if (picture != null) {
+            Image(
+                bitmap = picture,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(MaterialTheme.shapes.small)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(40.dp)
+            )
+        }
     }
 }
 

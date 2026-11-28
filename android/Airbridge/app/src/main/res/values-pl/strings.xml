@@ -5,17 +5,17 @@
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">AirBridge</string>
     <string name="onboarding_welcome_desc">Twój telefon i komputer Mac, połączone jak nigdy dotąd.</string>
-    <string name="onboarding_feature_clipboard">Synchronizuj schowek między telefonem, a Makiem</string>
+    <string name="onboarding_feature_clipboard">Synchronizuj schowek między telefonem a Makiem</string>
     <string name="onboarding_feature_files">Przeglądaj i przesyłaj pliki oraz zdjęcia, bez chmury</string>
     <string name="onboarding_feature_notifications">Powiadomienia z telefonu na Macu</string>
     <string name="onboarding_feature_more">…i wiele więcej</string>
     <string name="onboarding_connect_title">Jak to działa?</string>
     <string name="onboarding_connect_desc">Kilka rzeczy, które warto wiedzieć:</string>
     <string name="onboarding_how_wifi">Telefon i Mac muszą być w tej samej sieci Wi-Fi</string>
-    <string name="onboarding_how_auto">Mac zostaje wykryty automatycznie — bez adresów IP i konfiguracji</string>
-    <string name="onboarding_how_local">Nie potrzebujesz internetu — wszystko działa w Twojej sieci lokalnej</string>
-    <string name="onboarding_how_privacy">Twoje dane nie opuszczają domu — nic nie trafia do chmury</string>
-    <string name="onboarding_how_pairing">Parujesz raz kodem QR — potem łączy się samo</string>
+    <string name="onboarding_how_auto">Mac zostaje wykryty automatycznie, bez adresów IP i konfiguracji</string>
+    <string name="onboarding_how_local">Nie potrzebujesz internetu. Wszystko działa w Twojej sieci lokalnej</string>
+    <string name="onboarding_how_privacy">Twoje dane nie opuszczają domu i nie trafiają do chmury</string>
+    <string name="onboarding_how_pairing">Parujesz raz kodem QR, a potem łączy się samo</string>
     <string name="onboarding_permissions_title">Uprawnienia</string>
     <string name="onboarding_permissions_desc">Każde uprawnienie włącza jedną funkcję. Dane są przesyłane bezpośrednio przez sieć lokalną i nie trafiają do chmury.</string>
     <string name="onboarding_perm_notifications_desc">Powiadomienia</string>
@@ -29,7 +29,6 @@
     <string name="onboarding_perm_files_desc">Pliki</string>
     <string name="onboarding_perm_files_why">Przeglądanie i przesyłanie plików telefonu z Maca</string>
     <string name="onboarding_perm_calls_desc">Połączenia na Macu</string>
-    <string name="onboarding_perm_calls_why">Aby Mac wyświetlał połączenia przychodzące i umożliwiał ich odebranie lub odrzucenie. Bez tego Mac pokaże tylko połączenia, które telefon zgłasza jako przychodzące</string>
     <string name="onboarding_perm_calls_short">Połączenia przychodzące z opcją odebrania lub odrzucenia na Macu</string>
     <string name="onboarding_perm_overlay_desc">Wyświetlanie nad aplikacjami</string>
     <string name="onboarding_perm_overlay_why">Uruchamianie udostępniania ekranu z Maca, gdy aplikacja działa w tle</string>
@@ -37,7 +36,7 @@
     <string name="onboarding_perm_notiflistener_why">Powiadomienia z telefonu wyświetlane na Macu</string>
     <string name="onboarding_perm_essential_header">Podstawowe</string>
     <string name="onboarding_perm_optional_header">Dodatkowe</string>
-    <string name="onboarding_feature_mirror">Pokaż ekran telefonu na Macu — i odwrotnie</string>
+    <string name="onboarding_feature_mirror">Pokaż ekran telefonu na Macu i odwrotnie</string>
     <string name="onboarding_perm_granted_short">Przyznano</string>
     <string name="onboarding_next">Dalej</string>
 
@@ -89,7 +88,7 @@
     <string name="notification_reject">Odrzuć</string>
     <string name="transfer_progress">%d%%</string>
     <string name="transfer_tap_collapse">Dotknij, aby zwinąć</string>
-    <string name="transfer_offer_timeout">Mac nie odpowiedział — transfer anulowany</string>
+    <string name="transfer_offer_timeout">Mac nie odpowiedział. Transfer anulowany</string>
     <string name="transfer_cancel">Anuluj transfer</string>
 
     <!-- Feedback -->
@@ -138,6 +137,13 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Jasny</string>
     <string name="settings_theme_dark">Ciemny</string>
+    <string name="settings_dynamic_color">Kolory dynamiczne</string>
+    <string name="settings_dynamic_color_off">Czarno-biały</string>
+    <string name="settings_color_style_system">Systemowy</string>
+    <string name="settings_color_style_neutral">Stonowany</string>
+    <string name="settings_color_style_vibrant">Żywy</string>
+    <string name="settings_color_style_expressive">Ekspresyjny</string>
+    <string name="settings_color_intensity">Styl kolorów</string>
     <string name="settings_connection">Połączenie</string>
     <string name="settings_auto_connect">Łącz automatycznie</string>
     <string name="settings_auto_connect_desc">Szukaj komputera Mac automatycznie po uruchomieniu aplikacji</string>
@@ -158,12 +164,6 @@
     <string name="headphone_prompt_title">Słuchawki</string>
     <string name="headphone_prompt_text_phone">Przełączyć słuchawki na ten telefon?</string>
     <string name="headphone_prompt_action">Przełącz</string>
-
-    <string name="settings_notifications">Powiadomienia</string>
-    <string name="settings_vibrate">Wibracja przy synchronizacji</string>
-    <string name="settings_vibrate_desc">Krótka wibracja po zsynchronizowaniu schowka</string>
-    <string name="settings_hide_notification">Ukryj powiadomienie w tle</string>
-    <string name="settings_hide_notification_desc">Otwiera ustawienia systemowe, by wyłączyć powiadomienie „Działa w tle”</string>
     <string name="channel_service_name">Usługa w tle</string>
     <string name="channel_service_desc">Utrzymuje AirBridge aktywne w tle</string>
     <string name="channel_files_name">Przesyłanie plików</string>
@@ -174,7 +174,7 @@
     <string name="settings_download_folder_desc">Odebrane pliki będą zapisywane tutaj</string>
 
     <!-- About -->
-    <string name="about_description">Połącz telefon z komputerem Mac. Synchronizuj schowek, przesyłaj pliki — wszystko lokalnie, bez chmury.</string>
+    <string name="about_description">Połącz telefon z komputerem Mac. Synchronizuj schowek i przesyłaj pliki lokalnie, bez chmury.</string>
     <string name="about_created_by">Szef projektu</string>
     <string name="about_author">Marcin Baszewski</string>
     <string name="about_role_manager">Menadżer projektu</string>
@@ -194,6 +194,7 @@
     <string name="pairing_skip">Pomiń</string>
     <string name="pairing_no_devices">Brak sparowanych urządzeń</string>
     <string name="pairing_add_mac">Sparuj z komputerem Mac</string>
+    <string name="pairing_add_new_mac">Sparuj z nowym komputerem Mac</string>
     <string name="pairing_paired_devices">Sparowane urządzenia</string>
     <string name="pairing_remove">Usuń</string>
     <string name="pairing_remove_confirm">Usunąć parowanie z %s?</string>
@@ -214,7 +215,6 @@
     <string name="screen_sharing_show_mac_desc">Podgląd i sterowanie głównym ekranem Maca.</string>
     <string name="screen_sharing_second_display">Telefon jako drugi monitor</string>
     <string name="screen_sharing_second_display_desc">Dodatkowy pulpit dopasowany do ekranu telefonu.</string>
-    <string name="screen_sharing_start">Rozpocznij</string>
     <string name="screen_sharing_connect_first">Połącz się z Makiem, aby udostępniać ekran.</string>
     <string name="update_version_mismatch">Mac ma wersję AirBridge %1$s. Zaktualizuj obie aplikacje, aby zachować zgodność.</string>
     <string name="home_status_connected">Połączono</string>
@@ -340,18 +340,35 @@
     <string name="widget_settings_theme">Motyw</string>
     <string name="widget_settings_transparency">Przezroczystość tła: %1$d%%</string>
     <string name="widget_settings_done">Gotowe</string>
-    <string name="channel_files_quiet_name">Przesyłanie plików (ciche)</string>
-    <string name="channel_files_quiet_desc">Postęp i zakończenie bez wyskakiwania, gdy pokazuje je wyspa Atol</string>
     <string name="home_send_title">Wyślij na Maca</string>
     <string name="home_send_scan">Skanuj</string>
-    <string name="home_monitor_live">Na żywo</string>
     <string name="home_monitor_cpu_long">Procesor</string>
     <string name="home_monitor_ram_long">Pamięć</string>
-    <string name="home_battery">Bateria Maca</string>
-    <string name="home_battery_adapter">Bateria Maca, zasilacz</string>
     <string name="transfer_to_mac">Wysyłanie na Maca</string>
     <string name="transfer_from_mac">Odbieranie z Maca</string>
     <string name="transfer_bytes_of">%1$s z %2$s</string>
     <string name="transfer_eta">jeszcze ok. %1$s</string>
-    <string name="home_battery_label_charging">Bateria Maca, ładowanie</string>
+    <string name="home_power_charging">ładowanie</string>
+    <string name="home_power_adapter">na zasilaczu</string>
+    <string name="home_power_battery">na baterii</string>
+    <string name="home_power_joiner">, %1$s</string>
+    <string name="mac_files_action_open">Otwórz</string>
+    <string name="mac_files_action_upload_here">Prześlij tutaj plik</string>
+    <string name="mac_files_action_preview">Podgląd</string>
+    <string name="mac_files_action_download">Pobierz</string>
+    <string name="mac_files_action_share">Udostępnij</string>
+    <string name="mac_files_action_save">Zapisz w Pobranych</string>
+    <string name="mac_files_viewer_close">Zamknij podgląd</string>
+    <string name="mac_files_retry">Spróbuj ponownie</string>
+    <string name="mac_files_share_failed">Nie udało się pobrać pliku z Maca</string>
+    <string name="mac_files_options">Opcje</string>
+    <string name="settings_storage_internal">Pamięć wewnętrzna</string>
+    <string name="settings_permissions">Uprawnienia</string>
+    <string name="settings_permissions_all">Wszystkie wymagane uprawnienia przyznane</string>
+    <plurals name="settings_permissions_missing">
+        <item quantity="one">Brakuje %1$d wymaganego uprawnienia</item>
+        <item quantity="few">Brakuje %1$d wymaganych uprawnień</item>
+        <item quantity="many">Brakuje %1$d wymaganych uprawnień</item>
+        <item quantity="other">Brakuje %1$d wymaganego uprawnienia</item>
+    </plurals>
 </resources>

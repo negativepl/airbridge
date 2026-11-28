@@ -3,8 +3,6 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Postęp przesyłania na wyspie Atola (uprawnienie podpisu zdefiniowane przez Atola). -->
-    <uses-permission android:name="pl.baszewski.atol.permission.LIVE_ACTIVITY" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- WifiLock (low-latency mode) while the Mac screen streams to the phone. -->
@@ -46,11 +44,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
-
-    <!-- Atol (wyspa): gdy jest, postęp pokazuje on, bez chipa Live Update w pasku. -->
-    <queries>
-        <package android:name="pl.baszewski.wyspa" />
-    </queries>
 
     <application
         android:name=".AirbridgeApp"
@@ -278,12 +271,16 @@
             android:name=".mirror.MirrorActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- adjustResize and no FLAG_FULLSCREEN theme: API 29 only reports IME insets (and
+             animates them) for such a window. The bars are hidden in code; with
+             setDecorFitsSystemWindows(false) the window is not resized for the keyboard. -->
         <activity
             android:name=".mirror.ReverseMirrorActivity"
             android:exported="false"
             android:screenOrientation="fullSensor"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

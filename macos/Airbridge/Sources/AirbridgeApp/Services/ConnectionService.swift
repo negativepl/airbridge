@@ -123,6 +123,9 @@ final class ConnectionService {
     var isConnected: Bool { !connectedDevices.isEmpty }
     var connectedDeviceName: String { primaryDevice?.name ?? "" }
     var deviceInfo: DeviceInfo? { primaryDevice?.deviceInfo }
+    /// The active phone can bring a scan or photo request to the user. An
+    /// older phone, or one not reported yet, counts as able.
+    var phoneCanCapture: Bool { deviceInfo?.captureReady ?? true }
     /// The phone's wallpaper (JPEG) for the Home hero, à la Phone Link.
     var phoneWallpaper: Data? { primaryDevice?.wallpaper }
     var connectedClientIP: String? { primaryDevice?.clientIP }
@@ -460,6 +463,11 @@ final class ConnectionService {
 
     /// Zadzwoń na telefon (głośny alarm) / zatrzymaj dzwonienie.
     @ObservationIgnored private var ringResetTask: Task<Void, Never>?
+
+    /// Asks the phone to take the headphones back from this Mac.
+    func sendHeadphonesToPhone() {
+        Task { try? await sendToActive(.headphoneTakeoverRequest) }
+    }
 
     func ringPhone() {
         isRinging = true

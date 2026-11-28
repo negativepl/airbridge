@@ -1,5 +1,10 @@
 package com.airbridge.ui
 
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +23,6 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -58,13 +62,18 @@ fun ActivityCard(stats: Stats, items: List<ActivityItem>, activeDownloads: Map<S
     val transfers = remember(items) {
         items.filter { it.type == "file_sent" || it.type == "file_received" }.take(FEED_LIMIT)
     }
-    Column(modifier = modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(top = 12.dp)) {
         PageCard(modifier = Modifier.fillMaxWidth()) {
-            CardHeader(stringResource(R.string.home_section_activity))
+            // Same header as the other Home cards (Send to Mac, Mac monitor).
+            Text(
+                stringResource(R.string.home_section_activity),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 StatColumn(
@@ -82,11 +91,9 @@ fun ActivityCard(stats: Stats, items: List<ActivityItem>, activeDownloads: Map<S
                     modifier = Modifier.weight(1f)
                 )
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            activeDownloads.entries.forEachIndexed { index, (name, progress) ->
-                if (index > 0) {
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                }
+            CardDivider(modifier = Modifier.padding(horizontal = 20.dp))
+            // One line under the totals; the rows below go without, as in About.
+            activeDownloads.entries.forEach { (name, progress) ->
                 ActiveDownloadRow(name = name, progress = progress)
             }
             if (transfers.isEmpty() && activeDownloads.isEmpty()) {
@@ -94,15 +101,10 @@ fun ActivityCard(stats: Stats, items: List<ActivityItem>, activeDownloads: Map<S
                     stringResource(R.string.no_activity),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                 )
             } else {
-                transfers.forEachIndexed { index, item ->
-                    if (index > 0 || activeDownloads.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    TransferRow(item)
-                }
+                transfers.forEach { item -> TransferRow(item) }
             }
         }
     }
@@ -115,7 +117,7 @@ private fun StatColumn(icon: ImageVector, value: String, label: String, caption:
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                value,
+                withSmallUnit(value),
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -134,6 +136,8 @@ private fun StatColumn(icon: ImageVector, value: String, label: String, caption:
 @Composable
 private fun ActiveDownloadRow(name: String, progress: Float) {
     ListItem(
+        // ListItem's own 16 dp inset plus 4 dp: rows line up with the card's 20 dp content edge.
+        modifier = Modifier.padding(horizontal = 4.dp),
         content = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(stringResource(R.string.activity_downloading, (progress.coerceIn(0f, 1f) * 100).toInt()))
@@ -160,6 +164,8 @@ private fun ActiveDownloadRow(name: String, progress: Float) {
 private fun TransferRow(item: ActivityItem) {
     val sent = item.type == "file_sent"
     ListItem(
+        // ListItem's own 16 dp inset plus 4 dp: rows line up with the card's 20 dp content edge.
+        modifier = Modifier.padding(horizontal = 4.dp),
         content = {
             Text(item.description.ifBlank { item.type }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -187,4 +193,17 @@ private fun TransferRow(item: ActivityItem) {
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
+}
+
+/**
+ * "671,7 KB" with the unit at 60 % of the number's size, as Google One sets
+ * its figures ("0%", "6 GB"): the number reads first, the unit follows quietly.
+ */
+private fun withSmallUnit(value: String): AnnotatedString {
+    val split = value.lastIndexOf(' ')
+    if (split < 0) return AnnotatedString(value)
+    return buildAnnotatedString {
+        append(value.substring(0, split + 1))
+        withStyle(SpanStyle(fontSize = 0.6.em)) { append(value.substring(split + 1)) }
+    }
 }

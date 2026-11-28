@@ -128,10 +128,22 @@ fun MainScreen(
         }
     }
     val mac = macInfo
+    // SPIKE: right after start the service is still finding the Mac; "offline"
+    // with its reconnect button only once that has had 4 s, so a fresh start
+    // goes Connecting -> Connected instead of flashing the offline card.
+    var offlineSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(isConnected, pairingIssue) {
+        offlineSettled = false
+        if (!isConnected && pairingIssue == null) {
+            delay(4000)
+            offlineSettled = true
+        }
+    }
     val linkState = when {
         pairingIssue != null -> com.airbridge.ui.home.MacLinkState.Issue
         isConnected && mac != null -> com.airbridge.ui.home.MacLinkState.Connected
         isConnected -> com.airbridge.ui.home.MacLinkState.Connecting
+        !offlineSettled -> com.airbridge.ui.home.MacLinkState.Connecting
         else -> com.airbridge.ui.home.MacLinkState.Offline
     }
     val macReady = linkState == com.airbridge.ui.home.MacLinkState.Connected
@@ -142,14 +154,16 @@ fun MainScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp)
     ) {
+        // SPIKE (wariant A): the Mac's wallpaper as Home's cover, under the status bar.
+        Column(modifier = Modifier.padding(horizontal = com.airbridge.ui.home.CoverSpacing.Margin)) {
+        // Under the header like every tab, then the wallpaper as a picture.
         Spacer(modifier = Modifier.height(topInset + 8.dp))
-
-        com.airbridge.ui.home.MacCard(
+        // The Mac first, in one card for every state.
+        com.airbridge.ui.home.CoverMacCard(
             state = linkState,
             name = mac?.name ?: connectedDeviceName ?: storedName ?: "Mac",
-            info = mac,
+            info = mac.takeIf { macReady },
             wallpaperBase64 = macWallpaper,
             issueMessage = pairingIssue,
             onDisconnect = { viewModel.disconnect() },
@@ -168,7 +182,8 @@ fun MainScreen(
             )
         }
 
-        com.airbridge.ui.home.SendToMacGroup(
+        com.airbridge.ui.home.CoverSendGroup(
+            modifier = Modifier.padding(top = com.airbridge.ui.home.CoverSpacing.Row),
             enabled = macReady,
             onSendFile = onSendFile,
             onSendPhoto = onSendPhoto,
@@ -178,14 +193,20 @@ fun MainScreen(
         )
 
         // Never show numbers from a session that is over.
-        com.airbridge.ui.home.HomeCardVisibility(visible = macReady && mac != null) {
-            if (mac != null) com.airbridge.ui.home.MacMonitorCard(info = mac)
+        // SPIKE: the monitor keeps its place while the Mac connects (bars at 0,
+        // no figures) and fills in when the numbers come, so nothing below jumps.
+        // Never numbers from a session that is over: offline it goes away.
+        com.airbridge.ui.home.HomeCardVisibility(
+            visible = linkState == com.airbridge.ui.home.MacLinkState.Connected || linkState == com.airbridge.ui.home.MacLinkState.Connecting
+        ) {
+            com.airbridge.ui.home.CoverMonitor(info = mac.takeIf { macReady }) // HomeCardVisibility adds the 12 dp gap above
         }
 
         HeadphonesCard(viewModel = viewModel)
-        ActivityCard(stats, activity, activeDownloads = activeDownloads)
+        com.airbridge.ui.home.CoverActivity(activity, modifier = Modifier.padding(top = com.airbridge.ui.home.CoverSpacing.Row))
 
         Spacer(modifier = Modifier.height(bottomClearance))
+        }
     }
     } // end else (hasPairedDevices)
 }

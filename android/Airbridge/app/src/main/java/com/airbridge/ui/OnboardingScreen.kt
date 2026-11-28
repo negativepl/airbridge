@@ -33,7 +33,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MotionScheme
@@ -284,23 +283,12 @@ private fun WelcomePage() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(32.dp))
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .size(140.dp)
-                .clip(MaterialShapes.Cookie12Sided.toShape())
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_background),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = "AirBridge",
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        // The app mark as on the launcher icon and in About.
+        Image(
+            painter = painterResource(R.drawable.ic_app_logo),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(140.dp)
+        )
 
         Spacer(modifier = Modifier.height(32.dp))
 
@@ -384,9 +372,16 @@ private fun HowItWorksPage() {
 // ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION (API 30) are compile-time inlined
 // string constants, safe to reference on minSdk 29; runtime use is guarded by the
 // SDK_INT >= TIRAMISU check in checkPerm()/the launchers below.
+/** Every permission AirBridge asks for, with live state; shared by onboarding and the Permissions page. */
+internal class PermissionLists(
+    val essential: List<PermissionEntry>,
+    val optional: List<PermissionEntry>,
+    val allGranted: Boolean,
+)
+
 @android.annotation.SuppressLint("InlinedApi")
 @Composable
-private fun PermissionsPage() {
+internal fun rememberPermissionLists(): PermissionLists {
     val context = LocalContext.current
 
     // Permission states
@@ -402,12 +397,24 @@ private fun PermissionsPage() {
     var contactsGranted by remember { mutableStateOf(checkPerm(android.Manifest.permission.READ_CONTACTS)) }
     var hasFilesGrant by remember { mutableStateOf(isAllFilesAccessGranted()) }
 
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notificationsGranted = it }
+    // Once Android stops showing its dialog (denied twice), a tap opens the
+    // app's system settings instead of doing nothing.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsGranted = it
+        if (!it) openAppSettingsIfBlocked(context, android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         smsGranted = results[android.Manifest.permission.READ_SMS] == true
+        if (!smsGranted) openAppSettingsIfBlocked(context, android.Manifest.permission.READ_SMS)
     }
-    val photosLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { photosGranted = it }
-    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
+    val photosLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        photosGranted = it
+        if (!it) openAppSettingsIfBlocked(context, android.Manifest.permission.READ_MEDIA_IMAGES)
+    }
+    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        contactsGranted = it
+        if (!it) openAppSettingsIfBlocked(context, android.Manifest.permission.READ_CONTACTS)
+    }
     val filesLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -434,6 +441,7 @@ private fun PermissionsPage() {
     var callsGranted by remember { mutableStateOf(callPermissionsGranted(context)) }
     val callsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         callsGranted = callPermissionsGranted(context)
+        if (!callsGranted) openAppSettingsIfBlocked(context, *CALL_PERMISSIONS)
     }
 
     val allGranted = notificationsGranted && smsGranted && photosGranted && contactsGranted && hasFilesGrant
@@ -541,6 +549,20 @@ private fun PermissionsPage() {
         ),
     )
 
+    return PermissionLists(essential, optional, allGranted)
+}
+
+/** How many of the essential permissions are still missing (0 when all are granted). */
+@Composable
+internal fun rememberMissingEssentialPermissions(): Int =
+    rememberPermissionLists().essential.count { !it.granted }
+
+@Composable
+private fun PermissionsPage() {
+    val lists = rememberPermissionLists()
+    val essential = lists.essential
+    val optional = lists.optional
+    val allGranted = lists.allGranted
     val scrollState = rememberScrollState()
     ScrollLimitHaptics(scrollState)
     // The page's own 16 dp gutter, as on the pages inside the app: the two
@@ -601,7 +623,7 @@ private fun PermissionsPage() {
     }
 }
 
-private class PermissionEntry(
+internal class PermissionEntry(
     val icon: ImageVector,
     val title: String,
     val why: String,
@@ -616,18 +638,27 @@ private class PermissionEntry(
  * the same as the Phone permission row in Settings.
  */
 @Composable
-private fun PermissionGroup(header: String, entries: List<PermissionEntry>) {
+internal fun PermissionGroup(
+    header: String,
+    entries: List<PermissionEntry>,
+    /** Tap on a granted row (the Permissions page opens the app's system settings there). */
+    onGrantedClick: (() -> Unit)? = null,
+) {
     val stateEnterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val stateEnterScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val stateExitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     PageCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(header)
-        entries.forEachIndexed { index, entry ->
-            if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        // No lines between the permission rows, as in About and Settings.
+        entries.forEach { entry ->
             ListItem(
                 verticalAlignment = Alignment.CenterVertically,
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = if (entry.granted) Modifier else Modifier.clickable(onClick = entry.onRequest),
+                modifier = when {
+                    !entry.granted -> Modifier.clickable(onClick = entry.onRequest)
+                    onGrantedClick != null -> Modifier.clickable(onClick = onGrantedClick)
+                    else -> Modifier
+                },
                 leadingContent = {
                     Box(
                         modifier = Modifier
@@ -820,4 +851,20 @@ internal val CALL_PERMISSIONS = arrayOf(
 
 internal fun callPermissionsGranted(context: android.content.Context): Boolean = CALL_PERMISSIONS.all {
     context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+}
+
+/** The app's page in the system settings, where any permission can be changed. */
+internal fun openAppSettings(context: android.content.Context) {
+    context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    )
+}
+
+/**
+ * After a refused request: when Android will no longer show the dialog for any
+ * of [permissions] (denied twice), open the app's system settings instead.
+ */
+private fun openAppSettingsIfBlocked(context: android.content.Context, vararg permissions: String) {
+    val activity = context as? android.app.Activity ?: return
+    if (permissions.none { activity.shouldShowRequestPermissionRationale(it) }) openAppSettings(context)
 }

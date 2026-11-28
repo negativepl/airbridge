@@ -90,15 +90,30 @@ class HeadphoneManager(private val context: Context) {
         } else {
             { false }
         }
+        // LE Audio earbuds play through whichever bud leads the group, under its
+        // own address (Buds4 Pro: the LE-only bud), while the saved address is
+        // the classic-capable one; any address of the same headphones counts.
+        val addresses = siblingAddresses(address)
         return try {
-            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || isLeAudioType(it)) &&
-                    it.address.equals(address, ignoreCase = true)
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { out ->
+                (out.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || isLeAudioType(out)) &&
+                    addresses.any { it.equals(out.address, ignoreCase = true) }
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "isAudioRoutedHere: $e")
             false
         }
+    }
+
+    /** [address] and every other bonded address under the same name (the buds of one LE Audio set). */
+    private fun siblingAddresses(address: String): Set<String> = try {
+        val bonded = adapter?.bondedDevices.orEmpty()
+        val name = bonded.firstOrNull { it.address.equals(address, ignoreCase = true) }?.name
+        if (name == null) setOf(address)
+        else bonded.filter { it.name == name }.map { it.address }.toSet() + address
+    } catch (e: SecurityException) {
+        Log.w(TAG, "siblingAddresses: $e")
+        setOf(address)
     }
 
     /** Reacts to any change in the system's audio output device set. This is
@@ -283,7 +298,16 @@ class HeadphoneManager(private val context: Context) {
                     it.bluetoothClass?.majorDeviceClass ==
                         BluetoothClass.Device.Major.AUDIO_VIDEO
                 }
-                .map { BondedDevice(it.name ?: it.address, it.address) }
+                // LE Audio earbuds (Galaxy Buds4 Pro) are bonded as several devices
+                // under one name: the earbud the phone reaches over classic
+                // Bluetooth (DUAL) and its LE-only partner. Handoff connects and
+                // disconnects over the classic profiles, so one entry per name,
+                // the classic-capable address first.
+                .groupBy { it.name ?: it.address }
+                .map { (name, sameName) ->
+                    val best = sameName.minBy { if (it.type == BluetoothDevice.DEVICE_TYPE_LE) 1 else 0 }
+                    BondedDevice(name, best.address)
+                }
         } catch (e: SecurityException) {
             Log.w(TAG, "bondedAudioDevices: $e")
             emptyList()

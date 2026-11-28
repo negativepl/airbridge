@@ -51,8 +51,6 @@ class AirbridgeService : Service() {
 
         const val CHANNEL_ID = "airbridge_service"
         const val CHANNEL_FILES_ID = "airbridge_files"
-        /** Same transfers, no heads-up/sound: used when the Atol island already shows progress and completion. */
-        const val CHANNEL_FILES_QUIET_ID = "airbridge_files_quiet"
         // v2: the original "airbridge_headphone" channel shipped as
         // IMPORTANCE_LOW, and Android lets an app LOWER a channel's importance
         // but never raise it — so every install from 2.9.0 onwards kept the
@@ -172,6 +170,8 @@ class AirbridgeService : Service() {
         val macFilesPage = MutableStateFlow(0)
         val macFilesNeedsPermission = MutableStateFlow(false)
         val macFilesLoading = MutableStateFlow(false)
+        /** Path of the last listing the Mac actually answered; an empty list only means "empty folder" for this path. */
+        val macFilesLoadedPath = MutableStateFlow<String?>(null)
         val macFilesThumbnails = MutableStateFlow<Map<String, String>>(emptyMap())
         val macFolderStats = MutableStateFlow<Map<String, Triple<Int, Int, Long>>>(emptyMap())
         // Names of files successfully downloaded from the Mac this session. The Files
@@ -189,6 +189,23 @@ class AirbridgeService : Service() {
         // the user retries by tapping it again.
         val macDownloadFailedNames = MutableStateFlow<Set<String>>(emptySet())
         private val pendingMacDownloads = java.util.concurrent.ConcurrentHashMap<String, String>() // transferId -> filename
+
+        /**
+         * A Mac file fetched for viewing or sharing rather than saving: it goes
+         * to the app cache (no Downloads entry, no notifications). [file] is set
+         * once it has arrived; [share] asks the UI to hand it to the share sheet
+         * instead of showing the viewer.
+         */
+        data class MacPreview(
+            val path: String,
+            val name: String,
+            val progress: Float = 0f,
+            val file: String? = null,
+            val failed: Boolean = false,
+            val share: Boolean = false,
+        )
+        val macPreview = MutableStateFlow<MacPreview?>(null)
+        private val pendingMacPreviews = java.util.concurrent.ConcurrentHashMap<String, String>() // transferId -> path
 
         fun addActivity(context: Context, item: ActivityItem) {
             // Atomic read-modify-write: callers run on arbitrary threads
@@ -332,6 +349,9 @@ class AirbridgeService : Service() {
             path: String, page: Int = 0, sortBy: String, sortDir: String,
             foldersFirst: Boolean, query: String
         ) {
+            // Loading first: the screen must never see the new path with an
+            // empty list and no load in flight, or it shows "empty folder".
+            macFilesLoading.value = true
             if (page == 0) {
                 macFilesPath.value = path
                 macFilesEntries.value = emptyList()
@@ -355,6 +375,31 @@ class AirbridgeService : Service() {
 
         fun downloadMacFile(path: String) {
             instance?.startMacFileDownload(path)
+        }
+
+        /** Fetches a Mac file into the cache to view it ([share] = false) or share it. */
+        fun previewMacFile(path: String, share: Boolean = false) {
+            instance?.startMacFilePreview(path, share)
+        }
+
+        /** Closes the viewer and drops the cached copy. */
+        fun closeMacPreview() {
+            macPreview.value = null
+            instance?.clearPreviewCache()
+        }
+
+        /** Saves the file shown in the viewer into the download folder, like a normal download. */
+        fun saveMacPreview() {
+            val preview = macPreview.value ?: return
+            val file = preview.file?.let { java.io.File(it) } ?: return
+            instance?.let { service ->
+                service.serviceScope.launch {
+                    val copy = java.io.File(service.cacheDir, "preview-save-${System.nanoTime()}")
+                    file.copyTo(copy, overwrite = true)
+                    service.finalizeReceivedFile(preview.name, copy)
+                    macDownloadedNames.update { it + preview.name }
+                }
+            }
         }
     }
 
@@ -474,33 +519,6 @@ class AirbridgeService : Service() {
 
         createNotificationChannel()
         startForegroundWithNotification("AirBridge", getString(com.airbridge.R.string.notification_running_background))
-
-        // Transfer progress mirrored to the Atol island (no-op when Atol isn't installed).
-        serviceScope.launch {
-            var lastProgress: Float? = null
-            var lastName: String? = null
-            var lastSending = false
-            kotlinx.coroutines.flow.combine(transferProgress, transferFileName, transferIsSending) { p, n, s -> Triple(p, n, s) }
-                .collect { (progress, name, sending) ->
-                    val kind = if (sending) "upload" else "download"
-                    val mac = connectedDeviceName.value ?: "Mac"
-                    if (progress != null && name != null) {
-                        com.airbridge.island.AtolIsland.send(this@AirbridgeService, "airbridge.transfer", name, mac, kind, progress, com.airbridge.island.AtolIsland.STATE_RUNNING)
-                        lastProgress = progress
-                        lastName = name
-                        lastSending = sending
-                    } else if (lastProgress != null) {
-                        // Ended: ~100% means the file arrived/left completely, anything else was cancelled or failed.
-                        val done = (lastProgress ?: 0f) >= 0.995f
-                        com.airbridge.island.AtolIsland.send(
-                            this@AirbridgeService, "airbridge.transfer", lastName ?: "", mac,
-                            if (lastSending) "upload" else "download", lastProgress ?: 0f,
-                            if (done) com.airbridge.island.AtolIsland.STATE_DONE else com.airbridge.island.AtolIsland.STATE_ENDED,
-                        )
-                        lastProgress = null
-                    }
-                }
-        }
 
         // Widgets show whether the Mac is connected: redraw them when that changes.
         serviceScope.launch {
@@ -1151,6 +1169,58 @@ class AirbridgeService : Service() {
         }
     }
 
+    private fun previewDir(): File = File(cacheDir, "preview")
+
+    fun clearPreviewCache() {
+        previewDir().listFiles()?.forEach { it.delete() }
+    }
+
+    private fun startMacFilePreview(path: String, share: Boolean) {
+        val transferId = java.util.UUID.randomUUID().toString()
+        val name = path.substringAfterLast('/')
+        macPreview.value = MacPreview(path = path, name = name, share = share)
+        pendingMacPreviews[transferId] = path
+        webSocketClient.send(Message.MacFileDownloadRequest(transferId, path))
+        serviceScope.launch {
+            kotlinx.coroutines.delay(MAC_DOWNLOAD_READY_TIMEOUT_MS)
+            if (pendingMacPreviews.remove(transferId) != null) {
+                Log.w(TAG, "Preview ready timeout for $name ($transferId)")
+                macPreview.update { if (it?.path == path) it.copy(failed = true) else it }
+            }
+        }
+    }
+
+    /** Pulls a previewed file into the cache; the viewer (or share sheet) takes it from there. */
+    private fun downloadPreview(path: String, transferId: String, host: String) {
+        val name = path.substringAfterLast('/')
+        serviceScope.launch {
+            downloadMutex.withLock {
+                if (macPreview.value?.path != path) return@withLock // closed meanwhile
+                val temp = httpFileDownloader.download(
+                    host = host,
+                    port = httpPort.value,
+                    certFingerprint = webSocketClient.certFingerprintInUse,
+                    transferId = transferId,
+                    filenameHint = name
+                ) { received, total ->
+                    val p = if (total > 0) received.toFloat() / total else 0f
+                    macPreview.update { if (it?.path == path) it.copy(progress = p) else it }
+                }
+                if (temp == null) {
+                    macPreview.update { if (it?.path == path) it.copy(failed = true) else it }
+                    return@withLock
+                }
+                if (macPreview.value?.path != path) { temp.delete(); return@withLock }
+                val dir = previewDir().apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }
+                val target = File(dir, name.replace('/', '_'))
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+                macPreview.update { if (it?.path == path) it.copy(progress = 1f, file = target.absolutePath) else it }
+            }
+        }
+    }
+
     private fun setupHttpFileServer() {
         // Deliberately NOT started: the Mac cannot initiate outbound TCP to
         // the phone (macOS Local Network Privacy silently blocks it for
@@ -1267,7 +1337,7 @@ class AirbridgeService : Service() {
                     )
                 } ?: openAppPendingIntent()
 
-                val notif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
+                val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
                     .setContentTitle(getString(com.airbridge.R.string.notification_title_file_received))
                     .setContentText(filename)
                     .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -1328,7 +1398,7 @@ class AirbridgeService : Service() {
                 transferProgress.value = null
                 transferFileName.value = null
 
-                val notif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
+                val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
                     .setContentTitle(getString(com.airbridge.R.string.notification_title_file_received))
                     .setContentText(filename)
                     .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -1495,7 +1565,6 @@ class AirbridgeService : Service() {
                     clipboardSync.setClipboard(message.data)
                     addActivity(applicationContext, ActivityItem("clipboard_received", "", System.currentTimeMillis()))
                     statsStore.recordClipboardSync()
-                    vibrateOnSync()
                     Log.d(TAG, "Applied remote clipboard update")
                 }
             }
@@ -1969,6 +2038,7 @@ class AirbridgeService : Service() {
                                            else macFilesEntries.value + message.entries
                     macFilesTotal.value = message.totalCount
                     macFilesPage.value = message.page
+                    macFilesLoadedPath.value = message.path
                     macFilesLoading.value = false
                 }
             }
@@ -1980,6 +2050,17 @@ class AirbridgeService : Service() {
                     (message.path to Triple(message.dirCount, message.fileCount, message.totalSize))
             }
             is Message.MacFileDownloadReady -> {
+                // A file fetched for the viewer or the share sheet goes to the
+                // cache, not to Downloads, and posts no notifications.
+                pendingMacPreviews.remove(message.transferId)?.let { previewPath ->
+                    val host = connectedHost.value
+                    if (host == null) {
+                        macPreview.update { if (it?.path == previewPath) it.copy(failed = true) else it }
+                    } else {
+                        downloadPreview(previewPath, message.transferId, host)
+                    }
+                    return
+                }
                 // Removing the pending entry claims the transfer; if it is
                 // already gone, the ready-wait timeout has failed this row —
                 // a late Ready must not resurrect the download.
@@ -2216,7 +2297,7 @@ class AirbridgeService : Service() {
                     addActivity(applicationContext, ActivityItem("file_sent", filename, System.currentTimeMillis()))
                     statsStore.recordFileSent(lastFileSize)
                     // Complete notification
-                    val doneNotif = Notification.Builder(this@AirbridgeService, transferNotifyChannel())
+                    val doneNotif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
                         .setContentTitle(getString(com.airbridge.R.string.notification_title_file_sent))
                         .setContentText(filename)
                         .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -2351,6 +2432,15 @@ class AirbridgeService : Service() {
      * come up (access withdrawn, phone locked), a notification offers it instead.
      */
     private fun openCapture(requestId: String, scan: Boolean) {
+        // Neither path can reach the user: say so at once, so the Mac stops
+        // waiting instead of showing a request that never arrives. The Mac
+        // already greys the commands out from DeviceInfo.captureReady; this
+        // covers a request sent before it learned of a changed permission.
+        if (!com.airbridge.device.DeviceInfoProvider.canReachUserForCapture(this)) {
+            Log.w(TAG, "Capture request refused: no overlay access and notifications are off")
+            serviceScope.launch { webSocketClient.send(Message.CaptureCancelled(requestId)) }
+            return
+        }
         val intent = com.airbridge.capture.CaptureActivity.intent(this, requestId, scan)
         try {
             startActivity(intent)
@@ -2450,23 +2540,6 @@ class AirbridgeService : Service() {
         vibrator.vibrate(effect)
     }
 
-    // Single crisp tap when an incoming clipboard update is applied, gated on the
-    // "Vibrate on sync" setting. Uses the platform's predefined EFFECT_CLICK so the
-    // system maps it to the device's haptic actuator (sharp tap on an LRA), rather
-    // than a raw timed buzz. Distinct from startVibration(), which loops for the ring.
-    private fun vibrateOnSync() {
-        val prefs = getSharedPreferences("airbridge_prefs", MODE_PRIVATE)
-        if (!prefs.getBoolean("vibrate_on_sync", false)) return
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
-        }
-        val effect = android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK)
-        vibrator.vibrate(effect)
-    }
-
     private fun stopRinging() {
         val wasRinging = ringPlayer != null || savedAlarmVolume != null
         ringHandler.removeCallbacks(ringStopRunnable)
@@ -2544,17 +2617,13 @@ class AirbridgeService : Service() {
         }
         manager.createNotificationChannel(serviceChannel)
         manager.createNotificationChannel(fileChannel)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_FILES_QUIET_ID,
-                getString(com.airbridge.R.string.channel_files_quiet_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = getString(com.airbridge.R.string.channel_files_quiet_desc) }
-        )
         manager.createNotificationChannel(headphoneChannel)
         // Retire the stuck-on-LOW channel so users are not left with a dead
         // duplicate entry in the system notification settings.
         manager.deleteNotificationChannel(CHANNEL_HEADPHONE_ID_LEGACY)
+        // The quiet transfers channel existed only for the Atol island, which
+        // is gone; drop it from the system settings where it was created.
+        manager.deleteNotificationChannel("airbridge_files_quiet")
     }
 
     private fun openAppPendingIntent(): android.app.PendingIntent =
@@ -2587,13 +2656,6 @@ class AirbridgeService : Service() {
      * the semantic "informational" colour on Android 17, which also keeps it
      * readable in light and dark themes alike.
      */
-    /**
-     * Progress and success notifications go to the quiet channel when Atol is installed: the island
-     * already shows them, so no second heads-up banner. Errors and questions stay on the loud channel.
-     */
-    private fun transferNotifyChannel(): String =
-        if (com.airbridge.island.AtolIsland.isPresent(this)) CHANNEL_FILES_QUIET_ID else CHANNEL_FILES_ID
-
     private fun buildTransferProgressNotification(
         title: String,
         text: String,
@@ -2601,7 +2663,7 @@ class AirbridgeService : Service() {
         contentIntent: android.app.PendingIntent = openAppPendingIntent(),
     ): Notification {
         val clamped = percent.coerceIn(0, 100)
-        val builder = Notification.Builder(this, transferNotifyChannel())
+        val builder = Notification.Builder(this, CHANNEL_FILES_ID)
             .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(com.airbridge.R.drawable.ic_notification)
@@ -2610,8 +2672,7 @@ class AirbridgeService : Service() {
             .setOnlyAlertOnce(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             // Live Updates arrived in Android 16 QPR1 (36.1).
-            // With Atol installed the island shows the progress; no second chip in the status bar.
-            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 && !com.airbridge.island.AtolIsland.isPresent(this)) {
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
                 builder
                     .setRequestPromotedOngoing(true)
                     // The chip shows text only when it fits whole; "100%" does.

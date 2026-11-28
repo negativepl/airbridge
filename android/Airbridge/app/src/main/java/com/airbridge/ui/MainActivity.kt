@@ -17,6 +17,9 @@ import com.airbridge.ui.navigation.AppNavHost
 
 private const val STARTUP_HOLD_MS = 4_000L
 
+/** Whether this process has already held the splash for the first connection. */
+@Volatile private var startupHoldDone = false
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -28,13 +31,19 @@ class MainActivity : ComponentActivity() {
         // nothing to connect to, the splash goes away anyway.
         val splash = installSplashScreen()
         val startedAt = SystemClock.uptimeMillis()
-        val expectsConnection = savedInstanceState == null &&
+        // Once per process, not per fresh activity: after an update or a kill
+        // Android restores the last screen with saved state, which is a cold
+        // start all the same. Rotation or a theme change in a live process
+        // does not hold again.
+        val expectsConnection = !startupHoldDone &&
             getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE).getBoolean("auto_connect", true) &&
             com.airbridge.security.PairedDeviceStore(this).getAll().isNotEmpty()
         splash.setKeepOnScreenCondition {
-            expectsConnection &&
+            val hold = expectsConnection &&
                 !(AirbridgeService.isConnected.value && AirbridgeService.macInfo.value != null) &&
                 SystemClock.uptimeMillis() - startedAt < STARTUP_HOLD_MS
+            if (!hold) startupHoldDone = true
+            hold
         }
         // Exit: the icon grows and fades, uncovering the home screen underneath.
         splash.setOnExitAnimationListener { view ->
@@ -55,6 +64,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        // SPIKE: the activity log straight from storage, so Home's first frame
+        // has it; the service would load it only once it has started.
+        if (com.airbridge.service.AirbridgeService.recentActivity.value.isEmpty()) {
+            com.airbridge.service.AirbridgeService.loadActivityLog(applicationContext)
+        }
         viewModel.startService()
 
         setContent {

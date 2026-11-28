@@ -57,6 +57,30 @@ struct MenuBarView: View {
                 }
             }
 
+            // Headphones belong to the phone's status: right under its battery.
+            // One compact row: where they are and the move as a small capsule
+            // button at the end.
+            if connectionService.isConnected, bluetoothAudio.enabled {
+                let onPhone = connectionService.phoneHeadphoneState?.connected == true
+                let onMac = bluetoothAudio.selectedConnected
+                let phase = connectionService.headphoneHandoffPhase
+                if onPhone || onMac || phase != .idle || showHandoffSuccess {
+                    HeadphoneRow(
+                        title: headphoneRowTitle(onPhone: onPhone, onMac: onMac, phase: phase),
+                        busy: phase == .inProgress,
+                        actionTitle: onPhone || phase == .failed
+                            ? (L10n.isPL ? "Na Maca" : "To Mac")
+                            : (onMac && !showHandoffSuccess ? (L10n.isPL ? "Na telefon" : "To phone") : nil)
+                    ) {
+                        if onPhone || phase == .failed {
+                            connectionService.takeoverHeadphones()
+                        } else {
+                            connectionService.sendHeadphonesToPhone()
+                        }
+                    }
+                }
+            }
+
             Divider()
                 .padding(.horizontal, 8)
 
@@ -73,55 +97,24 @@ struct MenuBarView: View {
                     }
                 }
 
-                MenuRow(title: L10n.captureScan, systemImage: "doc.viewfinder") {
+                MenuRow(title: L10n.captureScan, systemImage: "doc.viewfinder",
+                        disabled: !connectionService.phoneCanCapture) {
                     fileTransferService.requestCapture(.scan)
                 }
-                MenuRow(title: L10n.capturePhoto, systemImage: "camera") {
+                MenuRow(title: L10n.capturePhoto, systemImage: "camera",
+                        disabled: !connectionService.phoneCanCapture) {
                     fileTransferService.requestCapture(.photo)
                 }
-
-                if bluetoothAudio.enabled,
-                   connectionService.phoneHeadphoneState?.connected == true
-                        || connectionService.headphoneHandoffPhase != .idle
-                        || showHandoffSuccess {
-                    // Failed state replaces the row text for a few seconds
-                    // (the phase auto-returns to idle) — same in-place pattern
-                    // as the success beat; clicking it retries the takeover.
-                    MenuRow(title: showHandoffSuccess
-                                ? (L10n.isPL ? "Słuchawki połączone z Makiem" : "Headphones connected to Mac")
-                                : (connectionService.headphoneHandoffPhase == .inProgress
-                                    ? (L10n.isPL ? "Przenoszenie słuchawek…" : "Moving headphones…")
-                                    : (connectionService.headphoneHandoffPhase == .failed
-                                        ? (L10n.isPL ? "Nie udało się przenieść słuchawek" : "Headphone handoff failed")
-                                        : (L10n.isPL ? "Przenieś słuchawki na Maca" : "Move headphones to Mac"))),
-                            systemImage: showHandoffSuccess
-                                ? "checkmark.circle"
-                                : (connectionService.headphoneHandoffPhase == .failed
-                                    ? "exclamationmark.triangle" : "headphones"),
-                            loading: !showHandoffSuccess && connectionService.headphoneHandoffPhase == .inProgress) {
-                        guard !showHandoffSuccess, connectionService.headphoneHandoffPhase != .inProgress else { return }
-                        connectionService.takeoverHeadphones()
-                    }
-                } else if bluetoothAudio.enabled, bluetoothAudio.selectedConnected {
-                    // Headphones already on this Mac: passive status row. Shares
-                    // MenuRow's exact geometry (spacing/font/padding/minHeight) so
-                    // the morph from the actionable row is in-place — only the
-                    // label text and tone change, no horizontal jump or resize.
-                    HStack(spacing: 8) {
-                        Image(systemName: "headphones")
-                            .font(.ab(.subheadline))
-                            .frame(width: 18, alignment: .center)
-                            .foregroundStyle(.secondary)
-                        Text(L10n.isPL ? "Słuchawki połączone z Makiem" : "Headphones connected to Mac")
-                            .font(.ab(.subheadline))
-                            .foregroundStyle(.primary.opacity(0.75))
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                    .padding(.horizontal, 6)
+                if !connectionService.phoneCanCapture {
+                    // Why the two rows above are greyed out, aligned with their titles.
+                    Text(L10n.captureNeedsPermission)
+                        .font(.ab(.caption))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 40)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 Divider()
@@ -223,6 +216,17 @@ struct MenuBarView: View {
 
     /// Update row states replace the row's own text in place (like the
     /// headphone handoff row) — no trailing badges that widen the menu.
+    private func headphoneRowTitle(onPhone: Bool, onMac: Bool, phase: HeadphoneHandoffPhase) -> String {
+        if showHandoffSuccess { return L10n.isPL ? "Słuchawki na tym Macu" : "Headphones on this Mac" }
+        switch phase {
+        case .inProgress: return L10n.isPL ? "Przełączanie słuchawek…" : "Switching headphones…"
+        case .failed: return L10n.isPL ? "Nie udało się przełączyć" : "Couldn’t switch"
+        default: break
+        }
+        if onPhone { return L10n.isPL ? "Słuchawki na telefonie" : "Headphones on the phone" }
+        return L10n.isPL ? "Słuchawki na tym Macu" : "Headphones on this Mac"
+    }
+
     private var updateRowTitle: String {
         switch updateService.phase {
         case .checking:
@@ -363,12 +367,46 @@ private struct BatteryRow: View {
 /// - cornerRadius 8 — matches the popover's internal content radius
 /// - Full-width minus an 8pt horizontal inset so the hover fill sits nicely
 ///   inside the popover's own rounded border
+/// The headphones as one native row: the earbuds glyph, where they are, and
+/// the move as a small capsule button
+/// (a spinner in its place while switching).
+private struct HeadphoneRow: View {
+    let title: String
+    let busy: Bool
+    let actionTitle: String?
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "earbuds")
+                .font(.ab(.subheadline))
+                .frame(width: 18, alignment: .center)
+            Text(title)
+                .font(.ab(.subheadline))
+                .lineLimit(1)
+            Spacer(minLength: 12)
+            if busy {
+                ProgressView().controlSize(.mini)
+            } else if let actionTitle {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+}
+
 private struct MenuRow: View {
     let title: String
     let systemImage: String
     /// Swap the leading icon for a small spinner in the same 18pt slot, so a
     /// busy row never changes width — only the icon and title change.
     var loading: Bool = false
+    /// Greyed out like a disabled menu item: no hover, no press, no action.
+    var disabled: Bool = false
     var trailing: () -> AnyView = { AnyView(EmptyView()) }
     let action: () -> Void
 
@@ -387,13 +425,13 @@ private struct MenuRow: View {
                 } else {
                     Image(systemName: systemImage)
                         .font(.ab(.subheadline))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(disabled ? .tertiary : .primary)
                 }
             }
             .frame(width: 18, height: 18, alignment: .center)
             Text(title)
                 .font(.ab(.subheadline))
-                .foregroundStyle(.primary)
+                .foregroundStyle(disabled ? .tertiary : .primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
             trailing()
@@ -407,18 +445,20 @@ private struct MenuRow: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 6)
-        .onHover { isHovered = $0 }
+        .onHover { isHovered = disabled ? false : $0 }
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in isPressed = true }
+                .onChanged { _ in if !disabled { isPressed = true } }
                 .onEnded { _ in
                     isPressed = false
-                    action()
+                    if !disabled { action() }
                 }
         )
+        .accessibilityAddTraits(disabled ? [] : .isButton)
     }
 
     private var backgroundFill: Color {
+        if disabled { return .clear }
         if isPressed { return Color.primary.opacity(0.14) }
         if isHovered { return Color.primary.opacity(0.08) }
         return .clear
