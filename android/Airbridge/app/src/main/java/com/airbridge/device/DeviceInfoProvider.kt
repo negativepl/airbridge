@@ -66,8 +66,37 @@ object DeviceInfoProvider {
             batteryCharging = charging,
             chargeTimeRemainingMs = chargeTimeMs,
             appVersion = BuildConfig.VERSION_NAME,
-            captureReady = canReachUserForCapture(context)
-        )
+            captureReady = canReachUserForCapture(context),
+        ).let { info ->
+            connectedWatchBattery(context)?.let { (watch, level) -> info.copy(wearableName = watch, wearableBattery = level) } ?: info
+        }
+    }
+
+    /**
+     * A watch connected to the phone and the battery it reports over Bluetooth,
+     * read with the hidden but long-standing BluetoothDevice.getBatteryLevel()
+     * (-1 when unknown or not connected). Audio devices are left out: the
+     * headphones have their own row. A device named like a watch wins.
+     */
+    private fun connectedWatchBattery(context: Context): Pair<String, Int>? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return null
+        return try {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter ?: return null
+            val getter = android.bluetooth.BluetoothDevice::class.java.getMethod("getBatteryLevel")
+            adapter.bondedDevices.orEmpty()
+                .filter { it.bluetoothClass?.majorDeviceClass != android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+                .mapNotNull { d ->
+                    val level = runCatching { getter.invoke(d) as Int }.getOrNull()
+                    if (level != null && level in 0..100) (d.name ?: d.address) to level else null
+                }
+                .sortedByDescending { it.first.contains("watch", ignoreCase = true) }
+                .firstOrNull()
+        } catch (e: Exception) {
+            android.util.Log.w("DeviceInfoProvider", "connectedWatchBattery: $e")
+            null
+        }
     }
 
     /**

@@ -140,6 +140,16 @@ struct MenuBarView: View {
             }
         }
 
+        // A watch connected to the active phone, with the battery it reports
+        // to the phone over Bluetooth.
+        if let info = (devices.first { $0.connectionId == connectionService.activeDeviceId } ?? devices.first)?.deviceInfo,
+           let watch = info.wearableName, let level = info.wearableBattery {
+            DeviceRow(systemImage: "watch.analog",
+                      active: true,
+                      title: watch,
+                      subtitle: "\(level)%")
+        }
+
         if connectionService.isConnected, bluetoothAudio.enabled {
             let onPhone = connectionService.phoneHeadphoneState?.connected == true
             let onMac = bluetoothAudio.selectedConnected

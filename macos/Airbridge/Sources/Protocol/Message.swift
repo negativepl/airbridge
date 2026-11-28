@@ -279,6 +279,10 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
     /// open the camera from the background, or at least post a notification).
     /// Nil for older phones that don't send it: treated as able.
     public let captureReady: Bool?
+    /// A watch connected to the phone and its battery; nil when there is none
+    /// or the phone is older.
+    public let wearableName: String?
+    public let wearableBattery: Int?
 
     private enum CodingKeys: String, CodingKey {
         case name, model, manufacturer
@@ -293,9 +297,11 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         case chargeTimeRemainingMs = "charge_time_remaining_ms"
         case appVersion            = "app_version"
         case captureReady          = "capture_ready"
+        case wearableName          = "wearable_name"
+        case wearableBattery       = "wearable_battery"
     }
 
-    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil) {
+    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil, wearableName: String? = nil, wearableBattery: Int? = nil) {
         self.name = name
         self.model = model
         self.manufacturer = manufacturer
@@ -310,6 +316,8 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         self.chargeTimeRemainingMs = chargeTimeRemainingMs
         self.appVersion = appVersion
         self.captureReady = captureReady
+        self.wearableName = wearableName
+        self.wearableBattery = wearableBattery
     }
 
     public init(from decoder: Decoder) throws {
@@ -328,6 +336,8 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         chargeTimeRemainingMs = try c.decodeIfPresent(Int64.self, forKey: .chargeTimeRemainingMs) ?? -1
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion)
         captureReady = try c.decodeIfPresent(Bool.self, forKey: .captureReady)
+        wearableName = try c.decodeIfPresent(String.self, forKey: .wearableName)
+        wearableBattery = try c.decodeIfPresent(Int.self, forKey: .wearableBattery)
     }
 }
 

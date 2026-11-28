@@ -61,6 +61,9 @@ data class DeviceInfo(
      * notification can offer it. False when neither is allowed.
      */
     val captureReady: Boolean = true,
+    /** A watch connected to the phone (e.g. Pixel Watch) and its battery, when it reports one. */
+    val wearableName: String? = null,
+    val wearableBattery: Int? = null,
 )
 
 /** The Mac's own system info — phone acts as a resource monitor for the computer. */
@@ -866,6 +869,10 @@ sealed class Message {
                 put("charge_time_remaining_ms", info.chargeTimeRemainingMs)
                 put("app_version", info.appVersion)
                 put("capture_ready", info.captureReady)
+                if (info.wearableName != null && info.wearableBattery != null) {
+                    put("wearable_name", info.wearableName)
+                    put("wearable_battery", info.wearableBattery)
+                }
             })
         }.toString()
     }
@@ -1269,7 +1276,9 @@ sealed class Message {
                         batteryCharging = o.optBoolean("battery_charging", false),
                         chargeTimeRemainingMs = o.optLong("charge_time_remaining_ms", -1),
                         appVersion = o.optString("app_version", ""),
-                        captureReady = o.optBoolean("capture_ready", true)
+                        captureReady = o.optBoolean("capture_ready", true),
+                        wearableName = if (o.has("wearable_name")) o.getString("wearable_name") else null,
+                        wearableBattery = if (o.has("wearable_battery")) o.getInt("wearable_battery") else null
                     ))
                 }
                 "wallpaper_request" -> WallpaperRequest
