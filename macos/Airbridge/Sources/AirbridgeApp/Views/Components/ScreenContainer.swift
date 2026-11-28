@@ -28,7 +28,7 @@ struct ScreenContainer<Content: View>: View {
         // than sidebar + minimum the sidebar slid three quarters of the way
         // open and then snapped. The window's own minimum is set in MainWindow.
         content_
-            .frame(minWidth: ScreenMetrics.minDetailWidth, minHeight: 600)
+            .frame(minWidth: ScreenMetrics.minDetailWidth, minHeight: 520)
     }
 
     @ViewBuilder private var content_: some View {
@@ -50,7 +50,8 @@ struct ScreenContainer<Content: View>: View {
 enum ScreenMetrics {
     /// Room the sidebar takes while it is shown (the system default width).
     static let sidebarWidth: CGFloat = 210
-    /// Messages needs its 320 pt list beside a conversation that still has
-    /// room for bubbles; squeezed below this the panes started to jitter.
-    static let minDetailWidth: CGFloat = 820
+    /// Messages' 280 pt list beside a conversation that still has room for
+    /// bubbles. Everything else (the grouped forms) fits well within it, so
+    /// the window can be as narrow as System Settings.
+    static let minDetailWidth: CGFloat = 620
 }

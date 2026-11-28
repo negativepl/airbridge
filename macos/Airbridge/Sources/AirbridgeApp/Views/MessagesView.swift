@@ -48,7 +48,7 @@ struct MessagesView: View {
                 // conversation, and long bubbles pushed the list narrower.
                 HStack(spacing: 0) {
                     conversationList
-                        .frame(width: 320)
+                        .frame(width: 280)
                     Divider()
                     detail
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

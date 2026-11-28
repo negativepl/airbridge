@@ -88,6 +88,12 @@ struct MainWindow: View {
             let minWidth = ScreenMetrics.minDetailWidth + ScreenMetrics.sidebarWidth
             if window.contentMinSize.width < minWidth { window.contentMinSize.width = minWidth }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeShowSettings)) { _ in
+            selectedTab = .settings
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeSelectTab)) { note in
+            if let raw = note.object as? String, let tab = NavigationItem(rawValue: raw) { selectedTab = tab }
+        }
         .navigationTitle(selectedTab.title)
         // Toolbar holds per-tab ACTIONS only (HIG: toolbars are for verbs, not
         // status). Connection state lives on the Home card + menu bar extra.

@@ -114,6 +114,15 @@ struct AirbridgeApp: App {
             connection.startServer()
         }
         clipboard.startMonitoring()
+        #if DEBUG
+        Task { @MainActor in
+            DebugSnapshot.menuContent = {
+                AnyView(MenuBarView(connectionService: connection, clipboardService: clipboard, updateService: update,
+                                    bluetoothAudio: bluetoothAudio, fileTransferService: fileTransfer))
+            }
+            DebugSnapshot.start()
+        }
+        #endif
         // hotkey.start() is called from body .onAppear to avoid blocking init
 
         // Set app icon from bundled icns
@@ -126,11 +135,11 @@ struct AirbridgeApp: App {
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
 
     /// Tekst baterii w ikonie paska menu. Przy ładowaniu ze znanym czasem
-    /// dokłada pozostały czas do pełna, np. „⚡85% · 45 min".
+    /// dokłada pozostały czas do pełna, np. „⚡85%, 45 min".
     private func menuBarBatteryText(_ info: DeviceInfo) -> String {
         let base = "\(info.batteryCharging ? "⚡" : "")\(info.batteryPercent)%"
         if info.batteryCharging, info.chargeTimeRemainingMs > 0 {
-            return "\(base) · \(formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL))"
+            return "\(base), \(formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL))"
         }
         return base
     }
@@ -166,7 +175,9 @@ struct AirbridgeApp: App {
                 }
             }
         }
-        .defaultSize(width: 1280, height: 900)
+        // Sidebar plus the width of a grouped form: the Home and Settings pages
+        // fill it without empty bands on both sides, as in System Settings.
+        .defaultSize(width: 920, height: 680)
         .windowResizability(.contentMinSize)
         .commands {
             // Remove "New Window" and related document commands we don't use.

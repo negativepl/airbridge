@@ -104,7 +104,7 @@ struct HomeView: View {
                 }
             }
 
-            if bluetoothAudio.enabled, connectionService.phoneHeadphoneState?.connected == true {
+            if bluetoothAudio.enabled, headphonesVisible {
                 Section {
                     headphonesRow
                 } footer: {
@@ -118,9 +118,10 @@ struct HomeView: View {
             }
 
             Section {
-            } footer: {
-                HStack {
-                    Spacer()
+                if let ip = active?.clientIP {
+                    LabeledContent(L10n.isPL ? "Adres IP" : "IP Address", value: ip)
+                }
+                LabeledContent(L10n.isPL ? "Połączenie" : "Connection") {
                     Button(L10n.disconnect) { vm.disconnect() }
                 }
             }
@@ -129,70 +130,73 @@ struct HomeView: View {
         .animation(.default, value: active?.connectionId)
     }
 
-    /// The phone itself: its wallpaper as a square tile, the
-    /// name as the page title and one line of status underneath.
+    /// The phone itself, laid out like the account row at the top of System
+    /// Settings: the wallpaper as a round picture on the left, the name and
+    /// the model beside it.
     private func deviceHeader(_ device: ConnectedDevice) -> some View {
-        VStack(spacing: 10) {
-            if let data = device.wallpaper, let image = NSImage(data: data) {
-                // Square tile: the wallpaper fills it and is cropped, so the
-                // header keeps its size whatever the phone's proportions.
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 120, height: 120)
-                    .clipShape(.rect(cornerRadius: 22, style: .continuous))
-            } else {
-                Image(systemName: "smartphone")
-                    .font(.system(size: 64, weight: .thin))
-                    .foregroundStyle(.secondary)
-                    .frame(height: 120)
-            }
-            Text(displayName(device))
-                .font(.title2.bold())
-            // Icon and text centred on one line with the same gap for every
-            // item; a Label's fixed icon slot pushed the small dot down and away.
-            HStack(spacing: 14) {
-                HStack(spacing: 5) {
-                    Image(systemName: "circle.fill")
-                        .imageScale(.small)
-                        .foregroundStyle(.green)
-                    Text(L10n.isPL ? "Połączono" : "Connected")
+        HStack(spacing: 14) {
+            Group {
+                if let data = device.wallpaper, let image = NSImage(data: data) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: "smartphone")
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.gray)
                 }
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(.circle)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName(device))
+                    .font(.title2.weight(.semibold))
                 if let info = device.deviceInfo {
-                    HStack(spacing: 5) {
-                        Image(systemName: batterySymbol(info))
-                        Text("\(info.batteryPercent)%")
-                            .contentTransition(.numericText())
-                    }
+                    Text("\(Self.brand(info.manufacturer)) \(info.model), Android \(info.androidVersion)")
+                        .foregroundStyle(.secondary)
                 }
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
         // A different phone is a different header: it cross-fades as a whole
         // instead of morphing one wallpaper and name into the other.
         .id(device.connectionId)
         .transition(.opacity)
     }
 
+    /// Battery and storage as capacity bars, the way System Settings shows
+    /// storage: the value in the row, the bar under it.
     @ViewBuilder
     private func deviceDetails(_ device: ConnectedDevice) -> some View {
         if let info = device.deviceInfo {
-            LabeledContent(L10n.isPL ? "Model" : "Model", value: "\(info.manufacturer) \(info.model)")
-            LabeledContent("Android", value: info.androidVersion)
-            LabeledContent(L10n.isPL ? "Bateria" : "Battery", value: batteryText(info))
+            capacityRow(L10n.isPL ? "Bateria" : "Battery",
+                        value: batteryText(info),
+                        fraction: Double(info.batteryPercent) / 100,
+                        tint: info.batteryPercent <= 20 && !info.batteryCharging ? .red : nil)
             if info.totalStorageBytes > 0 {
-                // Text only, like System Settings › General › About.
-                LabeledContent(L10n.isPL ? "Pamięć" : "Storage",
-                               value: L10n.isPL
-                                   ? "\(Self.bytes(info.freeStorageBytes)) wolne z \(Self.bytes(info.totalStorageBytes))"
-                                   : "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))")
+                let used = Double(info.totalStorageBytes - info.freeStorageBytes) / Double(info.totalStorageBytes)
+                capacityRow(L10n.isPL ? "Pamięć" : "Storage",
+                            value: L10n.isPL
+                                ? "\(Self.bytes(info.freeStorageBytes)) wolne z \(Self.bytes(info.totalStorageBytes))"
+                                : "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))",
+                            fraction: used,
+                            tint: nil)
             }
         }
-        if let ip = device.clientIP {
-            LabeledContent(L10n.isPL ? "Adres IP" : "IP Address", value: ip)
+    }
+
+    private func capacityRow(_ title: String, value: String, fraction: Double, tint: Color?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(title) {
+                Text(value).contentTransition(.numericText())
+            }
+            ProgressView(value: min(max(fraction, 0), 1))
+                .progressViewStyle(.linear)
+                .tint(tint)
         }
     }
 
@@ -204,24 +208,48 @@ struct HomeView: View {
         } currentValueLabel: {
             Text([formatSpeed(vm.transferSpeed), formatEta(vm.transferEta)]
                     .filter { !$0.isEmpty }
-                    .joined(separator: " · "))
+                    .joined(separator: ", "))
                 .contentTransition(.numericText())
         }
     }
 
+    private var headphonesVisible: Bool {
+        connectionService.phoneHeadphoneState?.connected == true
+            || bluetoothAudio.selectedConnected
+            || connectionService.headphoneHandoffPhase != .idle
+    }
+
+    /// The headphones by name, where they are now and the move to the other
+    /// device.
     private var headphonesRow: some View {
-        LabeledContent {
-            Button(connectionService.headphoneHandoffPhase == .inProgress
-                    ? (L10n.isPL ? "Przenoszenie…" : "Moving…")
-                    : (L10n.isPL ? "Przenieś tutaj" : "Move Here")) {
-                connectionService.takeoverHeadphones()
+        let onPhone = connectionService.phoneHeadphoneState?.connected == true
+        let phase = connectionService.headphoneHandoffPhase
+        let toMac = onPhone || phase == .failed
+        return LabeledContent {
+            HStack(spacing: 10) {
+                Text(phase == .inProgress
+                     ? (L10n.isPL ? "Przenoszenie…" : "Moving…")
+                     : (onPhone ? (L10n.isPL ? "Na telefonie" : "On the phone")
+                                : (L10n.isPL ? "Na tym Macu" : "On this Mac")))
+                Button(toMac ? (L10n.isPL ? "Przenieś na Maca" : "Move to Mac")
+                             : (L10n.isPL ? "Przenieś na telefon" : "Move to Phone")) {
+                    if toMac {
+                        connectionService.takeoverHeadphones()
+                    } else {
+                        connectionService.sendHeadphonesToPhone()
+                    }
+                }
+                .disabled(phase == .inProgress)
             }
-            .disabled(connectionService.headphoneHandoffPhase == .inProgress)
         } label: {
-            Label(L10n.isPL ? "Słuchawki są połączone z telefonem"
-                            : "Headphones are connected to the phone",
-                  systemImage: "headphones")
+            Label(headphoneName, systemImage: "earbuds")
         }
+    }
+
+    private var headphoneName: String {
+        if let n = connectionService.phoneHeadphoneState?.name, !n.isEmpty { return n }
+        if let n = bluetoothAudio.selectedName, !n.isEmpty { return n }
+        return L10n.isPL ? "Słuchawki" : "Headphones"
     }
 
     // MARK: - Not connected
@@ -267,39 +295,33 @@ struct HomeView: View {
         return device.name
     }
 
-    /// "Połączono · 61%": the one line under a phone that is not the active one.
+    /// "Połączono, 61%": the one line under a phone that is not the active one.
     private func statusText(_ device: ConnectedDevice) -> String {
         let connected = L10n.isPL ? "Połączono" : "Connected"
         guard let info = device.deviceInfo else { return connected }
-        return "\(connected) · \(info.batteryPercent)%"
+        return "\(connected), \(info.batteryPercent)%"
     }
 
-    /// "78% (Na baterii)" or "78% (Ładowanie, do pełna za 33 min)".
+    /// "78%", "78%, ładowanie" or "78%, do pełna za 33 min".
     private func batteryText(_ info: DeviceInfo) -> String {
         guard info.batteryCharging else {
-            return "\(info.batteryPercent)% (" + (L10n.isPL ? "Na baterii" : "On battery") + ")"
+            return "\(info.batteryPercent)%"
         }
-        var state = L10n.isPL ? "Ładowanie" : "Charging"
+        var state = L10n.isPL ? "ładowanie" : "charging"
         if info.chargeTimeRemainingMs > 0 {
             let f = DateComponentsFormatter()
             f.unitsStyle = .short
             f.allowedUnits = [.hour, .minute]
             if let left = f.string(from: Double(info.chargeTimeRemainingMs) / 1000) {
-                state += L10n.isPL ? ", do pełna za \(left)" : ", full in \(left)"
+                state = L10n.isPL ? "do pełna za \(left)" : "full in \(left)"
             }
         }
-        return "\(info.batteryPercent)% (\(state))"
+        return "\(info.batteryPercent)%, \(state)"
     }
 
-    private func batterySymbol(_ info: DeviceInfo) -> String {
-        if info.batteryCharging { return "battery.100percent.bolt" }
-        switch info.batteryPercent {
-        case ..<13: return "battery.0percent"
-        case ..<38: return "battery.25percent"
-        case ..<63: return "battery.50percent"
-        case ..<88: return "battery.75percent"
-        default:    return "battery.100percent"
-        }
+    /// "samsung" → "Samsung": manufacturers report their name in any case.
+    private static func brand(_ manufacturer: String) -> String {
+        manufacturer.prefix(1).uppercased() + manufacturer.dropFirst()
     }
 
     private static func bytes(_ value: Int64) -> String {

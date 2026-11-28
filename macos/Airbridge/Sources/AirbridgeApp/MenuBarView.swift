@@ -12,97 +12,32 @@ struct MenuBarView: View {
     @State private var showUpToDateBeat = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                StatusIndicator(state: connectionService.isConnected ? .connected : .disconnected, size: 12)
-                    .frame(width: 18, alignment: .center)
-                if connectionService.isConnected {
-                    Text(connectionHeadline)
-                        .font(.ab(.subheadline))
-                        .lineLimit(1)
-                } else {
-                    Text(L10n.notConnected).font(.ab(.subheadline)).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+        VStack(alignment: .leading, spacing: 0) {
+            // Title row, like the Bluetooth and Wi-Fi menus in Control Center.
+            Text("AirBridge")
+                .font(.ab(.subheadline, weight: .bold))
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
 
-            let devices = connectionService.connectedDevices
-            if !devices.isEmpty {
-                Divider()
-                    .padding(.horizontal, 8)
+            phoneSection
 
-                if devices.count > 1 {
-                    // Tap a device to make it the active target (ring, send, etc.).
-                    // The active one is bold and floated to the top.
-                    let activeId = connectionService.activeDeviceId
-                    let ordered = devices.filter { $0.connectionId == activeId }
-                        + devices.filter { $0.connectionId != activeId }
-                    ForEach(ordered) { device in
-                        DeviceSelectRow(
-                            name: menuDeviceName(device),
-                            info: device.deviceInfo,
-                            isActive: device.connectionId == activeId,
-                            onSelect: { connectionService.setActiveDevice(device.connectionId) }
-                        )
-                    }
-                } else if let info = devices.first?.deviceInfo {
-                    BatteryRow(
-                        percent: info.batteryPercent,
-                        charging: info.batteryCharging,
-                        chargeTimeRemainingMs: info.chargeTimeRemainingMs
-                    )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
-                }
-            }
-
-            // Headphones belong to the phone's status: right under its battery.
-            // One compact row: where they are and the move as a small capsule
-            // button at the end.
-            if connectionService.isConnected, bluetoothAudio.enabled {
-                let onPhone = connectionService.phoneHeadphoneState?.connected == true
-                let onMac = bluetoothAudio.selectedConnected
-                let phase = connectionService.headphoneHandoffPhase
-                if onPhone || onMac || phase != .idle || showHandoffSuccess {
-                    HeadphoneRow(
-                        title: headphoneRowTitle(onPhone: onPhone, onMac: onMac, phase: phase),
-                        busy: phase == .inProgress,
-                        actionTitle: onPhone || phase == .failed
-                            ? (L10n.isPL ? "Na Maca" : "To Mac")
-                            : (onMac && !showHandoffSuccess ? (L10n.isPL ? "Na telefon" : "To phone") : nil)
-                    ) {
-                        if onPhone || phase == .failed {
-                            connectionService.takeoverHeadphones()
-                        } else {
-                            connectionService.sendHeadphonesToPhone()
-                        }
-                    }
-                }
-            }
-
-            Divider()
-                .padding(.horizontal, 8)
+            MenuDivider()
 
             if connectionService.isConnected {
                 if connectionService.isRinging {
-                    MenuRow(title: L10n.isPL ? "Zatrzymaj dzwonienie" : "Stop ringing",
-                            systemImage: "bell.slash") {
+                    MenuRow(title: L10n.isPL ? "Zatrzymaj dzwonienie" : "Stop Ringing") {
                         connectionService.stopRingPhone()
                     }
                 } else {
-                    MenuRow(title: ringTitle,
-                            systemImage: "iphone.radiowaves.left.and.right") {
+                    MenuRow(title: ringTitle) {
                         connectionService.ringPhone()
                     }
                 }
-
-                MenuRow(title: L10n.captureScan, systemImage: "doc.viewfinder",
-                        disabled: !connectionService.phoneCanCapture) {
+                MenuRow(title: L10n.captureScan, disabled: !connectionService.phoneCanCapture) {
                     fileTransferService.requestCapture(.scan)
                 }
-                MenuRow(title: L10n.capturePhoto, systemImage: "camera",
-                        disabled: !connectionService.phoneCanCapture) {
+                MenuRow(title: L10n.capturePhoto, disabled: !connectionService.phoneCanCapture) {
                     fileTransferService.requestCapture(.photo)
                 }
                 if !connectionService.phoneCanCapture {
@@ -111,55 +46,46 @@ struct MenuBarView: View {
                         .font(.ab(.caption))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 40)
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 2)
+                        .frame(width: 260, alignment: .leading)
                 }
-
-                Divider()
-                    .padding(.horizontal, 8)
+                MenuDivider()
             }
 
-            // Updates get their own divider-separated section between the
-            // device actions above and the app controls below.
-            MenuRow(title: updateRowTitle,
-                    systemImage: updateRowIcon,
-                    loading: updateService.phase == .checking) {
-                switch updateService.phase {
-                case .idle, .failed, .upToDate:
-                    Task { await updateService.checkForUpdates() }
-                case .available:
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                case .checking, .downloading, .installing:
-                    break
-                }
-            }
-            .disabled(!UpdateService.isAvailable)
-            .opacity(UpdateService.isAvailable ? 1 : 0.45)
-            .onChange(of: updateService.phase) { _, new in
-                // "Up to date" replaces the row text for a beat, then the row
-                // returns to its idle label — same in-place pattern as the
-                // headphone handoff, no trailing badges.
-                if new == .upToDate {
-                    showUpToDateBeat = true
-                    Task {
-                        try? await Task.sleep(nanoseconds: 2_500_000_000)
-                        showUpToDateBeat = false
+            // The update row exists only while the update server does; a row
+            // that is always greyed out says nothing.
+            if UpdateService.isAvailable {
+                MenuRow(title: updateRowTitle, loading: updateService.phase == .checking) {
+                    switch updateService.phase {
+                    case .idle, .failed, .upToDate:
+                        Task { await updateService.checkForUpdates() }
+                    case .available:
+                        openMainWindow()
+                    case .checking, .downloading, .installing:
+                        break
                     }
                 }
+                .onChange(of: updateService.phase) { _, new in
+                    if new == .upToDate {
+                        showUpToDateBeat = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 2_500_000_000)
+                            showUpToDateBeat = false
+                        }
+                    }
+                }
+                MenuDivider()
             }
 
-            Divider()
-                .padding(.horizontal, 8)
-
-            MenuRow(title: L10n.openAirbridge, systemImage: "macwindow") {
-                openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+            MenuRow(title: L10n.openAirbridge) {
+                openMainWindow()
             }
-
-            MenuRow(title: L10n.quit, systemImage: "xmark.circle") {
+            MenuRow(title: L10n.isPL ? "Ustawienia…" : "Settings…") {
+                openMainWindow()
+                NotificationCenter.default.post(name: .airbridgeShowSettings, object: nil)
+            }
+            MenuRow(title: L10n.quit) {
                 clipboardService.stopMonitoring()
                 Task {
                     await connectionService.stopServer()
@@ -170,13 +96,11 @@ struct MenuBarView: View {
         .padding(.vertical, 6)
         // Size to content like a native NSMenu: the frame goes FIRST so it only
         // raises the floor, then fixedSize collapses the whole stack to its ideal
-        // (content) width. With the frame outermost it would instead absorb the
-        // window's full proposed width clamped to maxWidth — always maximal.
-        .frame(minWidth: 220)
+        // (content) width.
+        .frame(minWidth: 260)
         .fixedSize(horizontal: true, vertical: false)
-        // No row/layout animations on purpose: native NSMenus never animate
-        // their items, and animated inserts inside a fixedSize popover read as
-        // the menu "jumping". State changes swap content instantly.
+        // No row/layout animations on purpose: native menus never animate
+        // their items. State changes swap content instantly.
         .onChange(of: connectionService.headphoneHandoffPhase) { old, new in
             if old == .inProgress && new == .idle {
                 showHandoffSuccess = true
@@ -188,13 +112,89 @@ struct MenuBarView: View {
         }
     }
 
-    private var connectionHeadline: String {
+    // MARK: - Phone section
+
+    /// The phone (or phones) and the headphones as device rows, the way the
+    /// Bluetooth menu lists devices: a round icon, the name, one line of state.
+    @ViewBuilder
+    private var phoneSection: some View {
+        MenuSectionHeader(title: L10n.isPL ? "Telefon" : "Phone")
+
         let devices = connectionService.connectedDevices
-        if devices.count > 1 {
-            return L10n.isPL ? "Połączono z \(devices.count) urządzeniami" : "Connected to \(devices.count) devices"
+        if devices.isEmpty {
+            DeviceRow(systemImage: "smartphone",
+                      active: false,
+                      title: L10n.notConnected,
+                      subtitle: L10n.isPL ? "Otwórz AirBridge na telefonie" : "Open AirBridge on the phone")
+        } else {
+            let activeId = connectionService.activeDeviceId
+            ForEach(devices) { device in
+                DeviceRow(systemImage: "smartphone",
+                          active: true,
+                          title: menuDeviceName(device),
+                          subtitle: batterySubtitle(device.deviceInfo),
+                          checked: devices.count > 1 && device.connectionId == activeId,
+                          onSelect: devices.count > 1
+                              ? { connectionService.setActiveDevice(device.connectionId) }
+                              : nil)
+            }
         }
-        let name = devices.first.map { menuDeviceName($0) } ?? connectionService.connectedDeviceName
-        return "\(L10n.connectedToDevice) \(name)"
+
+        if connectionService.isConnected, bluetoothAudio.enabled {
+            let onPhone = connectionService.phoneHeadphoneState?.connected == true
+            let onMac = bluetoothAudio.selectedConnected
+            let phase = connectionService.headphoneHandoffPhase
+            if onPhone || onMac || phase != .idle || showHandoffSuccess {
+                DeviceRow(systemImage: "earbuds",
+                          active: onMac || showHandoffSuccess,
+                          title: headphoneName,
+                          subtitle: headphoneSubtitle(onPhone: onPhone, phase: phase),
+                          busy: phase == .inProgress,
+                          actionTitle: onPhone || phase == .failed
+                              ? (L10n.isPL ? "Na Maca" : "To Mac")
+                              : (onMac && !showHandoffSuccess ? (L10n.isPL ? "Na telefon" : "To Phone") : nil),
+                          action: {
+                              if onPhone || phase == .failed {
+                                  connectionService.takeoverHeadphones()
+                              } else {
+                                  connectionService.sendHeadphonesToPhone()
+                              }
+                          })
+            }
+        }
+    }
+
+    private func openMainWindow() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// "78%", "78%, ładowanie" or "78%, do pełna za 33 min".
+    private func batterySubtitle(_ info: DeviceInfo?) -> String {
+        guard let info else { return L10n.isPL ? "Połączono" : "Connected" }
+        guard info.batteryCharging else { return "\(info.batteryPercent)%" }
+        if info.chargeTimeRemainingMs > 0 {
+            let t = formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL)
+            return L10n.isPL ? "\(info.batteryPercent)%, do pełna za \(t)" : "\(info.batteryPercent)%, full in \(t)"
+        }
+        return L10n.isPL ? "\(info.batteryPercent)%, ładowanie" : "\(info.batteryPercent)%, charging"
+    }
+
+    private var headphoneName: String {
+        if let n = connectionService.phoneHeadphoneState?.name, !n.isEmpty { return n }
+        if let n = bluetoothAudio.selectedName, !n.isEmpty { return n }
+        return L10n.isPL ? "Słuchawki" : "Headphones"
+    }
+
+    private func headphoneSubtitle(onPhone: Bool, phase: HeadphoneHandoffPhase) -> String {
+        if showHandoffSuccess { return L10n.isPL ? "Na tym Macu" : "On this Mac" }
+        switch phase {
+        case .inProgress: return L10n.isPL ? "Przełączanie…" : "Switching…"
+        case .failed: return L10n.isPL ? "Nie udało się przełączyć" : "Couldn’t switch"
+        default: break
+        }
+        return onPhone ? (L10n.isPL ? "Na telefonie" : "On the phone")
+                       : (L10n.isPL ? "Na tym Macu" : "On this Mac")
     }
 
     /// Marketing name from device info ("Galaxy Z Fold7") with a fallback to the
@@ -214,19 +214,6 @@ struct MenuBarView: View {
         return L10n.isPL ? "Zadzwoń na telefon" : "Ring phone"
     }
 
-    /// Update row states replace the row's own text in place (like the
-    /// headphone handoff row) — no trailing badges that widen the menu.
-    private func headphoneRowTitle(onPhone: Bool, onMac: Bool, phase: HeadphoneHandoffPhase) -> String {
-        if showHandoffSuccess { return L10n.isPL ? "Słuchawki na tym Macu" : "Headphones on this Mac" }
-        switch phase {
-        case .inProgress: return L10n.isPL ? "Przełączanie słuchawek…" : "Switching headphones…"
-        case .failed: return L10n.isPL ? "Nie udało się przełączyć" : "Couldn’t switch"
-        default: break
-        }
-        if onPhone { return L10n.isPL ? "Słuchawki na telefonie" : "Headphones on the phone" }
-        return L10n.isPL ? "Słuchawki na tym Macu" : "Headphones on this Mac"
-    }
-
     private var updateRowTitle: String {
         switch updateService.phase {
         case .checking:
@@ -244,146 +231,72 @@ struct MenuBarView: View {
         }
     }
 
-    private var updateRowIcon: String {
-        switch updateService.phase {
-        case .upToDate where showUpToDateBeat:
-            return "checkmark.circle"
-        case .available:
-            return "arrow.down.circle"
-        default:
-            return "arrow.triangle.2.circlepath"
-        }
+}
+
+extension Notification.Name {
+    /// Posted by the menu bar's "Settings…" item: the main window shows its
+    /// Settings tab.
+    static let airbridgeShowSettings = Notification.Name("airbridgeShowSettings")
+    /// Selects a main-window tab by `NavigationItem` raw value (the object).
+    static let airbridgeSelectTab = Notification.Name("airbridgeSelectTab")
+}
+
+/// Small grey section title, as in the Control Center menus ("Devices").
+private struct MenuSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.ab(.caption, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.top, 2)
+            .padding(.bottom, 2)
     }
 }
 
-/// Selectable device row in the menu popover: battery + name, tap to make active,
-/// checkmark on the current target.
-private struct DeviceSelectRow: View {
-    let name: String
-    let info: DeviceInfo?
-    let isActive: Bool
-    let onSelect: () -> Void
+private struct MenuDivider: View {
+    var body: some View {
+        Divider()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+    }
+}
+
+/// A device in the menu, laid out like a Bluetooth-menu device: a round icon
+/// (accent when it is connected here), the name and one line of state, and an
+/// optional small capsule button at the end.
+private struct DeviceRow: View {
+    let systemImage: String
+    let active: Bool
+    let title: String
+    let subtitle: String
+    var checked: Bool = false
+    var busy: Bool = false
+    var actionTitle: String? = nil
+    var action: () -> Void = {}
+    /// Makes the whole row selectable (several phones: pick the active one).
+    var onSelect: (() -> Void)? = nil
+
     @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: info.map { menuBatterySymbol($0.batteryPercent) } ?? "iphone")
-                .font(.ab(.subheadline))
-                .frame(width: 18, alignment: .center)
-                .foregroundStyle((info?.batteryCharging ?? false) ? Color.green : Color.primary)
-            Text(label)
-                .font(.ab(.subheadline, weight: isActive ? .bold : .regular))
-                .foregroundStyle(isActive ? .primary : .secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(0.08) : .clear)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 6)
-        .onHover { isHovered = $0 }
-        .onTapGesture { onSelect() }
-    }
-
-    private var label: String {
-        guard let info else { return name }
-        let charge = info.batteryCharging ? (L10n.isPL ? " • ładowanie" : " • charging") : ""
-        return "\(name) • \(info.batteryPercent)%\(charge)"
-    }
-}
-
-private func menuBatterySymbol(_ percent: Int) -> String {
-    switch percent {
-    case ...10: return "battery.0"
-    case ...37: return "battery.25"
-    case ...62: return "battery.50"
-    case ...87: return "battery.75"
-    default:    return "battery.100"
-    }
-}
-
-/// Wiersz baterii telefonu w rozwijanym menu paska.
-private struct BatteryRow: View {
-    var deviceName: String? = nil
-    let percent: Int
-    let charging: Bool
-    let chargeTimeRemainingMs: Int64
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.ab(.subheadline))
-                .frame(width: 18, alignment: .center)
-                .foregroundStyle(charging ? Color.green : Color.primary)
-            Text(label)
-                .font(.ab(.subheadline))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var label: String {
-        // Multi-device rows are prefixed with the (long) device name, so use a
-        // compact battery form there — "Name • 95%" — and drop the "Battery" word
-        // and the charge-time detail that would otherwise truncate.
-        if let deviceName {
-            let charge = charging ? (L10n.isPL ? " • ładowanie" : " • charging") : ""
-            return "\(deviceName) • \(percent)%\(charge)"
-        }
-        if charging {
-            if chargeTimeRemainingMs > 0 {
-                let t = formatChargeTime(chargeTimeRemainingMs, isPL: L10n.isPL)
-                return L10n.isPL ? "Bateria \(percent)% • \(t) do pełna" : "Battery \(percent)% • \(t) to full"
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.ab(.subheadline))
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.ab(.caption))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
             }
-            return L10n.isPL ? "Bateria \(percent)% • ładowanie" : "Battery \(percent)% • charging"
-        }
-        return L10n.isPL ? "Bateria \(percent)%" : "Battery \(percent)%"
-    }
-
-    private var symbol: String {
-        switch percent {
-        case ...10: return "battery.0"
-        case ...37: return "battery.25"
-        case ...62: return "battery.50"
-        case ...87: return "battery.75"
-        default:    return "battery.100"
-        }
-    }
-}
-
-/// Native-feeling menu row for MenuBarExtra popover body. Matches the hover
-/// treatment of system menu extras (Wi-Fi, Bluetooth, Control Center) on
-/// macOS 14+ / Tahoe:
-///
-/// - Flat by default, no background, no glass tint
-/// - Hover: subtle `.primary.opacity(0.08)` fill, foreground unchanged
-/// - Pressed: slightly darker `.primary.opacity(0.14)`
-/// - cornerRadius 8 — matches the popover's internal content radius
-/// - Full-width minus an 8pt horizontal inset so the hover fill sits nicely
-///   inside the popover's own rounded border
-/// The headphones as one native row: the earbuds glyph, where they are, and
-/// the move as a small capsule button
-/// (a spinner in its place while switching).
-private struct HeadphoneRow: View {
-    let title: String
-    let busy: Bool
-    let actionTitle: String?
-    let action: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "earbuds")
-                .font(.ab(.subheadline))
-                .frame(width: 18, alignment: .center)
-            Text(title)
-                .font(.ab(.subheadline))
-                .lineLimit(1)
             Spacer(minLength: 12)
             if busy {
                 ProgressView().controlSize(.mini)
@@ -392,22 +305,33 @@ private struct HeadphoneRow: View {
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
+            } else if checked {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(onSelect != nil && isHovered ? Color.primary.opacity(0.08) : .clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 6)
+        .onHover { isHovered = $0 }
+        .onTapGesture { onSelect?() }
     }
 }
 
+/// A plain menu item: text only, hover fill like the system menu extras
+/// (Wi-Fi, Bluetooth, Control Center) on Tahoe.
 private struct MenuRow: View {
     let title: String
-    let systemImage: String
-    /// Swap the leading icon for a small spinner in the same 18pt slot, so a
-    /// busy row never changes width — only the icon and title change.
+    /// A small spinner at the end while the row's action runs.
     var loading: Bool = false
     /// Greyed out like a disabled menu item: no hover, no press, no action.
     var disabled: Bool = false
-    var trailing: () -> AnyView = { AnyView(EmptyView()) }
     let action: () -> Void
 
     @State private var isHovered = false
@@ -415,29 +339,16 @@ private struct MenuRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Group {
-                if loading {
-                    // .mini is the smallest NATIVE spinner size. It used to be
-                    // .small shrunk with scaleEffect(0.7), which squashed the
-                    // rendered circle instead of drawing a smaller one.
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: systemImage)
-                        .font(.ab(.subheadline))
-                        .foregroundStyle(disabled ? .tertiary : .primary)
-                }
-            }
-            .frame(width: 18, height: 18, alignment: .center)
             Text(title)
                 .font(.ab(.subheadline))
                 .foregroundStyle(disabled ? .tertiary : .primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            trailing()
+            if loading {
+                ProgressView().controlSize(.mini)
+            }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
