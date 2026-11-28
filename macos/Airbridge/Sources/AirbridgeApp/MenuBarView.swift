@@ -140,14 +140,15 @@ struct MenuBarView: View {
             }
         }
 
-        // A watch connected to the active phone, with the battery it reports
-        // to the phone over Bluetooth.
+        // A watch connected to the active phone (not to this Mac), with the
+        // battery it reports to the phone over Bluetooth.
         if let info = (devices.first { $0.connectionId == connectionService.activeDeviceId } ?? devices.first)?.deviceInfo,
            let watch = info.wearableName, let level = info.wearableBattery {
             DeviceRow(systemImage: "watch.analog",
                       active: true,
                       title: watch,
-                      subtitle: "\(level)%")
+                      // Connected to the phone, not to this Mac: said in the line.
+                      subtitle: L10n.isPL ? "\(level)%, połączony z telefonem" : "\(level)%, connected to the phone")
         }
 
         if connectionService.isConnected, bluetoothAudio.enabled {

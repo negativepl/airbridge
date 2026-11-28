@@ -75,8 +75,8 @@ object DeviceInfoProvider {
     /**
      * A watch connected to the phone and the battery it reports over Bluetooth,
      * read with the hidden but long-standing BluetoothDevice.getBatteryLevel()
-     * (-1 when unknown or not connected). Audio devices are left out: the
-     * headphones have their own row. A device named like a watch wins.
+     * (-1 when unknown or not connected). Only watches count, see [isWatch]:
+     * a gamepad or a mouse that reports a battery must not show as a watch.
      */
     private fun connectedWatchBattery(context: Context): Pair<String, Int>? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -86,18 +86,26 @@ object DeviceInfoProvider {
             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter ?: return null
             val getter = android.bluetooth.BluetoothDevice::class.java.getMethod("getBatteryLevel")
             adapter.bondedDevices.orEmpty()
-                .filter { it.bluetoothClass?.majorDeviceClass != android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+                .filter { isWatch(it) }
                 .mapNotNull { d ->
                     val level = runCatching { getter.invoke(d) as Int }.getOrNull()
                     if (level != null && level in 0..100) (d.name ?: d.address) to level else null
                 }
-                .sortedByDescending { it.first.contains("watch", ignoreCase = true) }
                 .firstOrNull()
         } catch (e: Exception) {
             android.util.Log.w("DeviceInfoProvider", "connectedWatchBattery: $e")
             null
         }
     }
+
+    /**
+     * A watch by its Bluetooth class (major class Wearable, as most watches
+     * declare) or, for watches that leave the class uncategorised (Pixel
+     * Watch reports 0x1F00), by "Watch" in the name.
+     */
+    private fun isWatch(d: android.bluetooth.BluetoothDevice): Boolean =
+        d.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.WEARABLE ||
+            (d.name ?: "").contains("watch", ignoreCase = true)
 
     /**
      * A scan or photo asked for by the Mac needs the capture screen to open
