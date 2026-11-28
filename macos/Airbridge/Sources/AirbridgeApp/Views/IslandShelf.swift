@@ -95,7 +95,7 @@ struct IslandShelfView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(L10n.shelfTitle)
                     .font(.ab(.callout, weight: .semibold))
                 if !store.items.isEmpty {
@@ -109,9 +109,6 @@ struct IslandShelfView: View {
                     Button(L10n.shelfClear) { store.clear() }
                         .buttonStyle(.borderless)
                         .controlSize(.small)
-                }
-                IslandIconButton(systemName: "xmark", label: L10n.close, size: 28) {
-                    TransferPopup.shared.closeShelf()
                 }
             }
 
@@ -152,12 +149,17 @@ struct IslandShelfView: View {
             .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
 
             HStack(spacing: 10) {
+                // Close sits apart from "Clear" (top right): one puts the shelf
+                // away with its files, the other empties it.
+                Button(L10n.close) { TransferPopup.shared.closeShelf() }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                Spacer(minLength: 8)
                 if !isConnected {
                     Text(L10n.noDeviceConnected)
                         .font(.ab(.footnote, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 8)
                 // Island-style glass (as the island's own buttons): the system
                 // prominent style turns grey in a panel of an inactive app and
                 // reads as disabled.
@@ -248,7 +250,9 @@ struct IslandPeekView: View {
 
     static func expandedSize(notch: CGSize) -> CGSize {
         notch.width > 0
-            ? CGSize(width: notch.width + wing * 2, height: notch.height + 4)
+            // Exactly the notch's height: it widens to the sides only (any
+            // extra height showed as a black strip under the notch).
+            ? CGSize(width: notch.width + wing * 2, height: notch.height)
             : pillSize
     }
 
