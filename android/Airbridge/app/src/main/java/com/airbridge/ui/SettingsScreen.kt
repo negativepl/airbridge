@@ -47,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
@@ -342,7 +343,21 @@ private fun SettingsContent(
                             }
                         )
                     }
-                    androidx.compose.animation.AnimatedVisibility(visible = dynamicColor) {
+                    // Opens top to bottom only: the default expandIn also grew the
+                    // width, so the styles rolled out left to right and down.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = dynamicColor,
+                        enter = androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                            androidx.compose.animation.expandVertically(
+                                MotionScheme.standard().defaultSpatialSpec(),
+                                expandFrom = Alignment.Top
+                            ),
+                        exit = androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            androidx.compose.animation.shrinkVertically(
+                                MotionScheme.standard().defaultSpatialSpec(),
+                                shrinkTowards = Alignment.Top
+                            )
+                    ) {
                         Column {
                             Spacer(Modifier.height(12.dp))
                             Text(
