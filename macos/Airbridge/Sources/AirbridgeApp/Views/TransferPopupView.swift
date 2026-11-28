@@ -314,6 +314,14 @@ struct TransferPopupView: View {
         }
     }
 
+    /// The content's own size: the state's shell less the pill's insets and
+    /// padding (the notch is added above the pill separately).
+    private var contentSize: CGSize {
+        let full = size(for: state)
+        let inset = Self.pillInset * 2 + 24
+        return CGSize(width: max(full.width - inset, 0), height: max(full.height - inset, 0))
+    }
+
     /// Arriving out of the peek (see `TransferPopupPresentation.entranceOrigin`).
     private var grownFromPeek: Bool { presentation.entranceOrigin != nil && !reduceMotion }
 
@@ -461,16 +469,23 @@ struct TransferPopupView: View {
                 // separate surface, not merge with the pill.
                 GlassEffectContainer(spacing: 0) {
                 ZStack {
+                    // Laid out at the state's final size, never at the size
+                    // the shell happens to have mid-morph: the growing shell
+                    // uncovers it instead of reflowing it (centred text slid
+                    // sideways as the shell widened).
                     contentForState(state)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: contentSize.width, height: contentSize.height)
                         .id(stateKind)
                         .transition(reduceMotion ? .opacity : Self.stateTransition)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // Growing out of the peek, the black shell is there from the
                 // first frame (it continues the peek); the content comes in
-                // once the shell has room for it. (On the content, not the
-                // pill: the glass container ignores opacity on the pill.)
+                // once the shell has room for it, settling down from above
+                // like the island itself. (On the content, not the pill: the
+                // glass container ignores opacity on the pill.)
                 .opacity(contentIn ? 1 : 0)
+                .offset(y: contentIn || reduceMotion ? 0 : -8)
                 .blur(radius: contentIn ? 0 : 6)
                 .padding(12)
                 // The pill clips its content: while the shell shrinks, the
