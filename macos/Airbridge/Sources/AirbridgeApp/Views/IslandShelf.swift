@@ -308,8 +308,8 @@ struct IslandPeekView: View {
     private var glyphsShown: Bool { model.expanded && !model.opening }
     private var glyphAnimation: Animation {
         if reduceMotion { return .easeOut(duration: 0.15) }
-        if model.opening { return .easeIn(duration: 0.08) }
-        return glyphsShown ? .spring(duration: 0.36, bounce: 0).delay(0.1) : .easeIn(duration: 0.14)
+        if model.opening { return .easeOut(duration: 0.06) }
+        return glyphsShown ? .spring(duration: 0.2, bounce: 0).delay(0.04) : .easeOut(duration: 0.1)
     }
 
     var body: some View {
@@ -346,14 +346,14 @@ struct IslandPeekView: View {
         // The size's own animation sits right on the frame. (An .animation
         // further out only reaches what no inner one claims: put the opacity's
         // 0.03 s inside it and the growth became a one-frame jump.)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.16), value: model.expanded)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.24, bounce: 0.1), value: model.expanded)
         // (Clicks are taken by `PeekClickView`: a SwiftUI tap gesture does not
         // get the first click in a panel of an inactive app.)
         // Resting, nothing is drawn (a black shape over the notch would show
         // at its corners). Waking, it appears at once at the notch's own size,
         // hidden behind it, and grows out; going back, it fades as it lands.
         .opacity(model.expanded ? 1 : 0)
-        .animation(model.expanded ? .linear(duration: 0.03) : .easeIn(duration: 0.12).delay(0.2), value: model.expanded)
+        .animation(model.expanded ? .linear(duration: 0.03) : .easeOut(duration: 0.08).delay(0.12), value: model.expanded)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
@@ -684,7 +684,7 @@ final class IslandShelfTrigger {
             // is left showing), or up into the top edge without one.
             collapsingTo: slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: peek.width * 0.6, height: 0)
         )
-        hidePeek(after: .milliseconds(350))
+        hidePeek(after: .milliseconds(220))
     }
 
     private func startPolling() {
