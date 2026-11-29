@@ -595,8 +595,12 @@ struct TransferPopupView: View {
         // the status light, all on one ~0.3 s beat.
         // Keyed on the state KIND so progress ticks never restart it.
         .animation(reduceMotion ? .easeOut(duration: 0.2) : Self.stateSpring, value: stateKind)
-        // Drag-over: the shell opens up (and closes again) with a livelier spring.
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0.25), value: isTargeted)
+        // Drag-over: the idle island opens up (and closes again) with a
+        // livelier spring. On the shelf nothing changes size, and the drop
+        // itself (targeting ends as the file lands) must not bounce.
+        .animation(reduceMotion ? .easeOut(duration: 0.2)
+                   : (presentation.isShelfOpen ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0.25)),
+                   value: isTargeted)
         // Files ⇄ clipboard: the shell changes size and the content cross-fades.
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.22, bounce: 0), value: presentation.shelfTab)
         .onAppear {

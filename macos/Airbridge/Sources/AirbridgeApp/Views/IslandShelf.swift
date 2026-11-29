@@ -150,6 +150,12 @@ struct IslandShelfView: View {
 
     /// Files ⇄ clipboard: the leaving side blurs out as the other blurs in
     /// (plain cross-fade with Reduce Motion).
+    /// A new file (or the empty state) comes in: out of a soft blur, from
+    /// a hair smaller.
+    static let settle: AnyTransition = .opacity
+        .combined(with: .scale(scale: 0.94))
+        .combined(with: .blurTransition(radius: 6))
+
     private var tabTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .blurTransition(radius: 8))
     }
@@ -203,12 +209,13 @@ struct IslandShelfView: View {
                         .contentTransition(.opacity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(Self.settle)
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(store.items) { item in
                             ShelfTile(item: item, size: Self.thumbnail) { store.remove(item) }
-                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                .transition(.asymmetric(insertion: Self.settle, removal: .opacity))
                         }
                     }
                     // Room for the remove badges, which stick out of the
@@ -219,6 +226,7 @@ struct IslandShelfView: View {
                 }
                 .scrollIndicators(.never)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -229,7 +237,8 @@ struct IslandShelfView: View {
                 .padding(-4)
                 .opacity(isTargeted && !store.items.isEmpty ? 1 : 0)
         }
-        .animation(.snappy(duration: 0.25), value: store.items.map(\.id))
+        // A dropped file settles in: no overshoot, so nothing jumps.
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.26, bounce: 0), value: store.items.map(\.id))
     }
 
     // Clear (plain text) at the leading edge, Send (accent glass) at the
