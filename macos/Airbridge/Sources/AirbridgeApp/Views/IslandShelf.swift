@@ -11,17 +11,32 @@ enum IslandShelfSettings {
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
-    /// Height of the open shelf (the shell, without the notch inset). With
-    /// the clipboard beside the files, 30 pt more: four history rows.
-    static var shelfHeight: CGFloat { ClipboardHistory.isEnabled ? 264 : 234 }
-    /// With the clipboard history beside the files the shelf needs room for
-    /// two columns.
-    static let twoColumnWidth: CGFloat = 720
+    /// The files panel: the island's own width, 234 pt tall.
+    static let filesHeight: CGFloat = 234
+    /// The clipboard panel: narrower, and tall enough for four history rows.
+    static let clipboardSize = CGSize(width: 400, height: 264)
 
-    /// Width of the open shelf for the island width set by the user.
-    static func width(base: CGFloat) -> CGFloat {
-        ClipboardHistory.isEnabled ? max(base, twoColumnWidth) : base
+    /// Size of the open shelf showing `tab`, for the island width set by the user.
+    static func size(for tab: ShelfTab, base: CGFloat) -> CGSize {
+        switch tab {
+        case .files: return CGSize(width: base, height: filesHeight)
+        case .clipboard: return clipboardSize
+        }
     }
+
+    /// The tallest the shelf gets (the window is laid out for it).
+    static var maxHeight: CGFloat { ClipboardHistory.isEnabled ? clipboardSize.height : filesHeight }
+
+    /// The widest the shelf gets.
+    static func maxWidth(base: CGFloat) -> CGFloat {
+        ClipboardHistory.isEnabled ? max(base, clipboardSize.width) : base
+    }
+}
+
+/// The two halves of the shelf: hovering the notch's left side opens the
+/// files, its right side the clipboard history.
+enum ShelfTab: Equatable {
+    case files, clipboard
 }
 
 // MARK: - Shelf store
@@ -98,6 +113,7 @@ final class ShelfStore {
 
 struct IslandShelfView: View {
     let store: ShelfStore
+    let tab: ShelfTab
     let isConnected: Bool
     let isTargeted: Bool
     let onSend: () -> Void
@@ -109,37 +125,37 @@ struct IslandShelfView: View {
     static let rowSpacing: CGFloat = 10
     static let thumbnail: CGFloat = 64
     static let buttonHeight: CGFloat = 32
+    /// Height of the title row (the close button).
+    static let headerHeight: CGFloat = 28
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                header
-                files
-                footer
-            }
-            if showsClipboard {
-                // A hairline between the halves, from the first content row down.
-                Rectangle()
-                    .fill(Color.white.opacity(0.10))
-                    .frame(width: 1)
-                    .padding(.top, 28 + Self.rowSpacing)
+        ZStack(alignment: .topLeading) {
+            switch tab {
+            case .files:
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    header
+                    files
+                    footer
+                }
+                .transition(.opacity)
+            case .clipboard:
                 IslandClipboardColumn(history: ClipboardHistory.shared)
-                    .frame(width: IslandClipboardColumn.width)
+                    .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(Self.inset)
     }
 
-    private var showsClipboard: Bool { ClipboardHistory.isEnabled }
-
-    // Close first, as on a Mac window, then the title and the count.
+    // Close first, as on a Mac window, then the title and the count; the
+    // way over to the clipboard at the far end.
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            IslandIconButton(systemName: "xmark", label: L10n.close, size: 28) {
+            IslandIconButton(systemName: "xmark", label: L10n.close, size: Self.headerHeight) {
                 TransferPopup.shared.closeShelf()
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(showsClipboard ? L10n.shelfFilesTitle : L10n.shelfTitle)
+                Text(ClipboardHistory.isEnabled ? L10n.shelfFilesTitle : L10n.shelfTitle)
                     .font(.ab(.callout, weight: .semibold))
                 if !store.items.isEmpty {
                     Text(summary)
@@ -157,7 +173,13 @@ struct IslandShelfView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            if ClipboardHistory.isEnabled {
+                ShelfSwitchButton(title: L10n.clipboardHistoryTitle, systemImage: "list.clipboard") {
+                    TransferPopup.shared.showShelfTab(.clipboard)
+                }
+            }
         }
+        .frame(height: Self.headerHeight)
     }
 
     private var files: some View {
@@ -233,7 +255,7 @@ struct IslandShelfView: View {
 /// The shelf's text buttons, in the island's glass (as its round buttons):
 /// the system bordered / prominent styles turn grey in a panel of an inactive
 /// app and read as disabled.
-private struct ShelfCapsuleButton: View {
+struct ShelfCapsuleButton: View {
     let title: String
     let height: CGFloat
     var prominent = false
@@ -256,6 +278,26 @@ private struct ShelfCapsuleButton: View {
         )
         .opacity(enabled ? 1 : 0.45)
         .disabled(!enabled)
+    }
+}
+
+/// Over to the other half of the shelf: a small glass capsule in the title row.
+struct ShelfSwitchButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.ab(.footnote, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .frame(height: IslandShelfView.headerHeight)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 }
 
@@ -303,6 +345,9 @@ final class IslandPeekModel {
     var expanded = false
     /// The shelf is growing out of the peek: its glyphs step aside first.
     var opening = false
+    /// The side under the pointer, with the clipboard history on: that
+    /// wing is lit and a click (or a short rest) opens its panel.
+    var side: ShelfTab?
 }
 
 /// What hovering over the notch shows: the black notch grows a few points to
@@ -315,7 +360,9 @@ struct IslandPeekView: View {
     let notchSize: CGSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let wing: CGFloat = 30
+    /// Room on each side of the notch. With the clipboard history the left
+    /// wing holds the tray and the count side by side.
+    static var wing: CGFloat { ClipboardHistory.isEnabled ? 46 : 30 }
     static let pillSize = CGSize(width: 140, height: 26)
 
     static func expandedSize(notch: CGSize) -> CGSize {
@@ -327,6 +374,19 @@ struct IslandPeekView: View {
     }
 
     private var hasNotch: Bool { notchSize.width > 0 }
+
+    /// One wing's glyph, lit while the pointer is on its side.
+    private func wingGlyph<Content: View>(_ side: ShelfTab, @ViewBuilder content: () -> Content) -> some View {
+        let lit = model.side == side
+        return content()
+            .foregroundStyle(lit ? Color.white : Color(white: 0.62))
+            .padding(.horizontal, 7)
+            .frame(height: max((hasNotch ? notchSize.height : Self.pillSize.height) - 8, 18))
+            .background {
+                Capsule().fill(Color.white.opacity(lit ? 0.16 : 0))
+            }
+            .animation(.easeOut(duration: 0.12), value: lit)
+    }
     private var glyphsShown: Bool { model.expanded && !model.opening }
     private var glyphAnimation: Animation {
         if reduceMotion { return .easeOut(duration: 0.15) }
@@ -341,17 +401,33 @@ struct IslandPeekView: View {
         ZStack(alignment: .top) {
             IslandShape(bottomRadius: hasNotch ? 12 : 13, earRadius: hasNotch ? 8 : 6)
                 .fill(Color.black)
-            HStack(spacing: 6) {
-                Image(systemName: "tray")
-                // With a notch the two sit in the wings on either side of it.
-                if hasNotch { Spacer(minLength: 0) }
-                if !store.items.isEmpty {
-                    Text("\(store.items.count)").monospacedDigit()
+            Group {
+                if ClipboardHistory.isEnabled {
+                    HStack(spacing: 0) {
+                        wingGlyph(.files) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "tray")
+                                if !store.items.isEmpty {
+                                    Text("\(store.items.count)").monospacedDigit()
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        wingGlyph(.clipboard) { Image(systemName: "list.clipboard") }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "tray")
+                        // With a notch the two sit in the wings on either side of it.
+                        if hasNotch { Spacer(minLength: 0) }
+                        if !store.items.isEmpty {
+                            Text("\(store.items.count)").monospacedDigit()
+                        }
+                    }
                 }
             }
-            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Color(white: 0.78))
-            .padding(.horizontal, hasNotch ? 10 : 0)
+            .padding(.horizontal, hasNotch ? (ClipboardHistory.isEnabled ? 4 : 10) : (ClipboardHistory.isEnabled ? 4 : 0))
             .frame(height: hasNotch ? notchSize.height : full.height)
             .frame(maxWidth: .infinity)
             // The glyphs come down from the top edge, the way the shape
@@ -410,8 +486,9 @@ private final class TopEdgePanel: NSPanel {
 /// visible and nothing takes clicks: the monitors only read the pointer.
 /// Hover over the notch (or the top-edge strip on a screen without one) for
 /// 60 ms → the peek; a click on it (or on the notch before it shows) → the
-/// shelf. A file dragged there opens the
-/// shelf at once. Over a full-screen app (see `isUsable`) the shelf stays away.
+/// shelf. With the clipboard history on, the notch has two sides: the left
+/// opens the files, the right the clipboard, on a click or after a short
+/// rest. A file dragged there opens the files at once. Over a full-screen app (see `isUsable`) the shelf stays away.
 @MainActor
 final class IslandShelfTrigger {
     static let shared = IslandShelfTrigger()
@@ -437,6 +514,17 @@ final class IslandShelfTrigger {
     private var pollTimer: Timer?
     private var dragChangeCount = 0
     private var isFileDrag = false
+    /// While the peek shows: the side under the pointer and since when (a
+    /// short rest on one side opens its panel).
+    private var restingSide: ShelfTab?
+    /// A dragged file shaken anywhere on screen calls up the basket.
+    private var shake = DragShakeDetector()
+    private var restingSince = Date.distantPast
+    /// While the shelf is open: the pointer back over the notch switches it
+    /// to the side it is on.
+    private var shelfTimer: Timer?
+    /// Resting this long on one side of the peek opens that side's panel.
+    static let restToOpen: TimeInterval = 0.3
 
     private init() {}
 
@@ -471,6 +559,8 @@ final class IslandShelfTrigger {
         hoverTask?.cancel()
         hoverTask = nil
         stopPolling()
+        shelfTimer?.invalidate()
+        shelfTimer = nil
         peekSlot = nil
         for slot in slots { slot.panel.orderOut(nil) }
         slots.removeAll()
@@ -592,7 +682,7 @@ final class IslandShelfTrigger {
         let hosting = NSHostingView(rootView: IslandPeekView(model: slot.model, store: ShelfStore.shared, notchSize: notch))
         let click = PeekClickView { [weak self, weak slot] in
             guard let self, let slot else { return }
-            self.openShelf(from: slot)
+            self.openShelf(from: slot, tab: self.side(of: slot, at: NSEvent.mouseLocation))
         }
         click.frame = NSRect(origin: .zero, size: frame.size)
         hosting.frame = click.bounds
@@ -612,6 +702,7 @@ final class IslandShelfTrigger {
         case .leftMouseDown:
             dragChangeCount = NSPasteboard(name: .drag).changeCount
             isFileDrag = false
+            shake.reset()
             // A click on the notch opens the shelf straight away, without
             // waiting for the peek (until it shows, the panel lets clicks
             // through and they would reach the menu bar). A visible peek
@@ -619,9 +710,11 @@ final class IslandShelfTrigger {
             guard peekSlot == nil, !TransferPopup.shared.isShowing,
                   let slot = slot(containing: point), Self.contains(hoverZone(slot), point),
                   isUsable(slot) else { return }
-            openShelf(from: slot)
+            openShelf(from: slot, tab: side(of: slot, at: point))
         case .leftMouseUp:
             isFileDrag = false
+            shake.reset()
+            IslandBasket.shared.dragEnded()
         case .leftMouseDragged:
             if !isFileDrag {
                 let pasteboard = NSPasteboard(name: .drag)
@@ -630,9 +723,15 @@ final class IslandShelfTrigger {
                     isFileDrag = true
                 }
             }
-            guard isFileDrag, let slot = slot(containing: point), Self.contains(dragZone(slot), point) else { return }
+            guard isFileDrag else { return }
+            if IslandBasket.isEnabled, !IslandBasket.shared.isShowing,
+               shake.feed(x: point.x, at: ProcessInfo.processInfo.systemUptime) {
+                IslandBasket.shared.show(at: point)
+                return
+            }
+            guard let slot = slot(containing: point), Self.contains(dragZone(slot), point) else { return }
             guard !TransferPopup.shared.isShelfOpen, isUsable(slot) else { return }
-            openShelf(from: slot)
+            openShelf(from: slot, tab: .files)
         case .mouseMoved:
             guard peekSlot == nil else { return }  // the poll owns a visible peek
             guard !TransferPopup.shared.isShowing,
@@ -663,8 +762,16 @@ final class IslandShelfTrigger {
         }
     }
 
+    /// The half of the notch the pointer is over (the files on the left,
+    /// the clipboard on the right).
+    private func side(of slot: ScreenSlot, at point: CGPoint) -> ShelfTab {
+        guard ClipboardHistory.isEnabled else { return .files }
+        return point.x < slot.screen.frame.midX ? .files : .clipboard
+    }
+
     private func showPeek(_ slot: ScreenSlot) {
         peekSlot = slot
+        restingSide = nil
         slot.panel.ignoresMouseEvents = false
         slot.model.expanded = true
         startPolling()
@@ -675,6 +782,7 @@ final class IslandShelfTrigger {
         peekSlot = nil
         stopPolling()
         slot.panel.ignoresMouseEvents = true
+        slot.model.side = nil
         if delay == .zero {
             slot.model.expanded = false
         } else {
@@ -692,7 +800,7 @@ final class IslandShelfTrigger {
         }
     }
 
-    private func openShelf(from slot: ScreenSlot) {
+    private func openShelf(from slot: ScreenSlot, tab: ShelfTab) {
         hoverTask?.cancel()
         hoverTask = nil
         // The shelf grows out of the peek's shape (or, for a drag that did
@@ -701,12 +809,35 @@ final class IslandShelfTrigger {
         let peek = IslandPeekView.expandedSize(notch: slot.notchSize)
         TransferPopup.shared.showShelf(
             on: slot.screen,
+            tab: tab,
             growingFrom: peek,
             // Closing goes back into the notch itself (behind it, so nothing
             // is left showing), or up into the top edge without one.
             collapsingTo: slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: peek.width * 0.6, height: 0)
         )
         hidePeek(after: .milliseconds(220))
+        startShelfWatch()
+    }
+
+    private func startShelfWatch() {
+        shelfTimer?.invalidate()
+        guard ClipboardHistory.isEnabled else { return }
+        let timer = Timer(timeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchShelf() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        shelfTimer = timer
+    }
+
+    private func watchShelf() {
+        guard TransferPopup.shared.isShelfOpen else {
+            shelfTimer?.invalidate()
+            shelfTimer = nil
+            return
+        }
+        let point = NSEvent.mouseLocation
+        guard let slot = slot(containing: point), Self.contains(hoverZone(slot), point) else { return }
+        TransferPopup.shared.showShelfTab(side(of: slot, at: point))
     }
 
     private func startPolling() {
@@ -725,8 +856,21 @@ final class IslandShelfTrigger {
 
     private func poll() {
         guard let slot = peekSlot else { return stopPolling() }
-        if TransferPopup.shared.isShowing || !Self.contains(peekRect(slot), NSEvent.mouseLocation) {
+        let point = NSEvent.mouseLocation
+        if TransferPopup.shared.isShowing || !Self.contains(peekRect(slot), point) {
             hidePeek()
+            return
+        }
+        guard ClipboardHistory.isEnabled else { return }
+        // Two wings, two panels: the lit side follows the pointer, and a
+        // short rest on one side opens it (a click opens it at once).
+        let side = side(of: slot, at: point)
+        if side != restingSide {
+            restingSide = side
+            restingSince = Date()
+            slot.model.side = side
+        } else if Date().timeIntervalSince(restingSince) >= Self.restToOpen, isUsable(slot) {
+            openShelf(from: slot, tab: side)
         }
     }
 }

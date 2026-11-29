@@ -25,6 +25,8 @@ final class TransferPopupPresentation {
     /// The island shows the file shelf (opened from the peek, by a drag or by
     /// the shortcut). Outranked only by a call and an incoming offer.
     var isShelfOpen: Bool = false
+    /// Which half of the shelf is showing: the files or the clipboard history.
+    var shelfTab: ShelfTab = .files
     /// Size of the shape the island grows out of on arrival (the peek), or
     /// nil for the usual entrance.
     var entranceOrigin: CGSize?
@@ -59,6 +61,8 @@ final class IslandDropView: NSView {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard !fileURLs(sender).isEmpty else { return [] }
         presentation.isDropTargeted = true
+        // A file over the open clipboard: the shelf turns to the files.
+        if presentation.isShelfOpen { presentation.shelfTab = .files }
         return .copy
     }
 
@@ -222,13 +226,18 @@ struct TransferPopupView: View {
         case .captureWaiting:
             return CGSize(width: w * 0.88, height: h * 0.90)
         case .shelf:
-            return CGSize(width: IslandShelfSettings.width(base: w), height: IslandShelfSettings.shelfHeight)
+            return IslandShelfSettings.size(for: presentation.shelfTab, base: w)
         }
     }
 
     /// Height the window is laid out for: the tallest state the island can take.
     static func layoutHeight(islandHeight: Double) -> CGFloat {
-        IslandShelfSettings.isEnabled ? max(islandHeight, IslandShelfSettings.shelfHeight) : islandHeight
+        IslandShelfSettings.isEnabled ? max(islandHeight, IslandShelfSettings.maxHeight) : islandHeight
+    }
+
+    /// Width the window is laid out for: the widest state.
+    static func layoutWidth(islandWidth: Double) -> CGFloat {
+        IslandShelfSettings.isEnabled ? IslandShelfSettings.maxWidth(base: islandWidth) : islandWidth
     }
 
     private var state: TransferPopupState {
@@ -351,7 +360,10 @@ struct TransferPopupView: View {
     private var glassShell: some View {
         GeometryReader { geo in
             let h = max(geo.size.height, 1)
-            let solid = min(0.9, (notchInset + 18) / h)
+            // Opaque only as far as the notch itself; the veil has thinned
+            // by the time the pill (and its buttons) starts, 16 pt lower.
+            let solid = min(0.8, max(notchInset, 8) / h)
+            let thinned = min(0.9, solid + Self.pillInset / h)
             ZStack {
                 Color.clear
                     .glassEffect(.regular, in: Self.islandShape)
@@ -360,7 +372,7 @@ struct TransferPopupView: View {
                         stops: [
                             .init(color: .black, location: 0),
                             .init(color: .black, location: solid),
-                            .init(color: .black.opacity(0.62), location: solid + (1 - solid) * 0.4),
+                            .init(color: .black.opacity(0.62), location: thinned),
                             .init(color: .black.opacity(0.18), location: 1),
                         ],
                         startPoint: .top, endPoint: .bottom
@@ -431,6 +443,7 @@ struct TransferPopupView: View {
         case .shelf:
             IslandShelfView(
                 store: ShelfStore.shared,
+                tab: presentation.shelfTab,
                 isConnected: connectionService.isConnected,
                 isTargeted: isTargeted
             ) {
@@ -573,7 +586,7 @@ struct TransferPopupView: View {
         // TOP-align (not center) so the island's top edge stays pinned to the
         // screen edge / notch; the extra room spills to the bottom and sides.
         .frame(
-            width: islandWidth + Self.windowPadding * 2,
+            width: Self.layoutWidth(islandWidth: islandWidth) + Self.windowPadding * 2,
             height: Self.layoutHeight(islandHeight: islandHeight) + notchInset + Self.windowPadding * 2,
             alignment: .top
         )
@@ -584,6 +597,8 @@ struct TransferPopupView: View {
         .animation(reduceMotion ? .easeOut(duration: 0.2) : Self.stateSpring, value: stateKind)
         // Drag-over: the shell opens up (and closes again) with a livelier spring.
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0.25), value: isTargeted)
+        // Files ⇄ clipboard: the shell changes size and the content cross-fades.
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.22, bounce: 0), value: presentation.shelfTab)
         .onAppear {
             // Popup just became visible — kick off the spring-in animation
             // from inside the view (this is the canonical SwiftUI pattern;
@@ -1306,7 +1321,9 @@ final class TransferPopup {
     /// to Finder for a file must not put it away.
     /// `growingFrom`: the size of the shape it grows out of (the peek), so
     /// the shelf continues it instead of appearing over it.
-    func showShelf(on screen: NSScreen?, growingFrom origin: CGSize? = nil, collapsingTo collapse: CGSize? = nil) {
+    func showShelf(on screen: NSScreen?, tab: ShelfTab? = nil, growingFrom origin: CGSize? = nil, collapsingTo collapse: CGSize? = nil) {
+        if let tab { presentation.shelfTab = ClipboardHistory.isEnabled ? tab : .files }
+        if !ClipboardHistory.isEnabled { presentation.shelfTab = .files }
         if !isVisible {
             presentation.entranceOrigin = origin
             presentation.collapseSize = collapse
@@ -1316,6 +1333,27 @@ final class TransferPopup {
         presentation.isShelfOpen = true
         cancelIdleAutoHide()
     }
+
+    /// The shelf's files can go: something on it and a phone to take them.
+    var canSendShelf: Bool { connectionService?.isConnected == true && !ShelfStore.shared.items.isEmpty }
+
+    /// Sends the shelf as one batch from outside the island (the basket);
+    /// the island comes up to follow the transfer.
+    func sendShelf() {
+        guard let fileTransferService, canSendShelf else { return }
+        presentation.isShelfOpen = false
+        ShelfStore.shared.sendAll(using: fileTransferService)
+        let pointer = NSEvent.mouseLocation
+        show(on: NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) })
+    }
+
+    /// Switches the open shelf between the files and the clipboard.
+    func showShelfTab(_ tab: ShelfTab) {
+        guard isShelfOpen, ClipboardHistory.isEnabled || tab == .files, presentation.shelfTab != tab else { return }
+        presentation.shelfTab = tab
+    }
+
+    var shelfTab: ShelfTab { presentation.shelfTab }
 
     /// The shelf's ✕.
     func closeShelf() {
@@ -1346,7 +1384,7 @@ final class TransferPopup {
             // With the shelf on, a drop lands on the shelf; sending is its button.
             if IslandShelfSettings.isEnabled {
                 ShelfStore.shared.add(urls)
-                self?.showShelf(on: nil)
+                self?.showShelf(on: nil, tab: .files)
                 return
             }
             guard connectionService?.isConnected == true else { return }
@@ -1496,8 +1534,8 @@ final class TransferPopup {
         // can render without being clipped at the window edges. The SwiftUI
         // body pads by `windowPadding` on each side to center the pill.
         let padding = TransferPopupView.windowPadding
-        // Laid out for the widest state: the shelf with two columns.
-        let layoutWidth = IslandShelfSettings.isEnabled ? IslandShelfSettings.width(base: islandWidth) : islandWidth
+        // Laid out for the widest state.
+        let layoutWidth = TransferPopupView.layoutWidth(islandWidth: islandWidth)
         let width = layoutWidth + padding * 2
         let height = pillHeight + padding * 2
 

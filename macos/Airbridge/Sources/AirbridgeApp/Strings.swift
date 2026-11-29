@@ -84,10 +84,16 @@ enum L10n {
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) wpisy" }
         return "\(n) wpisów"
     }
+    static var basketDropHere: String { isPL ? "Upuść tutaj" : "Drop Here" }
+    static var basketSetting: String { isPL ? "Koszyk po potrząśnięciu plikiem" : "Basket on shaking a file" }
+    static var basketSettingCaption: String {
+        isPL ? "Potrząśnij przeciąganym plikiem w dowolnym miejscu ekranu, aby odłożyć go na półkę"
+             : "Shake a dragged file anywhere on screen to put it on the shelf"
+    }
     static var clipboardHistorySetting: String { isPL ? "Historia schowka na wyspie" : "Clipboard history on the island" }
     static var clipboardHistorySettingCaption: String {
-        isPL ? "Ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci"
-             : "The last 20 items from the Mac and the phone, kept in memory only"
+        isPL ? "Prawa strona notcha otwiera ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci"
+             : "The right side of the notch opens the last 20 items from the Mac and the phone, kept in memory only"
     }
     static var clipboardPrivacyFooter: String {
         isPL ? "Treści, które menedżery haseł oznaczają jako poufne, nie trafiają do historii ani na telefon."

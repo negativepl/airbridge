@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The clipboard half of the open shelf: recent copies from the Mac and
+/// The clipboard side of the open shelf: recent copies from the Mac and
 /// arrivals from the phone. A click copies an entry (and, through the
 /// ordinary clipboard sync, puts it on the phone); a drag takes it into
 /// another app.
@@ -10,7 +10,6 @@ struct IslandClipboardColumn: View {
     let history: ClipboardHistory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let width: CGFloat = 340
     static let rowHeight: CGFloat = 30
 
     var body: some View {
@@ -21,20 +20,29 @@ struct IslandClipboardColumn: View {
         }
     }
 
+    // Mirrors the files' title row: the way back to the files at the
+    // leading end, the title, the count and the close button at the far end.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(L10n.clipboardHistoryTitle)
-                .font(.ab(.callout, weight: .semibold))
-            if !history.entries.isEmpty {
-                Text(L10n.clipboardHistoryCount(history.entries.count))
-                    .font(.ab(.footnote, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
+        HStack(alignment: .center, spacing: 10) {
+            ShelfSwitchButton(title: L10n.shelfFilesTitle, systemImage: "tray") {
+                TransferPopup.shared.showShelfTab(.files)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(L10n.clipboardHistoryTitle)
+                    .font(.ab(.callout, weight: .semibold))
+                if !history.entries.isEmpty {
+                    Text(L10n.clipboardHistoryCount(history.entries.count))
+                        .font(.ab(.footnote, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+            }
+            IslandIconButton(systemName: "xmark", label: L10n.close, size: IslandShelfView.headerHeight) {
+                TransferPopup.shared.closeShelf()
+            }
         }
-        // Same height as the files' title row (its close button is 28 pt).
-        .frame(height: 28)
+        .frame(height: IslandShelfView.headerHeight)
     }
 
     private var list: some View {

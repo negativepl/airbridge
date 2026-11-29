@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage("clipboardReceipt") private var clipboardReceipt = true
     @AppStorage(IslandShelfSettings.enabledKey) private var shelfEnabled = true
     @AppStorage(ClipboardHistory.enabledKey) private var clipboardHistoryEnabled = true
+    @AppStorage(IslandBasket.enabledKey) private var basketEnabled = true
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
     @AppStorage("showInDock") private var showInDock = false
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
@@ -286,7 +287,10 @@ struct SettingsView: View {
             Toggle(L10n.shelfSetting, isOn: $shelfEnabled)
                 .onChange(of: shelfEnabled) { _, enabled in
                     IslandShelfTrigger.shared.refresh()
-                    if !enabled { ClipboardHistory.shared.clear() }
+                    if !enabled {
+                        ClipboardHistory.shared.clear()
+                        IslandBasket.shared.hide()
+                    }
                 }
             Toggle(isOn: $clipboardHistoryEnabled) {
                 Text(L10n.clipboardHistorySetting)
@@ -296,6 +300,16 @@ struct SettingsView: View {
             .onChange(of: clipboardHistoryEnabled) { _, enabled in
                 // Off means gone, not hidden: nothing is kept that is not shown.
                 if !enabled { ClipboardHistory.shared.clear() }
+                // The notch's wings change with it.
+                IslandShelfTrigger.shared.refresh()
+            }
+            Toggle(isOn: $basketEnabled) {
+                Text(L10n.basketSetting)
+                Text(L10n.basketSettingCaption)
+            }
+            .disabled(!shelfEnabled)
+            .onChange(of: basketEnabled) { _, enabled in
+                if !enabled { IslandBasket.shared.hide() }
             }
             LabeledContent(L10n.isPL ? "Dostęp do Dostępności" : "Accessibility Access") {
                 HStack(spacing: 10) {

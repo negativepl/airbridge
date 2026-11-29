@@ -10,7 +10,8 @@ import QuartzCore
 ///
 ///     swift scripts/island.swift rec:<name>:<ms>      # top centre, 60 fps
 ///     swift scripts/island.swift add:/path/to/file    # put a file on the shelf
-///     swift scripts/island.swift open                 # open the shelf
+///     swift scripts/island.swift open | open:clip     # open the shelf (files / clipboard)
+///     swift scripts/island.swift basket:x:y           # the shake basket at a point (top-left)
 ///     swift scripts/island.swift sim:transfer|sim:failed   # fake island states
 ///     swift scripts/island.swift clip:phone:<text>    # a history entry as if from the phone
 ///     swift scripts/island.swift mouse:glide:x1:y1:x2:y2:ms   # top-left points
@@ -41,7 +42,16 @@ enum IslandDebugRecorder {
         if argument.hasPrefix("add:") {
             ShelfStore.shared.add([URL(fileURLWithPath: String(argument.dropFirst(4)))])
         } else if argument == "open" {
-            TransferPopup.shared.showShelf(on: NSScreen.main)
+            TransferPopup.shared.showShelf(on: NSScreen.main, tab: .files)
+        } else if argument == "open:clip" {
+            TransferPopup.shared.showShelf(on: NSScreen.main, tab: .clipboard)
+        } else if argument.hasPrefix("basket:") {
+            // basket:x:y, top-left points like the mouse commands.
+            let parts = argument.split(separator: ":").dropFirst().compactMap { Double($0) }
+            guard parts.count == 2, let screen = NSScreen.screens.first else { return }
+            IslandBasket.shared.show(at: CGPoint(x: parts[0], y: screen.frame.maxY - parts[1]))
+        } else if argument == "basket-off" {
+            IslandBasket.shared.hide()
         } else if argument == "send" {
             TransferPopup.shared.debugSendShelf()
         } else if argument.hasPrefix("sim:") {
