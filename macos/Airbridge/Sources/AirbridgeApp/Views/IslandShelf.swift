@@ -12,9 +12,9 @@ enum IslandShelfSettings {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
     /// The files panel: the island's own width, 234 pt tall.
-    static let filesHeight: CGFloat = 234
+    static let filesHeight: CGFloat = 194
     /// The clipboard panel: narrower, and tall enough for four history rows.
-    static let clipboardSize = CGSize(width: 400, height: 264)
+    static let clipboardSize = CGSize(width: 400, height: 224)
 
     /// Size of the open shelf showing `tab`, for the island width set by the user.
     static func size(for tab: ShelfTab, base: CGFloat) -> CGSize {
@@ -126,17 +126,35 @@ struct IslandShelfView: View {
     static let rowSpacing: CGFloat = 10
     static let thumbnail: CGFloat = 64
     static let buttonHeight: CGFloat = 32
-    /// Height of the title row (the close button).
-    static let headerHeight: CGFloat = 28
+    /// Height of the toolbar row (its round buttons).
+    static let headerHeight: CGFloat = 30
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             switch tab {
             case .files:
                 VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                    header
+                    ShelfToolbar(tab: .files) {
+                        // Shown only while something stops sending.
+                        if !isConnected {
+                            Image(systemName: "iphone.slash")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: Self.headerHeight, height: Self.headerHeight)
+                                .help(L10n.noDeviceConnected)
+                                .accessibilityLabel(L10n.noDeviceConnected)
+                        }
+                        IslandIconButton(systemName: "trash", label: L10n.shelfClear, size: Self.headerHeight) {
+                            store.clear()
+                        }
+                        .disabled(store.items.isEmpty)
+                        .opacity(store.items.isEmpty ? 0.4 : 1)
+                        IslandIconButton(systemName: "paperplane.fill", label: L10n.shelfSend, size: Self.headerHeight,
+                                         prominent: canSend, action: onSend)
+                            .disabled(!canSend)
+                            .opacity(canSend ? 1 : 0.4)
+                    }
                     files
-                    footer
                 }
                 .transition(tabTransition)
             case .clipboard:
@@ -160,40 +178,7 @@ struct IslandShelfView: View {
         reduceMotion ? .opacity : .opacity.combined(with: .blurTransition(radius: 8))
     }
 
-    // Close first, as on a Mac window, then the title and the count; the
-    // way over to the clipboard at the far end.
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            IslandIconButton(systemName: "xmark", label: L10n.close, size: Self.headerHeight) {
-                TransferPopup.shared.closeShelf()
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(ClipboardHistory.isEnabled ? L10n.shelfFilesTitle : L10n.shelfTitle)
-                    .font(.ab(.callout, weight: .semibold))
-                if !store.items.isEmpty {
-                    Text(summary)
-                        .font(.ab(.footnote, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                }
-            }
-            Spacer(minLength: 8)
-            // Status on the right of the title row: the button row has no
-            // room for it.
-            if !isConnected {
-                Label(L10n.noDeviceConnected, systemImage: "iphone.slash")
-                    .font(.ab(.footnote, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if ClipboardHistory.isEnabled {
-                ShelfSwitchButton(title: L10n.clipboardHistoryTitle, systemImage: "list.clipboard") {
-                    TransferPopup.shared.showShelfTab(.clipboard)
-                }
-            }
-        }
-        .frame(height: Self.headerHeight)
-    }
+    private var canSend: Bool { !store.items.isEmpty && isConnected }
 
     private var files: some View {
         ZStack {
@@ -243,32 +228,6 @@ struct IslandShelfView: View {
         // A dropped file settles in: no overshoot, so nothing jumps.
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.26, bounce: 0), value: store.items.map(\.id))
     }
-
-    // Clear (plain text) at the leading edge, Send (accent glass) at the
-    // trailing one, vertically centred. Clear sits
-    // away from the close button: one empties the shelf, the other puts it
-    // away with its files.
-    private var footer: some View {
-        let canSend = !store.items.isEmpty && isConnected
-        return HStack(alignment: .center, spacing: 10) {
-            // Plain text: a secondary action must not weigh as much as Send.
-            if !store.items.isEmpty {
-                Button(L10n.shelfClear) { store.clear() }
-                    .buttonStyle(.plain)
-                    .font(.ab(.subheadline, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(height: Self.buttonHeight)
-                    .contentShape(Rectangle())
-            }
-            Spacer(minLength: 8)
-            ShelfCapsuleButton(title: L10n.shelfSend, height: Self.buttonHeight, prominent: true, enabled: canSend, action: onSend)
-        }
-    }
-
-    private var summary: String {
-        let size = ByteCountFormatter.string(fromByteCount: store.totalSize, countStyle: .file)
-        return "\(L10n.filesCount(store.items.count)), \(size)"
-    }
 }
 
 /// The shelf's text buttons, in the island's glass (as its round buttons):
@@ -300,23 +259,35 @@ struct ShelfCapsuleButton: View {
     }
 }
 
-/// Over to the other half of the shelf: a small glass capsule in the title row.
-struct ShelfSwitchButton: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
+/// The shelf's one row of controls, round glass buttons only: close and
+/// the two halves (files, clipboard; the one showing is tinted) on the
+/// leading side, the half's own actions on the trailing one.
+struct ShelfToolbar<Actions: View>: View {
+    let tab: ShelfTab
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.ab(.footnote, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .frame(height: IslandShelfView.headerHeight)
-                .contentShape(Capsule())
+        HStack(alignment: .center, spacing: 8) {
+            IslandIconButton(systemName: "xmark", label: L10n.close, size: IslandShelfView.headerHeight) {
+                TransferPopup.shared.closeShelf()
+            }
+            if ClipboardHistory.isEnabled {
+                // A small gap sets close apart from the switch.
+                tabButton(.files, systemImage: "tray", label: L10n.shelfFilesTitle)
+                    .padding(.leading, 4)
+                tabButton(.clipboard, systemImage: "list.clipboard", label: L10n.clipboardHistoryTitle)
+            }
+            Spacer(minLength: 8)
+            actions
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(height: IslandShelfView.headerHeight)
+    }
+
+    private func tabButton(_ target: ShelfTab, systemImage: String, label: String) -> some View {
+        IslandIconButton(systemName: systemImage, label: label, size: IslandShelfView.headerHeight,
+                         selected: tab == target) {
+            if tab != target { TransferPopup.shared.showShelfTab(target) }
+        }
     }
 }
 

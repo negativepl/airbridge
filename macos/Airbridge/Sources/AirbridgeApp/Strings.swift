@@ -69,7 +69,6 @@ enum L10n {
     static var shelfFilesTitle: String { isPL ? "Pliki" : "Files" }
     static var clipboardHistoryTitle: String { isPL ? "Schowek" : "Clipboard" }
     static var clipboardHistoryEmpty: String { isPL ? "Skopiowane teksty i obrazy pojawią się tutaj" : "Copied text and images appear here" }
-    static var clipboardHistoryHint: String { isPL ? "Kliknij, aby skopiować" : "Click to copy" }
     static var clipboardHistoryCopy: String { isPL ? "Kopiuj" : "Copy" }
     static var clipboardHistoryCurrent: String { isPL ? "Obecnie w schowku" : "Currently on the clipboard" }
     static var clipboardHistoryFromMac: String { isPL ? "Z Maca" : "From the Mac" }

@@ -14,35 +14,15 @@ struct IslandClipboardColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: IslandShelfView.rowSpacing) {
-            header
-            list
-            footer
-        }
-    }
-
-    // Mirrors the files' title row: the way back to the files at the
-    // leading end, the title, the count and the close button at the far end.
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            ShelfSwitchButton(title: L10n.shelfFilesTitle, systemImage: "tray") {
-                TransferPopup.shared.showShelfTab(.files)
-            }
-            Spacer(minLength: 8)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L10n.clipboardHistoryTitle)
-                    .font(.ab(.callout, weight: .semibold))
-                if !history.entries.isEmpty {
-                    Text(L10n.clipboardHistoryCount(history.entries.count))
-                        .font(.ab(.footnote, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
+            ShelfToolbar(tab: .clipboard) {
+                IslandIconButton(systemName: "trash", label: L10n.shelfClear, size: IslandShelfView.headerHeight) {
+                    withAnimation(.easeOut(duration: 0.15)) { history.clear() }
                 }
+                .disabled(history.entries.isEmpty)
+                .opacity(history.entries.isEmpty ? 0.4 : 1)
             }
-            IslandIconButton(systemName: "xmark", label: L10n.close, size: IslandShelfView.headerHeight) {
-                TransferPopup.shared.closeShelf()
-            }
+            list
         }
-        .frame(height: IslandShelfView.headerHeight)
     }
 
     private var list: some View {
@@ -89,27 +69,6 @@ struct IslandClipboardColumn: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.24, bounce: 0), value: history.entries.map(\.id))
-    }
-
-    private var footer: some View {
-        HStack(alignment: .center, spacing: 10) {
-            if !history.entries.isEmpty {
-                Button(L10n.shelfClear) {
-                    withAnimation(.easeOut(duration: 0.15)) { history.clear() }
-                }
-                .buttonStyle(.plain)
-                .font(.ab(.subheadline, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(height: IslandShelfView.buttonHeight)
-                .contentShape(Rectangle())
-                Spacer(minLength: 8)
-                Text(L10n.clipboardHistoryHint)
-                    .font(.ab(.footnote, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(height: IslandShelfView.buttonHeight)
     }
 }
 

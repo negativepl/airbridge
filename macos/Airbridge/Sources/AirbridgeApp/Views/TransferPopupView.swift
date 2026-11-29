@@ -203,6 +203,8 @@ struct TransferPopupView: View {
     /// Leaving: the shell is being drawn back into the notch (its real size
     /// and corners animate to the notch's; nothing fades).
     @State private var collapsing = false
+    /// Leaving: the width has gone to the notch's (ahead of the height).
+    @State private var collapsingWidth = false
     /// The last state shown before leaving began.
     @State private var heldState: TransferPopupState?
     private var isTargeted: Bool { presentation.isDropTargeted }
@@ -362,13 +364,21 @@ struct TransferPopupView: View {
     /// peek (it starts at the peek's size) and going back (it ends at the
     /// notch's). Heights here are below the notch; the frame adds it.
     private var shellSize: CGSize {
+        var size = openShellSize
+        // Going back into the notch: width and height on their own beats
+        // (see onChange of isExiting).
+        if let target = presentation.collapseSize {
+            if collapsingWidth { size.width = target.width }
+            if collapsing { size.height = max(target.height - notchInset, 0) }
+        }
+        return size
+    }
+
+    private var openShellSize: CGSize {
         let full = size(for: state)
         // Growing out of the peek (and back into the notch) the shell's real
         // size animates, not a scale; `grown` is flipped in withAnimation by
         // the view itself (onAppear / onChange of isExiting).
-        if collapsing, let target = presentation.collapseSize {
-            return CGSize(width: target.width, height: max(target.height - notchInset, 0))
-        }
         guard grownFromPeek, !grown else { return full }
         if let origin = presentation.entranceOrigin {
             return CGSize(width: origin.width, height: max(origin.height - notchInset, 0))
@@ -693,7 +703,13 @@ struct TransferPopupView: View {
             // Starts briskly and keeps its speed to the end: an ease-out
             // tail would leave a sliver crawling under the notch; the last
             // stretch happens behind it anyway.
-            withAnimation(.timingCurve(0.3, 0, 0.6, 0.85, duration: 0.22)) { collapsing = true }
+            // The width reaches the notch's ahead of the height, so the shell
+            // never sits on the menu bar wider than the notch, and the
+            // height goes on into it. The open shelf travels further and
+            // gets a little longer than a notice.
+            let long = presentation.isShelfOpen
+            withAnimation(.timingCurve(0.32, 0, 0.2, 1, duration: long ? 0.24 : 0.2)) { collapsingWidth = true }
+            withAnimation(.timingCurve(0.4, 0, 0.6, 0.92, duration: long ? 0.32 : 0.26)) { collapsing = true }
         }
         .onChange(of: presentation.isDropTargeted) { _, targeted in
             // While a file is hovering over the drop zone, suppress the
@@ -1149,6 +1165,9 @@ struct IslandIconButton: View {
     var tint: Color? = nil
     /// Wiggles its symbol on repeat, like a ringing phone (off with Reduce Motion).
     var ringing: Bool = false
+    /// The current one of a set (the shelf half showing): accent symbol on
+    /// a dark accent disc, like a selected toolbar item.
+    var selected: Bool = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1158,7 +1177,7 @@ struct IslandIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: size * 15 / 36, weight: .bold))
-                .foregroundStyle(prominent || tint != nil ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Color.accentColor : (prominent || tint != nil ? Color.white : Color.primary))
                 .symbolEffect(.wiggle, options: .repeating, isActive: ringing && !reduceMotion)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -1166,9 +1185,12 @@ struct IslandIconButton: View {
         .buttonStyle(.plain)
         // A coloured action (Answer / Decline) is a solid disc, as on Apple's
         // call screen: a glass tint is too faint to tell green from red.
-        .background { if let tint { Circle().fill(tint.gradient) } }
+        .background {
+            if let tint { Circle().fill(tint.gradient) }
+            else if selected { Circle().fill(Color.accentColor.opacity(0.24)) }
+        }
         .glassEffect(
-            tint != nil ? .identity
+            tint != nil || selected ? .identity
                 : (prominent ? .regular.tint(Color.accentColor).interactive() : .regular.interactive()),
             in: .circle
         )
@@ -1561,7 +1583,7 @@ final class TransferPopup {
             // done (they carry their own timings, up to ~0.25 s). A spring
             // here reported "complete" after ~70 ms and the window was
             // ordered out mid-flight: the exit read as a cut.
-            withAnimation(.linear(duration: 0.24)) {
+            withAnimation(.linear(duration: self.presentation.isShelfOpen ? 0.34 : 0.28)) {
                 self.presentation.isPresented = false
             } completion: {
                 panel.orderOut(nil)
