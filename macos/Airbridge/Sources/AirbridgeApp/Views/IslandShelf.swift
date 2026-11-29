@@ -593,7 +593,7 @@ final class IslandShelfTrigger {
 
     // MARK: Geometry
 
-    private static func notchSize(of screen: NSScreen) -> CGSize {
+    static func notchSize(of screen: NSScreen) -> CGSize {
         let top = screen.safeAreaInsets.top
         // Developer check of the no-notch pill on a notched Mac:
         // `defaults write com.airbridge.macos islandDebugNoNotch -bool true`.
