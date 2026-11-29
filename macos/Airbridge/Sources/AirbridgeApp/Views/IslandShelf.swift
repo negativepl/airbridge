@@ -33,8 +33,8 @@ enum IslandShelfSettings {
     }
 }
 
-/// The two halves of the shelf: hovering the notch's left side opens the
-/// files, its right side the clipboard history.
+/// The two halves of the shelf: a click on the notch's left side opens the
+/// files, on its right side the clipboard history.
 enum ShelfTab: Equatable {
     case files, clipboard
 }
@@ -510,17 +510,14 @@ final class IslandShelfTrigger {
     private var pollTimer: Timer?
     private var dragChangeCount = 0
     private var isFileDrag = false
-    /// While the peek shows: the side under the pointer and since when (a
-    /// short rest on one side opens its panel).
+    /// While the peek shows: the side under the pointer (lit; a click
+    /// opens its panel).
     private var restingSide: ShelfTab?
     /// A dragged file shaken anywhere on screen calls up the basket.
     private var shake = DragShakeDetector()
-    private var restingSince = Date.distantPast
     /// While the shelf is open: the pointer back over the notch switches it
     /// to the side it is on.
     private var shelfTimer: Timer?
-    /// Resting this long on one side of the peek opens that side's panel.
-    static let restToOpen: TimeInterval = 0.3
 
     private init() {}
 
@@ -858,15 +855,12 @@ final class IslandShelfTrigger {
             return
         }
         guard ClipboardHistory.isEnabled else { return }
-        // Two wings, two panels: the lit side follows the pointer, and a
-        // short rest on one side opens it (a click opens it at once).
+        // Two wings, two panels: the lit side follows the pointer; only a
+        // click opens it (hovering just shows what a click would open).
         let side = side(of: slot, at: point)
         if side != restingSide {
             restingSide = side
-            restingSince = Date()
             slot.model.side = side
-        } else if Date().timeIntervalSince(restingSince) >= Self.restToOpen, isUsable(slot) {
-            openShelf(from: slot, tab: side)
         }
     }
 }
