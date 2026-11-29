@@ -222,3 +222,41 @@ private final class IslandFrameRecorder: NSObject, SCStreamOutput, @unchecked Se
     }
 }
 #endif
+
+#if DEBUG
+/// Logs the main thread's frame pacing for a moment (the island's exit):
+/// a display-link tick that comes late means SwiftUI missed a frame.
+@MainActor
+final class IslandHitchProbe: NSObject {
+    private static var current: IslandHitchProbe?
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var intervals: [Double] = []
+    private let label: String
+
+    private init(label: String) { self.label = label }
+
+    static func run(on view: NSView?, label: String, seconds: Double = 0.5) {
+        guard let view else { return }
+        let probe = IslandHitchProbe(label: label)
+        let link = view.displayLink(target: probe, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        probe.link = link
+        current = probe
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { probe.finish() }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        if last > 0 { intervals.append((link.timestamp - last) * 1000) }
+        last = link.timestamp
+    }
+
+    private func finish() {
+        link?.invalidate()
+        let frame = intervals.min() ?? 0
+        let late = intervals.filter { $0 > frame * 1.5 }
+        Diag.log("Hitch", "\(label): \(intervals.count) frames @\(String(format: "%.1f", frame)) ms, late \(late.count): \(late.map { String(format: "%.0f", $0) }.joined(separator: ","))")
+        Self.current = nil
+    }
+}
+#endif

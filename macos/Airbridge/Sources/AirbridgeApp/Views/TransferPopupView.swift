@@ -164,6 +164,32 @@ struct IslandShape: Shape {
     }
 }
 
+/// The island's outline while it goes back into the notch: the shell keeps
+/// its size (nothing is laid out again on the way, which cost frames) and
+/// only this outline closes in, top-centred, to the notch's own.
+struct CollapseClip: Shape {
+    /// Taken off each side, and off the bottom.
+    var sideInset: CGFloat
+    var bottomInset: CGFloat
+    var bottomRadius: CGFloat
+    var earRadius: CGFloat
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(AnimatablePair(sideInset, bottomInset), AnimatablePair(bottomRadius, earRadius)) }
+        set {
+            sideInset = newValue.first.first; bottomInset = newValue.first.second
+            bottomRadius = newValue.second.first; earRadius = newValue.second.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let inner = CGRect(x: rect.minX + sideInset, y: rect.minY,
+                           width: max(rect.width - sideInset * 2, 0),
+                           height: max(rect.height - bottomInset, 0))
+        return IslandShape(bottomRadius: bottomRadius, earRadius: earRadius).path(in: inner)
+    }
+}
+
 // MARK: - NSScreen notch helper
 
 extension NSScreen {
@@ -203,8 +229,6 @@ struct TransferPopupView: View {
     /// Leaving: the shell is being drawn back into the notch (its real size
     /// and corners animate to the notch's; nothing fades).
     @State private var collapsing = false
-    /// Leaving: the width has gone to the notch's (ahead of the height).
-    @State private var collapsingWidth = false
     /// The last state shown before leaving began.
     @State private var heldState: TransferPopupState?
     private var isTargeted: Bool { presentation.isDropTargeted }
@@ -364,17 +388,6 @@ struct TransferPopupView: View {
     /// peek (it starts at the peek's size) and going back (it ends at the
     /// notch's). Heights here are below the notch; the frame adds it.
     private var shellSize: CGSize {
-        var size = openShellSize
-        // Going back into the notch: width and height on their own beats
-        // (see onChange of isExiting).
-        if let target = presentation.collapseSize {
-            if collapsingWidth { size.width = target.width }
-            if collapsing { size.height = max(target.height - notchInset, 0) }
-        }
-        return size
-    }
-
-    private var openShellSize: CGSize {
         let full = size(for: state)
         // Growing out of the peek (and back into the notch) the shell's real
         // size animates, not a scale; `grown` is flipped in withAnimation by
@@ -498,7 +511,18 @@ struct TransferPopupView: View {
     /// The notch's own outline, which the shell ends in when it goes back
     /// (small bottom corners, no ears beside it on the menu bar).
     static let notchShape = IslandShape(bottomRadius: 9, earRadius: 0)
-    private var shellShape: IslandShape { collapsing ? Self.notchShape : Self.islandShape }
+    private var shellShape: IslandShape { Self.islandShape }
+
+    /// The outline the shell is clipped to: its own, or going back, the
+    /// notch's (see `CollapseClip`).
+    private func clip(for size: CGSize) -> CollapseClip {
+        let open = CollapseClip(sideInset: 0, bottomInset: 0,
+                                bottomRadius: Self.islandShape.bottomRadius, earRadius: Self.islandShape.earRadius)
+        guard collapsing, let target = presentation.collapseSize else { return open }
+        return CollapseClip(sideInset: max((size.width - target.width) / 2, 0),
+                            bottomInset: max(size.height + notchInset - target.height, 0),
+                            bottomRadius: Self.notchShape.bottomRadius, earRadius: Self.notchShape.earRadius)
+    }
 
     var body: some View {
         let islandSize = shellSize
@@ -572,7 +596,7 @@ struct TransferPopupView: View {
             // Nothing leaves the shell: while it is smaller than the pill's
             // own insets (growing out of the peek, going back into the
             // notch) the pill would otherwise spill out below it as a grey box.
-            .clipShape(shellShape)
+            .clipShape(clip(for: islandSize))
             // Black overscan glued to the island's top edge, extending upward
             // off-screen, so no sliver of desktop ever shows above the shell.
             // It scales/fades WITH the island on hide.
@@ -703,13 +727,9 @@ struct TransferPopupView: View {
             // Starts briskly and keeps its speed to the end: an ease-out
             // tail would leave a sliver crawling under the notch; the last
             // stretch happens behind it anyway.
-            // The width reaches the notch's ahead of the height, so the shell
-            // never sits on the menu bar wider than the notch, and the
-            // height goes on into it. The open shelf travels further and
-            // gets a little longer than a notice.
-            let long = presentation.isShelfOpen
-            withAnimation(.timingCurve(0.32, 0, 0.2, 1, duration: long ? 0.24 : 0.2)) { collapsingWidth = true }
-            withAnimation(.timingCurve(0.4, 0, 0.6, 0.92, duration: long ? 0.32 : 0.26)) { collapsing = true }
+            // Only the outline and transforms move (no layout per frame);
+            // the open shelf travels further and gets a little longer.
+            withAnimation(.timingCurve(0.35, 0, 0.5, 0.95, duration: presentation.isShelfOpen ? 0.26 : 0.22)) { collapsing = true }
         }
         .onChange(of: presentation.isDropTargeted) { _, targeted in
             // While a file is hovering over the drop zone, suppress the
@@ -1579,11 +1599,14 @@ final class TransferPopup {
                 self.presentation.collapseSize = notch.width > 0 ? notch : CGSize(width: 120, height: 0)
             }
             self.presentation.isExiting = true
+            #if DEBUG
+            IslandHitchProbe.run(on: panel.contentView, label: "exit")
+            #endif
             // The window goes when the slowest of the exit animations is
             // done (they carry their own timings, up to ~0.25 s). A spring
             // here reported "complete" after ~70 ms and the window was
             // ordered out mid-flight: the exit read as a cut.
-            withAnimation(.linear(duration: self.presentation.isShelfOpen ? 0.34 : 0.28)) {
+            withAnimation(.linear(duration: self.presentation.isShelfOpen ? 0.28 : 0.24)) {
                 self.presentation.isPresented = false
             } completion: {
                 panel.orderOut(nil)
