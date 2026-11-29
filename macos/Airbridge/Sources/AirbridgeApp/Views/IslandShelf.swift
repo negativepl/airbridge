@@ -117,6 +117,7 @@ struct IslandShelfView: View {
     let isConnected: Bool
     let isTargeted: Bool
     let onSend: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One grid for the whole shelf: 16 pt from the glass edge on every side
     /// (the pill pads 12, this 4), 10 pt between the three rows, and the
@@ -137,14 +138,20 @@ struct IslandShelfView: View {
                     files
                     footer
                 }
-                .transition(.opacity)
+                .transition(tabTransition)
             case .clipboard:
                 IslandClipboardColumn(history: ClipboardHistory.shared)
-                    .transition(.opacity)
+                    .transition(tabTransition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(Self.inset)
+    }
+
+    /// Files ⇄ clipboard: the leaving side blurs out as the other blurs in
+    /// (plain cross-fade with Reduce Motion).
+    private var tabTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .blurTransition(radius: 8))
     }
 
     // Close first, as on a Mac window, then the title and the count; the
