@@ -234,7 +234,10 @@ struct IslandShelfView: View {
             // A file over a shelf that already holds some: the drop area is outlined.
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                .padding(-4)
+                // 8 pt clear of the thumbnails on the top and the sides (the
+                // list already keeps 7 pt above them for the badges), and as
+                // far from the names below as from the buttons under it.
+                .padding(EdgeInsets(top: -1, leading: -8, bottom: -4, trailing: -8))
                 .opacity(isTargeted && !store.items.isEmpty ? 1 : 0)
         }
         // A dropped file settles in: no overshoot, so nothing jumps.
@@ -324,11 +327,17 @@ private struct ShelfTile: View {
 
     var body: some View {
         VStack(spacing: 4) {
+            // Square tiles: a wide screenshot fitted into the square left the
+            // picture floating, away from its name and its remove badge.
             Image(nsImage: item.thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable()
-                .scaledToFit()
+                .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                }
                 .overlay(alignment: .topTrailing) {
                     Button(action: onRemove) {
                         Image(systemName: "xmark.circle.fill")
