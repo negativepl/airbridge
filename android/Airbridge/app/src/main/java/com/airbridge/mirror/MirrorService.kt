@@ -96,7 +96,7 @@ class MirrorService : Service() {
         val notif = Notification.Builder(this, CHANNEL)
             .setContentTitle(getString(R.string.app_name))
             .setContentText("Mirror trwa")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .setOngoing(true)
             .build()

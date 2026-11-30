@@ -92,7 +92,7 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                     .padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // The app mark as on the launcher icon: the green A-frame bridge.
+                // The app icon as on the launcher: the A on its white tile.
                 Image(
                     painter = painterResource(R.drawable.ic_app_logo),
                     contentDescription = stringResource(R.string.app_name),

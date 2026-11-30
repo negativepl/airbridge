@@ -1,51 +1,45 @@
 #!/usr/bin/env python3
-"""AirBridge mark: one geometric construction, every icon file generated from it.
+"""AirBridge mark: one drawing, every icon file generated from it.
 
-Construction (108-unit adaptive-icon grid, y grows downwards):
+The mark is a rounded-stroke "A" in near-black ink on a white tile. The top of
+the letter is sharp; from about a third of the way down, the strokes dissolve
+into a progressive blur towards the feet, as if the letter fades into the air.
 
-  K      construction circle, centre C = (54, 54), radius R = 24 (a 48-unit
-         circle, the keyline for round artwork inside the 66-unit safe zone).
-  Apex   A = top of K = (54, 30).
-  Rays   every line leaves the apex at a multiple of 20 degrees from the
-         vertical axis: legs at +-20, stays at +-40. By the inscribed-angle
-         theorem a chord from A at angle b to the diameter ends on K at
-         C + R * (sin 2b, cos 2b), so the feet (b = 20) and the stay ends
-         (b = 40) all lie on K. Apex angle of the A = 40 degrees, angle
-         between leg and stay = 20 degrees.
-  Deck   the arc through both stay ends and the centre C. Its radius is
-         R / (2 cos 80) = 69.11, its centre sits on the axis at C + (0, Rd).
-         The deck crosses in front of the legs, which are cut by a band of
-         half-width (deck/2 + gap) concentric with the deck.
-  Weights  module u = R / 12 = 2: pylon 3u, deck 2.5u, stays 1u, gap 1u.
+Geometry before placement (108-unit adaptive-icon grid, y grows downwards; the 72-unit visible
+area is 18..90):
+
+  Legs     apex (54, 34.3), feet (37.1, 74.25) and (70.9, 74.25), stroke 7.6.
+  Crossbar a quadratic arc from (43.9, 59.6) through control (54, 64.7) to
+           (64.1, 59.6), stroke 5.9, sagging like a bridge deck.
+  Blur     the sharp drawing is faded out by a vertical mask from y 44 to
+           y 77; under it two blurred copies (deviation 1 and 2.5 units)
+           fade in by the inverse mask, the stronger one at half opacity.
+
+Android vector drawables cannot blur, so the launcher foreground and the
+in-app logo are PNGs rendered per density; the monochrome layer (themed
+icons, tinted by the system) stays a sharp vector.
 
 Run from the repo root: python3 scripts/generate-logo.py [--preview DIR]
+Needs rsvg-convert (librsvg) and, for macOS, iconutil.
 """
-import math
 import os
 import subprocess
 import sys
+import tempfile
 
-# ---- construction ---------------------------------------------------------
-CX, CY = 54.0, 54.0
-R = 24.0
-U = R / 12.0
-PYLON_W, DECK_W, STAY_W, GAP = 3 * U, 2.5 * U, 1 * U, 1 * U
-LEG_DEG, STAY_DEG = 20.0, 40.0
-
-
-def on_k(beta_deg, side):
-    t = math.radians(2 * beta_deg)
-    return (CX + side * R * math.sin(t), CY + R * math.cos(t))
-
-
-APEX = (CX, CY - R)
-FOOT_L, FOOT_R = on_k(LEG_DEG, -1), on_k(LEG_DEG, 1)
-END_L, END_R = on_k(STAY_DEG, -1), on_k(STAY_DEG, 1)
-RD = R / (2 * math.cos(math.radians(2 * STAY_DEG)))
-DECK_C = (CX, CY + RD)
-
-PYLON_TOP = [0xFF000000, 0xFF3A3A3C]
-DECK_GREY = [0xFF636366, 0xFF8E8E93]
+INK = "#151517"
+APEX, FOOT_L, FOOT_R = (54.0, 34.3), (37.1, 74.25), (70.9, 74.25)
+BAR = ((43.9, 59.6), (54.0, 64.7), (64.1, 59.6))
+LEG_W, BAR_W = 7.6, 5.9
+FADE = (44.0, 77.0)
+BLUR = ((1.0, 0.9), (2.5, 0.5))  # (deviation, opacity) of the blurred copies
+# Optical placement: the drawing above is scaled about the grid centre (at full
+# size its apex crowded the top of a round launcher mask) and lifted. An A is a
+# triangle with its weight at the bottom, so it reads centred only with its ink
+# a little above the axis: visible ink 32.2..73.5 on the 108 grid (mid 52.9),
+# its mass centre at 55.1.
+MARK_SCALE, MARK_DY = 0.86, -1.4
+PLACE = f"translate(54 {54 + MARK_DY:g}) scale({MARK_SCALE:g}) translate(-54 -54)"
 
 
 def f(v):
@@ -57,182 +51,133 @@ def pt(p):
     return f"{f(p[0])},{f(p[1])}"
 
 
-def band_point(r, dx):
-    return (CX + dx, DECK_C[1] - math.sqrt(r * r - dx * dx))
-
-
-def leg_clip():
-    """Whole canvas minus the band the deck occupies (opposite winding = hole)."""
-    ro, ri = RD + DECK_W / 2 + GAP, RD - DECK_W / 2 - GAP
-    hw = 16.0  # wider than the legs where they meet the deck, inside the stay ends
-    a, b = band_point(ro, -hw), band_point(ro, hw)
-    c, d = band_point(ri, hw), band_point(ri, -hw)
-    return (f"M0,0 L0,108 L108,108 L108,0 Z "
-            f"M{pt(a)} A{f(ro)},{f(ro)} 0 0 1 {pt(b)} L{pt(c)} "
-            f"A{f(ri)},{f(ri)} 0 0 0 {pt(d)} Z")
-
-
 LEGS = f"M{pt(FOOT_L)} L{pt(APEX)} L{pt(FOOT_R)}"
-STAYS = f"M{pt(APEX)} L{pt(END_L)} M{pt(APEX)} L{pt(END_R)}"
-DECK = f"M{pt(END_L)} A{f(RD)},{f(RD)} 0 0 1 {pt(END_R)}"
-PYLON_GRAD = (CX, APEX[1] - PYLON_W / 2, CX, FOOT_L[1] + PYLON_W / 2)
-DECK_GRAD = (END_L[0] - DECK_W / 2, CY, END_R[0] + DECK_W / 2, CY)
-
-# bounding box of the inked mark (round caps included)
-BBOX = (END_L[0] - DECK_W / 2, APEX[1] - PYLON_W / 2,
-        END_R[0] + DECK_W / 2, FOOT_L[1] + PYLON_W / 2)
+CROSSBAR = f"M{pt(BAR[0])} Q{pt(BAR[1])} {pt(BAR[2])}"
 
 
-# ---- Android vector drawables --------------------------------------------
-def argb(c):
-    return f"#{c:08X}"
+def strokes(color):
+    return (f'<path d="{LEGS}" stroke="{color}" stroke-width="{f(LEG_W)}"/>'
+            f'<path d="{CROSSBAR}" stroke="{color}" stroke-width="{f(BAR_W)}"/>')
 
 
-def vd_grad(g, cols, ind):
-    sp = " " * ind
-    return (f'{sp}<aapt:attr name="android:strokeColor">\n'
-            f'{sp}    <gradient android:type="linear" android:startX="{f(g[0])}" android:startY="{f(g[1])}" '
-            f'android:endX="{f(g[2])}" android:endY="{f(g[3])}"\n'
-            f'{sp}        android:startColor="{argb(cols[0])}" android:endColor="{argb(cols[1])}" />\n'
-            f'{sp}</aapt:attr>\n')
+def svg_mark(p="m"):
+    """The blurred mark on the 108 grid, as SVG defs + body (ids prefixed with p)."""
+    y0, y1 = FADE
+    grad = lambda gid, a, b: (
+        f'<linearGradient id="{gid}" gradientUnits="userSpaceOnUse" x1="0" y1="{f(y0)}" x2="0" y2="{f(y1)}">'
+        f'<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
+    mask = lambda mid, gid: (
+        f'<mask id="{mid}" maskUnits="userSpaceOnUse" x="0" y="0" width="108" height="108">'
+        f'<rect width="108" height="108" fill="url(#{gid})"/></mask>')
+    defs = (grad(p + "gs", "#fff", "#000") + grad(p + "gb", "#000", "#fff")
+            + mask(p + "ms", p + "gs") + mask(p + "mb", p + "gb"))
+    body = f'<g transform="{PLACE}" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+    body += f'<g mask="url(#{p}ms)">{strokes(INK)}</g>'
+    for i, (dev, op) in enumerate(BLUR):
+        defs += (f'<filter id="{p}b{i}" filterUnits="userSpaceOnUse" x="0" y="0" width="108" height="108">'
+                 f'<feGaussianBlur stdDeviation="{f(dev)}"/></filter>')
+        body += (f'<g mask="url(#{p}mb)"><g filter="url(#{p}b{i})" opacity="{f(op)}">'
+                 f'{strokes(INK)}</g></g>')
+    body += "</g>"
+    return defs, body
 
 
-def vd_body(mono, ind):
-    sp = " " * ind
-
-    def stroke(path, w, grad, cols, i):
-        s = " " * i
-        head = (f'{s}<path android:pathData="{path}" android:strokeWidth="{f(w)}"\n'
-                f'{s}    android:strokeLineCap="round" android:strokeLineJoin="round"')
-        if mono:
-            return head + ' android:strokeColor="#000000" />\n'
-        return head + ">\n" + vd_grad(grad, cols, i + 4) + f"{s}</path>\n"
-
-    return (
-        f"{sp}<!-- Pylon legs (rays at +-20 deg from the apex), cut where the deck passes in front. -->\n"
-        f"{sp}<group>\n"
-        f'{sp}    <clip-path android:pathData="{leg_clip()}" />\n'
-        + stroke(LEGS, PYLON_W, PYLON_GRAD, PYLON_TOP, ind + 4)
-        + f"{sp}</group>\n"
-        f"{sp}<!-- Stays: rays at +-40 deg from the apex, ending on circle K. -->\n"
-        + stroke(STAYS, STAY_W, PYLON_GRAD, PYLON_TOP, ind)
-        + f"{sp}<!-- Deck: arc through both stay ends and the centre of K. -->\n"
-        + stroke(DECK, DECK_W, DECK_GRAD, DECK_GREY, ind)
-    )
+def svg_doc(view, defs, body):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}">'
+            f"<defs>{defs}</defs>{body}</svg>\n")
 
 
-HEADER = """<?xml version="1.0" encoding="utf-8"?>
-<!-- Generated by scripts/generate-logo.py; edit the script, not this file.
-     AirBridge mark: a cable-stayed bridge drawn as an "A", built on circle K
-     (centre 54,54, radius 24). Apex, feet and stay ends all lie on K; every
-     line leaves the apex at a multiple of 20 deg; the deck arc passes through
-     the stay ends and the centre of K. Weights: pylon 6, deck 5, stays 2,
-     gap 2. -->
-"""
+def svg_foreground():
+    """Adaptive-icon foreground: the mark alone on the full 108 grid."""
+    return svg_doc("0 0 108 108", *svg_mark())
 
 
-def vd_launcher(mono):
-    ns = "" if mono else '\n    xmlns:aapt="http://schemas.android.com/aapt"'
-    return (HEADER +
-            f'<vector xmlns:android="http://schemas.android.com/apk/res/android"{ns}\n'
-            '    android:width="108dp"\n    android:height="108dp"\n'
-            '    android:viewportWidth="108"\n    android:viewportHeight="108">\n'
-            + vd_body(mono, 4) + "</vector>\n")
+def svg_tile():
+    """In-app logo: the visible 72-unit area as a white rounded tile with the mark."""
+    defs, body = svg_mark()
+    return svg_doc("18 18 72 72", defs,
+                   '<rect x="18" y="18" width="72" height="72" rx="16" fill="#FFFFFF"/>' + body)
 
 
-def app_logo_frame():
-    side = 56.0
-    cx, cy = (BBOX[0] + BBOX[2]) / 2, (BBOX[1] + BBOX[3]) / 2
-    return side, cx - side / 2, cy - side / 2
-
-
-def vd_app_logo():
-    side, tx, ty = app_logo_frame()
-    return (HEADER +
-            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    xmlns:aapt="http://schemas.android.com/aapt"\n'
-            '    android:width="128dp"\n    android:height="128dp"\n'
-            f'    android:viewportWidth="{f(side)}"\n    android:viewportHeight="{f(side)}">\n'
-            f'    <!-- The launcher drawing, cropped and centred on the mark for in-app use. -->\n'
-            f'    <group\n        android:translateX="{f(-tx)}"\n        android:translateY="{f(-ty)}">\n'
-            + vd_body(False, 8) + "    </group>\n</vector>\n")
-
-
-# ---- SVG ------------------------------------------------------------------
-def hexrgb(c):
-    return f"#{c & 0xFFFFFF:06X}"
-
-
-def svg_mark(prefix="m", mono=False):
-    if mono:
-        ps = ds = "#000000"
-        defs = ""
-    else:
-        g, d = PYLON_GRAD, DECK_GRAD
-        defs = (f'<linearGradient id="{prefix}p" gradientUnits="userSpaceOnUse" x1="{f(g[0])}" y1="{f(g[1])}" x2="{f(g[2])}" y2="{f(g[3])}">'
-                f'<stop offset="0" stop-color="{hexrgb(PYLON_TOP[0])}"/><stop offset="1" stop-color="{hexrgb(PYLON_TOP[1])}"/></linearGradient>'
-                f'<linearGradient id="{prefix}d" gradientUnits="userSpaceOnUse" x1="{f(d[0])}" y1="{f(d[1])}" x2="{f(d[2])}" y2="{f(d[3])}">'
-                f'<stop offset="0" stop-color="{hexrgb(DECK_GREY[0])}"/><stop offset="1" stop-color="{hexrgb(DECK_GREY[1])}"/></linearGradient>')
-        ps, ds = f"url(#{prefix}p)", f"url(#{prefix}d)"
-    defs += f'<clipPath id="{prefix}c"><path d="{leg_clip()}"/></clipPath>'
-    return (f"<defs>{defs}</defs>"
-            f'<g fill="none" stroke-linecap="round" stroke-linejoin="round">'
-            f'<path d="{LEGS}" stroke="{ps}" stroke-width="{f(PYLON_W)}" clip-path="url(#{prefix}c)"/>'
-            f'<path d="{STAYS}" stroke="{ps}" stroke-width="{f(STAY_W)}"/>'
-            f'<path d="{DECK}" stroke="{ds}" stroke-width="{f(DECK_W)}"/></g>')
-
-
-# macOS: Apple icon grid, 1024 canvas, 824 body with continuous-ish corners.
+# macOS: Apple icon grid, 1024 canvas, 824 body.
 MAC_BODY, MAC_RX = 824.0, 185.4
-MAC_SCALE = MAC_BODY / 72.0  # the 72-unit visible launcher area maps onto the body
+MAC_SCALE = MAC_BODY / 72.0  # the 72-unit visible area maps onto the body
 
 
 def svg_mac():
     o = (1024 - MAC_BODY) / 2
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
-            '<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%">'
-            '<feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.22"/></filter></defs>'
-            f'<rect x="{f(o)}" y="{f(o)}" width="{f(MAC_BODY)}" height="{f(MAC_BODY)}" rx="{f(MAC_RX)}" fill="#FFFFFF" filter="url(#sh)"/>'
-            f'<g transform="translate(512 512) scale({MAC_SCALE:.6f}) translate(-54 -54)">'
-            + svg_mark("mac") + "</g></svg>\n")
+    defs, body = svg_mark("mac")
+    defs += ('<filter id="sh" x="-20%" y="-20%" width="140%" height="140%">'
+             '<feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.22"/></filter>')
+    return svg_doc("0 0 1024 1024", defs,
+                   f'<rect x="{f(o)}" y="{f(o)}" width="{f(MAC_BODY)}" height="{f(MAC_BODY)}" rx="{f(MAC_RX)}" fill="#FFFFFF" filter="url(#sh)"/>'
+                   f'<g transform="translate(512 512) scale({MAC_SCALE:.6f}) translate(-54 -54)">{body}</g>')
+
+
+def vd_monochrome():
+    """Themed-icon layer: the sharp mark; the system tints it."""
+    return ("""<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by scripts/generate-logo.py; edit the script, not this file.
+     AirBridge mark for themed icons: the sharp "A" (the colour icon blurs
+     its lower half, which a tinted icon cannot show). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+"""
+            f'    <group android:translateX="{f(54 * (1 - MARK_SCALE))}" android:translateY="{f(54 * (1 - MARK_SCALE) + MARK_DY)}"\n'
+            f'        android:scaleX="{MARK_SCALE:g}" android:scaleY="{MARK_SCALE:g}">\n'
+            f'    <path android:pathData="{LEGS}" android:strokeWidth="{f(LEG_W)}"\n'
+            '        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#000000" />\n'
+            f'    <path android:pathData="{CROSSBAR}" android:strokeWidth="{f(BAR_W)}"\n'
+            '        android:strokeLineCap="round" android:strokeColor="#000000" />\n'
+            "    </group>\n</vector>\n")
 
 
 # ---- write ------------------------------------------------------------------
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DRAW = os.path.join(ROOT, "android/Airbridge/app/src/main/res/drawable")
+RES = os.path.join(ROOT, "android/Airbridge/app/src/main/res")
 MAC = os.path.join(ROOT, "macos/Airbridge/Sources/AirbridgeApp")
+DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
 def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
         fh.write(text)
 
 
 def render(svg_path, png_path, size):
+    os.makedirs(os.path.dirname(png_path), exist_ok=True)
     subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", png_path, svg_path], check=True)
 
 
 def main():
     if "--preview" in sys.argv:
         out = sys.argv[sys.argv.index("--preview") + 1]
-        write(os.path.join(out, "new_mark.svg"),
-              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">' + svg_mark() + "</svg>\n")
-        write(os.path.join(out, "new_mac.svg"), svg_mac())
+        write(os.path.join(out, "foreground.svg"), svg_foreground())
+        write(os.path.join(out, "tile.svg"), svg_tile())
+        write(os.path.join(out, "mac.svg"), svg_mac())
         return
-    write(os.path.join(DRAW, "ic_launcher_mark.xml"), vd_launcher(False))
-    write(os.path.join(DRAW, "ic_launcher_monochrome.xml"), vd_launcher(True))
-    write(os.path.join(DRAW, "ic_app_logo.xml"), vd_app_logo())
+    tmp = tempfile.mkdtemp(prefix="airbridge-logo-")
+    fg, tile = os.path.join(tmp, "foreground.svg"), os.path.join(tmp, "tile.svg")
+    write(fg, svg_foreground())
+    write(tile, svg_tile())
+    for name, scale in DENSITIES.items():
+        render(fg, os.path.join(RES, f"mipmap-{name}/ic_launcher_foreground.png"), round(108 * scale))
+        render(tile, os.path.join(RES, f"drawable-{name}/ic_app_logo.png"), round(140 * scale))
+    write(os.path.join(RES, "drawable/ic_launcher_monochrome.xml"), vd_monochrome())
+
     svg = os.path.join(MAC, "Resources/AppIcon.svg")
     write(svg, svg_mac())
-    iconset = os.path.join("/tmp" if not os.environ.get("TMPDIR") else os.environ["TMPDIR"], "AirBridge.iconset")
-    os.makedirs(iconset, exist_ok=True)
+    iconset = os.path.join(tmp, "AirBridge.iconset")
     for s in (16, 32, 128, 256, 512):
         render(svg, os.path.join(iconset, f"icon_{s}x{s}.png"), s)
         render(svg, os.path.join(iconset, f"icon_{s}x{s}@2x.png"), s * 2)
     subprocess.run(["iconutil", "-c", "icns", iconset, "-o", os.path.join(MAC, "Resources/AppIcon.icns")], check=True)
     for s in (128, 256, 512, 1024):
         render(svg, os.path.join(MAC, f"Assets.xcassets/AppIcon.appiconset/icon_{s}.png"), s)
-    print("apex", APEX, "feet", FOOT_L, FOOT_R, "stay ends", END_L, END_R, "deck r", RD, "bbox", BBOX)
 
 
 if __name__ == "__main__":
