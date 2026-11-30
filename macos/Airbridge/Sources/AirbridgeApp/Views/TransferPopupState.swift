@@ -17,7 +17,10 @@ enum TransferPopupState: Equatable {
     case headphonePrompt
     /// Clipboard content just arrived from the phone and was applied to the
     /// pasteboard. `isLink` drives the "Open" button for plain web links.
-    case clipboardReceived(preview: String, isLink: Bool)
+    /// `url` travels with the state (not read from the service) so the receipt
+    /// held on screen while the island hides keeps its layout after the
+    /// service has already dropped the link.
+    case clipboardReceived(preview: String, url: URL?)
     /// A call is ringing on the phone: who is calling, and which of Answer /
     /// Decline the phone's call notification offers.
     case incomingCall(caller: String, canAnswer: Bool, canDecline: Bool)

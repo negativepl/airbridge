@@ -353,7 +353,7 @@ struct TransferPopupView: View {
         // Clipboard receipt — a transfer in flight still owns the popup, but
         // an arriving link outranks both the headphone question and idle.
         if let preview = clipboardService.incomingPreview {
-            return .clipboardReceived(preview: preview, isLink: clipboardService.incomingURL != nil)
+            return .clipboardReceived(preview: preview, url: clipboardService.incomingURL)
         }
         // Ask-first headphone prompt — below every transfer state (those
         // take priority over the question) but above idle.
@@ -481,8 +481,8 @@ struct TransferPopupView: View {
             failedView(name: name)
         case .headphonePrompt:
             headphonePromptView()
-        case .clipboardReceived(let preview, let isLink):
-            clipboardReceivedView(preview: preview, isLink: isLink)
+        case .clipboardReceived(let preview, let url):
+            clipboardReceivedView(preview: preview, url: url)
         case .incomingCall(let caller, let canAnswer, let canDecline):
             incomingCallView(caller: caller, canAnswer: canAnswer, canDecline: canDecline)
         case .callInProgress(let caller, let startedAt, let headphonesMoved):
@@ -1104,13 +1104,14 @@ struct TransferPopupView: View {
     /// Receipt for content synced from the phone: it is already on the
     /// pasteboard, this only makes that visible (so no "copy" — there is
     /// nothing left to copy). A plain web link also gets a one-click Open.
-    private func clipboardReceivedView(preview: String, isLink: Bool) -> some View {
-        islandRow {
+    private func clipboardReceivedView(preview: String, url: URL?) -> some View {
+        let isLink = url != nil
+        return islandRow {
             glyph(isLink ? "link" : "doc.on.clipboard.fill").symbolEffect(.bounce, value: preview)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 caption(isLink ? L10n.clipboardReceivedLinkTitle : L10n.clipboardReceivedTitle)
-                if let url = clipboardService.incomingURL {
+                if let url {
                     // Domain leads — it is what tells you where the link goes.
                     headline(ClipboardService.linkHost(url))
                     if let detail = ClipboardService.linkDetail(url) {
