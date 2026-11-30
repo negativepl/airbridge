@@ -130,10 +130,14 @@ struct IslandShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        // The corners never outgrow the shape: unclamped, a shell going up
+        // into the top edge stopped at the radius's height (13 pt) and could
+        // only vanish by fading.
+        let r = max(min(bottomRadius, rect.height, rect.width / 2), 0)
         let body = UnevenRoundedRectangle(
             topLeadingRadius: 0,
-            bottomLeadingRadius: bottomRadius,
-            bottomTrailingRadius: bottomRadius,
+            bottomLeadingRadius: r,
+            bottomTrailingRadius: r,
             topTrailingRadius: 0,
             style: .continuous
         ).path(in: rect)

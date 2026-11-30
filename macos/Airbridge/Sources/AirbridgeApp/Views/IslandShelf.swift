@@ -390,13 +390,37 @@ struct IslandPeekView: View {
         return glyphsShown ? .spring(duration: 0.2, bounce: 0).delay(0.04) : .easeOut(duration: 0.1)
     }
 
+    /// Without a notch there is nothing to land behind: going back, the peek
+    /// retracts all the way into the top edge (height 0) and only then goes.
+    /// It keeps its speed to the end and does not bounce (a spring overshot
+    /// past zero height). With a notch the end happens behind it anyway.
+    private var collapsesIntoEdge: Bool { !hasNotch && !model.expanded && !reduceMotion }
+
+    private var sizeAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.15) }
+        if collapsesIntoEdge { return .timingCurve(0.35, 0, 0.5, 0.95, duration: 0.22) }
+        return .spring(duration: 0.24, bounce: 0.1)
+    }
+
+    private var opacityAnimation: Animation {
+        if model.expanded { return .linear(duration: 0.03) }
+        // Fading at 0.12 s cut the retraction off halfway on a screen
+        // without a notch; there the opacity only clears what is left.
+        if collapsesIntoEdge { return .linear(duration: 0.03).delay(0.21) }
+        return .easeOut(duration: 0.08).delay(0.12)
+    }
+
     var body: some View {
         let full = Self.expandedSize(notch: notchSize)
         let collapsed = hasNotch ? notchSize : CGSize(width: full.width * 0.6, height: 0)
         let size = model.expanded ? full : collapsed
-        ZStack(alignment: .top) {
-            IslandShape(bottomRadius: hasNotch ? 12 : 13, earRadius: hasNotch ? 8 : 6)
-                .fill(Color.black)
+        // The shape alone decides the size; the glyphs ride on it. (In a
+        // ZStack their fixed height held it at 13 pt over the top edge on a
+        // screen without a notch, so it could only vanish by fading.)
+        IslandShape(bottomRadius: hasNotch ? 12 : 13, earRadius: hasNotch ? 8 : 6)
+            .fill(Color.black)
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .top) {
             Group {
                 if ClipboardHistory.isEnabled {
                     HStack(spacing: 0) {
@@ -435,19 +459,20 @@ struct IslandPeekView: View {
             .opacity(glyphsShown ? 1 : 0)
             .animation(glyphAnimation, value: glyphsShown)
             .clipped()
-        }
-        .frame(width: size.width, height: size.height)
+            .frame(height: size.height, alignment: .top)
+            .clipped()
+            }
         // The size's own animation sits right on the frame. (An .animation
         // further out only reaches what no inner one claims: put the opacity's
         // 0.03 s inside it and the growth became a one-frame jump.)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.24, bounce: 0.1), value: model.expanded)
+        .animation(sizeAnimation, value: model.expanded)
         // (Clicks are taken by `PeekClickView`: a SwiftUI tap gesture does not
         // get the first click in a panel of an inactive app.)
         // Resting, nothing is drawn (a black shape over the notch would show
         // at its corners). Waking, it appears at once at the notch's own size,
         // hidden behind it, and grows out; going back, it fades as it lands.
         .opacity(model.expanded ? 1 : 0)
-        .animation(model.expanded ? .linear(duration: 0.03) : .easeOut(duration: 0.08).delay(0.12), value: model.expanded)
+        .animation(opacityAnimation, value: model.expanded)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
