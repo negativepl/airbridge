@@ -131,7 +131,7 @@ private fun SettingsContent(
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp
 ) {
-    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
+    var themeMode by remember { mutableStateOf(prefs.getString(PREF_THEME_MODE, DEFAULT_THEME_MODE) ?: DEFAULT_THEME_MODE) }
     var autoConnect by remember { mutableStateOf(prefs.getBoolean("auto_connect", true)) }
     // Diagnostics is a hidden section: unlocked from the version number in
     // About (seven taps), hidden again from its own row. Observed live so the
@@ -315,7 +315,7 @@ private fun SettingsContent(
 
                     // SPIKE: black and white by default; the phone's dynamic colour
                     // (Android 12+) as an option, with a choice of palette style.
-                    var dynamicColor by remember { mutableStateOf(prefs.getBoolean(PREF_DYNAMIC_COLOR, false)) }
+                    var dynamicColor by remember { mutableStateOf(prefs.getBoolean(PREF_DYNAMIC_COLOR, DEFAULT_DYNAMIC_COLOR)) }
                     var colorStyle by remember { mutableStateOf(ColorStyle.of(prefs.getString(PREF_COLOR_STYLE, null))) }
                     val styleOptions = listOf(
                         ColorStyle.System to stringResource(R.string.settings_color_style_system),

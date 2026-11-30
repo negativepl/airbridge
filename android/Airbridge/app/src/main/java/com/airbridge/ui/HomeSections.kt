@@ -86,17 +86,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** The one card heading style, Home and Settings alike: the stock titleMediumEmphasized. */
+val CardHeadingStyle: androidx.compose.ui.text.TextStyle
+    @Composable get() = MaterialTheme.typography.titleMediumEmphasized
+
 /**
- * Header block of a card that is its whole section: titleMedium on the card's
+ * Header block of a card that is its whole section: [CardHeadingStyle] on the card's
  * own content inset, so the title belongs to the card rather than the page.
  */
 @Composable
 fun CardHeader(text: String) {
     Text(
         text,
-        // SPIKE: the Home heading (15 sp, muted); cards are 16 dp in from the
-        // sides and 12 dp from top and bottom, the first row's 12 dp is the gap under it.
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        // Cards are 16 dp in from the sides and 12 dp from top and bottom; the
+        // first row's 12 dp is the gap under it.
+        style = CardHeadingStyle,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
     )

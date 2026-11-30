@@ -103,9 +103,13 @@ object DeviceInfoProvider {
      * declare) or, for watches that leave the class uncategorised (Pixel
      * Watch reports 0x1F00), by "Watch" in the name.
      */
-    private fun isWatch(d: android.bluetooth.BluetoothDevice): Boolean =
+    private fun isWatch(d: android.bluetooth.BluetoothDevice): Boolean = try {
         d.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.WEARABLE ||
             (d.name ?: "").contains("watch", ignoreCase = true)
+    } catch (e: SecurityException) {
+        // BLUETOOTH_CONNECT withdrawn since the device list was read.
+        false
+    }
 
     /**
      * A scan or photo asked for by the Mac needs the capture screen to open

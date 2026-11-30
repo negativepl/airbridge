@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown in the widget picker until the system has a generated preview (rate-limited, published by WidgetPreviewWorker). Mirrors the Glance layout.
+     Inflated by the launcher as RemoteViews, i.e. the platform ImageView:
+     only android:tint applies there (AppCompat's app:tint, which lint
+     asks for, would be ignored), hence UseAppTint is not applicable.
+     The outer FrameLayout (lint: UselessParent) centres the 64 dp bar in
+     the cell, as the widget itself does; without it the bar fills the cell. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UseAppTint"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_preview_background"
+        android:orientation="horizontal"
+        android:padding="8dp">
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_notification"
+                android:tint="@color/widget_preview_icon"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <Space android:layout_width="8dp" android:layout_height="match_parent" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_preview_pill">
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_clipboard"
+                android:tint="@color/widget_preview_on_featured"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <Space android:layout_width="8dp" android:layout_height="match_parent" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_shape_cookie9_sided"
+                android:tint="@color/widget_preview_button"
+                android:importantForAccessibility="no" />
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_file"
+                android:tint="@color/widget_preview_on_button"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <Space android:layout_width="8dp" android:layout_height="match_parent" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_shape_cookie9_sided"
+                android:tint="@color/widget_preview_button"
+                android:importantForAccessibility="no" />
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_photo"
+                android:tint="@color/widget_preview_on_button"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <Space android:layout_width="8dp" android:layout_height="match_parent" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_shape_cookie9_sided"
+                android:tint="@color/widget_preview_button"
+                android:importantForAccessibility="no" />
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_scan"
+                android:tint="@color/widget_preview_on_button"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <Space android:layout_width="8dp" android:layout_height="match_parent" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_shape_cookie9_sided"
+                android:tint="@color/widget_preview_button"
+                android:importantForAccessibility="no" />
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_mac_screen"
+                android:tint="@color/widget_preview_on_button"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

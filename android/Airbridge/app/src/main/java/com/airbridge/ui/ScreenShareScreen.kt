@@ -82,7 +82,6 @@ private fun ModeCard(title: String, subtitle: String, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
         colors = pageCardColors(),
         interactionSource = interaction
     ) {

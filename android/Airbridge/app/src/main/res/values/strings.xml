@@ -61,6 +61,7 @@
     <!-- Activity -->
     <string name="no_activity">No transfers yet</string>
     <string name="activity_sent">Sent to Mac</string>
+    <string name="activity_clipboard_text">Clipboard text</string>
     <string name="activity_received">Received from Mac</string>
 
     <!-- Permissions -->
@@ -271,20 +272,7 @@
     <string name="quick_scan">Scan document</string>
     <string name="quick_clipboard">Clipboard</string>
     <string name="quick_mac_screen">Mac screen</string>
-    <string name="home_section_clipboard">Clipboard</string>
-    <string name="clipboard_last_sent">Sent to Mac</string>
-    <string name="clipboard_last_received">Received from Mac</string>
-    <string name="clipboard_never">Nothing synced yet</string>
-    <string name="clipboard_send_now">Send</string>
-    <string name="clipboard_from_mac">From Mac, %1$s</string>
-    <string name="clipboard_sent_to_mac">Sent to Mac, %1$s</string>
-    <string name="clipboard_minutes_ago">%1$d min ago</string>
-    <string name="clipboard_send_to_mac">Send to Mac</string>
-    <string name="clipboard_history_hint">Tap an entry to copy it on your phone. Android does not allow background apps to read the clipboard, so the history covers content sent to and received from the Mac.</string>
-    <string name="clipboard_history_empty">Texts sent to and received from the Mac appear here</string>
-    <string name="clipboard_clear_history">Clear history</string>
     <string name="clipboard_copied">Copied to clipboard</string>
-    <string name="clipboard_open_history">Open clipboard history</string>
     <string name="home_section_headphones">Headphones</string>
     <string name="headphones_on_mac">Playing on the Mac</string>
     <string name="headphones_moving">Moving…</string>
@@ -340,6 +328,9 @@
     <string name="widget_colors_wallpaper">From wallpaper</string>
     <string name="widget_colors_monochrome">Monochrome</string>
     <string name="widget_settings_theme">Theme</string>
+    <string name="widget_settings_shape">Button shape</string>
+    <string name="widget_settings_shape_random">Random shape for each button, tap again to redraw</string>
+    <string name="widget_settings_shape_option">Shape %1$d of %2$d</string>
     <string name="widget_settings_transparency">Background transparency: %1$d%%</string>
     <string name="widget_settings_done">Done</string>
     <string name="home_send_title">Send to Mac</string>

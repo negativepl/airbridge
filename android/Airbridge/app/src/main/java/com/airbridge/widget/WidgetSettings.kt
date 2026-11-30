@@ -2,7 +2,9 @@ package com.airbridge.widget
 
 import android.content.Context
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -12,6 +14,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
@@ -24,6 +27,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.material3.ColorProviders
 import androidx.glance.unit.ColorProvider
+import androidx.graphics.shapes.RoundedPolygon
 import com.airbridge.R
 
 /**
@@ -42,6 +46,60 @@ enum class WidgetColors { WALLPAPER, MONOCHROME }
 enum class WidgetThemeMode { SYSTEM, LIGHT, DARK }
 
 /**
+ * The shape of the widget's action buttons: the Material 3 Expressive shapes
+ * that are symmetric with their mass centred, in the library's order. Left out:
+ * the tilted or one-sided ones (Slanted, Fan, Oval, Pill, PixelTriangle) and
+ * those whose weight sits high or low (Arch, Arrow, SemiCircle, Triangle,
+ * Heart); a centred icon looked off-centre in them. [drawable] is the shape as a vector for the widget
+ * (generated from the same polygon); [polygon] draws it in the settings.
+ */
+enum class WidgetShape(@DrawableRes val drawable: Int, val polygon: () -> RoundedPolygon) {
+    CIRCLE(R.drawable.widget_shape_circle, { MaterialShapes.Circle }),
+    SQUARE(R.drawable.widget_shape_square, { MaterialShapes.Square }),
+    DIAMOND(R.drawable.widget_shape_diamond, { MaterialShapes.Diamond }),
+    CLAM_SHELL(R.drawable.widget_shape_clam_shell, { MaterialShapes.ClamShell }),
+    PENTAGON(R.drawable.widget_shape_pentagon, { MaterialShapes.Pentagon }),
+    GEM(R.drawable.widget_shape_gem, { MaterialShapes.Gem }),
+    SUNNY(R.drawable.widget_shape_sunny, { MaterialShapes.Sunny }),
+    VERY_SUNNY(R.drawable.widget_shape_very_sunny, { MaterialShapes.VerySunny }),
+    COOKIE4_SIDED(R.drawable.widget_shape_cookie4_sided, { MaterialShapes.Cookie4Sided }),
+    COOKIE6_SIDED(R.drawable.widget_shape_cookie6_sided, { MaterialShapes.Cookie6Sided }),
+    COOKIE7_SIDED(R.drawable.widget_shape_cookie7_sided, { MaterialShapes.Cookie7Sided }),
+    COOKIE9_SIDED(R.drawable.widget_shape_cookie9_sided, { MaterialShapes.Cookie9Sided }),
+    COOKIE12_SIDED(R.drawable.widget_shape_cookie12_sided, { MaterialShapes.Cookie12Sided }),
+    GHOSTISH(R.drawable.widget_shape_ghostish, { MaterialShapes.Ghostish }),
+    CLOVER4_LEAF(R.drawable.widget_shape_clover4_leaf, { MaterialShapes.Clover4Leaf }),
+    CLOVER8_LEAF(R.drawable.widget_shape_clover8_leaf, { MaterialShapes.Clover8Leaf }),
+    BURST(R.drawable.widget_shape_burst, { MaterialShapes.Burst }),
+    SOFT_BURST(R.drawable.widget_shape_soft_burst, { MaterialShapes.SoftBurst }),
+    BOOM(R.drawable.widget_shape_boom, { MaterialShapes.Boom }),
+    SOFT_BOOM(R.drawable.widget_shape_soft_boom, { MaterialShapes.SoftBoom }),
+    FLOWER(R.drawable.widget_shape_flower, { MaterialShapes.Flower }),
+    PUFFY(R.drawable.widget_shape_puffy, { MaterialShapes.Puffy }),
+    PUFFY_DIAMOND(R.drawable.widget_shape_puffy_diamond, { MaterialShapes.PuffyDiamond }),
+    PIXEL_CIRCLE(R.drawable.widget_shape_pixel_circle, { MaterialShapes.PixelCircle }),
+    BUN(R.drawable.widget_shape_bun, { MaterialShapes.Bun });
+
+    companion object {
+        val Default = COOKIE9_SIDED
+    }
+}
+
+/**
+ * The button shapes of the widget being drawn: one shape for all, or, when
+ * the settings hold a [WidgetSettings.shapeSeed], a different random shape for
+ * each button, the same on every redraw until the user draws again.
+ */
+class WidgetShapes(private val shape: WidgetShape, seed: Long?) {
+    private val shuffled = seed?.let { WidgetShape.entries.shuffled(kotlin.random.Random(it)) }
+
+    /** The shape of the button at [index] (0 = first action). */
+    fun at(index: Int): WidgetShape = shuffled?.let { it[index % it.size] } ?: shape
+}
+
+val LocalWidgetShapes = compositionLocalOf { WidgetShapes(WidgetShape.Default, null) }
+
+/**
  * One placed widget's settings, kept in its Glance state (per widget) and
  * changed from WidgetSettingsActivity (the launcher's "Widget settings").
  */
@@ -50,22 +108,33 @@ data class WidgetSettings(
     val theme: WidgetThemeMode = WidgetThemeMode.SYSTEM,
     /** Opacity of the widget's background, 0..1; the buttons stay opaque. */
     val backgroundOpacity: Float = 1f,
+    val shape: WidgetShape = WidgetShape.Default,
+    /** Set when every button takes its own random shape; a new value draws again. */
+    val shapeSeed: Long? = null,
 ) {
+    val shapes get() = WidgetShapes(shape, shapeSeed)
+
     fun writeTo(prefs: androidx.datastore.preferences.core.MutablePreferences) {
         prefs[KEY_COLORS] = colors.name
         prefs[KEY_THEME] = theme.name
         prefs[KEY_OPACITY] = backgroundOpacity
+        prefs[KEY_SHAPE] = shape.name
+        if (shapeSeed != null) prefs[KEY_SHAPE_SEED] = shapeSeed else prefs.remove(KEY_SHAPE_SEED)
     }
 
     companion object {
         private val KEY_COLORS = stringPreferencesKey("colors")
         private val KEY_THEME = stringPreferencesKey("theme")
         private val KEY_OPACITY = floatPreferencesKey("background_opacity")
+        private val KEY_SHAPE = stringPreferencesKey("button_shape")
+        private val KEY_SHAPE_SEED = longPreferencesKey("button_shape_seed")
 
         fun from(prefs: Preferences?): WidgetSettings = WidgetSettings(
             colors = prefs?.get(KEY_COLORS)?.let { runCatching { WidgetColors.valueOf(it) }.getOrNull() } ?: WidgetColors.WALLPAPER,
             theme = prefs?.get(KEY_THEME)?.let { runCatching { WidgetThemeMode.valueOf(it) }.getOrNull() } ?: WidgetThemeMode.SYSTEM,
             backgroundOpacity = (prefs?.get(KEY_OPACITY) ?: 1f).coerceIn(0f, 1f),
+            shape = prefs?.get(KEY_SHAPE)?.let { runCatching { WidgetShape.valueOf(it) }.getOrNull() } ?: WidgetShape.Default,
+            shapeSeed = prefs?.get(KEY_SHAPE_SEED),
         )
     }
 }

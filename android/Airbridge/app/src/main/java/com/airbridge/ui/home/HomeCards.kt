@@ -97,7 +97,6 @@ import com.airbridge.ui.components.rememberMorph
 import com.airbridge.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
@@ -537,7 +536,7 @@ private fun bytesOf(done: Long, total: Long): String {
         total >= 1L shl 20 -> (1L shl 20).toDouble() to "MB"
         else -> 1024.0 to "KB"
     }
-    val locale = Locale.getDefault()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val a = String.format(locale, "%.1f", done / div)
     val b = String.format(locale, "%.1f %s", total / div, unit)
     return stringResource(R.string.transfer_bytes_of, a, b)

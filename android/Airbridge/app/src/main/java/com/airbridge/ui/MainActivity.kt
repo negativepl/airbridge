@@ -1,19 +1,23 @@
 package com.airbridge.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.airbridge.service.AirbridgeService
-import com.airbridge.ui.navigation.AppNavHost
 
 private const val STARTUP_HOLD_MS = 4_000L
 
@@ -72,16 +76,28 @@ class MainActivity : ComponentActivity() {
         viewModel.startService()
 
         setContent {
-            val prefs = remember { getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE) }
-            val startAtOnboarding = remember { !prefs.getBoolean("onboarding_completed", false) }
-            var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "dark") ?: "dark") }
-            AirbridgeTheme(themeMode = themeMode) {
-                AppNavHost(
-                    viewModel = viewModel,
-                    prefs = prefs,
-                    startAtOnboarding = startAtOnboarding,
-                    onThemeChanged = { themeMode = it },
-                )
+            AirbridgeTheme(themeMode = rememberThemeMode()) {
+                val prefs = remember { getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE) }
+                val onboardingDone = rememberOnboardingDone(prefs)
+                val finishOnboarding = { prefs.edit { putBoolean(PREF_ONBOARDING_DONE, true) } }
+                // Home and onboarding are the app's two roots; every other
+                // screen is an activity of its own (ScreenActivities.kt), so
+                // the system animates opening and Back.
+                Crossfade(targetState = onboardingDone, label = "root") { done ->
+                    if (done) {
+                        TabsScreen(
+                            viewModel = viewModel,
+                            onOpenSettings = { startScreen<SettingsActivity>() },
+                            onScanQr = { startScreen<QrScannerActivity>() },
+                        )
+                    } else {
+                        OnboardingScreen(
+                            onFinished = finishOnboarding,
+                            onScanQr = { startScreen<QrScannerActivity>() },
+                            onSkipPairing = finishOnboarding,
+                        )
+                    }
+                }
             }
         }
     }
@@ -94,4 +110,18 @@ class MainActivity : ComponentActivity() {
         // already connected.
         viewModel.rediscover()
     }
+}
+
+/** Whether onboarding is done, kept current: the QR scanner, an activity of its own, sets it. */
+@Composable
+private fun rememberOnboardingDone(prefs: SharedPreferences): Boolean {
+    var done by remember { mutableStateOf(prefs.getBoolean(PREF_ONBOARDING_DONE, false)) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == PREF_ONBOARDING_DONE) done = prefs.getBoolean(PREF_ONBOARDING_DONE, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return done
 }

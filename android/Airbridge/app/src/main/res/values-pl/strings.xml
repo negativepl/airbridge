@@ -61,6 +61,7 @@
     <!-- Activity -->
     <string name="no_activity">Brak transferów</string>
     <string name="activity_sent">Wysłano do Maca</string>
+    <string name="activity_clipboard_text">Tekst ze schowka</string>
     <string name="activity_received">Odebrano z Maca</string>
 
     <!-- Permissions -->
@@ -284,20 +285,7 @@
     <string name="quick_scan">Skanuj dokument</string>
     <string name="quick_clipboard">Schowek</string>
     <string name="quick_mac_screen">Ekran Maca</string>
-    <string name="home_section_clipboard">Schowek</string>
-    <string name="clipboard_last_sent">Wysłano do Maca</string>
-    <string name="clipboard_last_received">Odebrano z Maca</string>
-    <string name="clipboard_never">Jeszcze nic nie synchronizowano</string>
-    <string name="clipboard_send_now">Wyślij</string>
-    <string name="clipboard_from_mac">Z Maca, %1$s</string>
-    <string name="clipboard_sent_to_mac">Wysłane na Maca, %1$s</string>
-    <string name="clipboard_minutes_ago">%1$d min temu</string>
-    <string name="clipboard_send_to_mac">Wyślij na Maca</string>
-    <string name="clipboard_history_hint">Dotknij wpisu, aby skopiować go na telefonie. Android nie pozwala aplikacjom w tle odczytywać schowka, dlatego historia obejmuje treści wysłane na Maca i odebrane z niego.</string>
-    <string name="clipboard_history_empty">Teksty wysłane na Maca i odebrane z niego pojawią się tutaj</string>
-    <string name="clipboard_clear_history">Wyczyść historię</string>
     <string name="clipboard_copied">Skopiowano do schowka</string>
-    <string name="clipboard_open_history">Otwórz historię schowka</string>
     <string name="home_section_headphones">Słuchawki</string>
     <string name="headphones_on_mac">Grają na Macu</string>
     <string name="headphones_moving">Przenoszenie…</string>
@@ -361,6 +349,9 @@
     <string name="widget_colors_wallpaper">Z tapety</string>
     <string name="widget_colors_monochrome">Monochromatyczne</string>
     <string name="widget_settings_theme">Motyw</string>
+    <string name="widget_settings_shape">Kształt przycisków</string>
+    <string name="widget_settings_shape_random">Losowy kształt dla każdego przycisku, stuknij ponownie, aby wylosować</string>
+    <string name="widget_settings_shape_option">Kształt %1$d z %2$d</string>
     <string name="widget_settings_transparency">Przezroczystość tła: %1$d%%</string>
     <string name="widget_settings_done">Gotowe</string>
     <string name="home_send_title">Wyślij na Maca</string>

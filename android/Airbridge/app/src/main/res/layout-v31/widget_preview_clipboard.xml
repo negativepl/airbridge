@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown in the widget picker until the system has a generated preview (rate-limited, published by WidgetPreviewWorker). Mirrors the Glance layout.
+     Inflated by the launcher as RemoteViews, i.e. the platform ImageView:
+     only android:tint applies there (AppCompat's app:tint, which lint
+     asks for, would be ignored), hence UseAppTint is not applicable. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UseAppTint"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_background"
+    android:padding="6dp">
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_shape_cookie9_sided"
+        android:tint="@color/widget_preview_featured"
+        android:importantForAccessibility="no" />
+    <ImageView
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="center"
+        android:src="@drawable/ic_widget_clipboard"
+        android:tint="@color/widget_preview_on_featured"
+        android:importantForAccessibility="no" />
+</FrameLayout>

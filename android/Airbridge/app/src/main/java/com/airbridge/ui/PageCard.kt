@@ -20,9 +20,7 @@ import androidx.compose.ui.Modifier
 fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(CardCorner),
         colors = pageCardColors(),
-        border = CardRim,
         content = content,
     )
 }
@@ -39,9 +37,7 @@ fun PageCard(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(CardCorner),
         colors = pageCardColors(),
-        border = CardRim,
         content = content,
     )
 }

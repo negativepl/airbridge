@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from MaterialShapes (Material 3 Expressive), normalized to a
+     48 x 48 viewport from the library's own cubics. A widget button
+     container (WidgetShape); RemoteViews cannot clip to a custom shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24.00,1.05 C26.34,1.05 28.68,1.94 30.47,3.72 C31.94,5.18 33.85,6.10 35.91,6.34 C40.93,6.91 44.53,11.44 43.98,16.46 C43.75,18.52 44.22,20.59 45.32,22.34 C48.00,26.62 46.71,32.27 42.44,34.96 C40.69,36.06 39.37,37.72 38.68,39.67 C37.00,44.44 31.79,46.95 27.01,45.29 C25.06,44.61 22.94,44.61 20.99,45.29 C16.21,46.95 11.00,44.44 9.32,39.67 C8.63,37.72 7.31,36.06 5.56,34.96 C1.29,32.27 0.00,26.62 2.68,22.34 C3.78,20.59 4.25,18.52 4.02,16.46 C3.47,11.44 7.07,6.91 12.09,6.34 C14.15,6.10 16.06,5.18 17.53,3.72 C19.32,1.94 21.66,1.05 24.00,1.05 Z" />
+</vector>

@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.airbridge.ui.theme.AirbridgeTypography
@@ -54,7 +53,10 @@ fun AirbridgeTheme(
     val wallpaper = com.airbridge.ui.home.rememberMacWallpaper()
     val appearance = rememberAppearancePrefs()
     val dynamicAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-    val colorScheme = remember(darkTheme, appearance, dynamicAvailable) {
+    // The wallpaper accent, read through the composition so a new wallpaper
+    // (a configuration change) recomposes with the new colour.
+    val accent = if (dynamicAvailable) androidx.compose.ui.res.colorResource(android.R.color.system_accent1_500) else Color.Unspecified
+    val colorScheme = remember(darkTheme, appearance, dynamicAvailable, accent) {
         if (!appearance.dynamic || !dynamicAvailable) {
             monochromeScheme(darkTheme)
         } else {
@@ -64,7 +66,7 @@ fun AirbridgeTheme(
                 else androidx.compose.material3.dynamicLightColorScheme(context)
             } else {
                 dynamicColorScheme(
-                    seedColor = Color(context.getColor(android.R.color.system_accent1_500)),
+                    seedColor = accent,
                     isDark = darkTheme,
                     style = style,
                     contrastLevel = 0.0
@@ -169,9 +171,36 @@ enum class ColorStyle(val key: String, val palette: PaletteStyle?) {
 
 /** Preference keys of the colour options (in airbridge_prefs). */
 const val PREF_DYNAMIC_COLOR = "dynamic_color"
+
+/** Material You is on until the user turns it off, in the System style (the phone's own scheme). */
+const val DEFAULT_DYNAMIC_COLOR = true
 const val PREF_COLOR_STYLE = "color_style"
 
 data class AppearancePrefs(val dynamic: Boolean, val style: ColorStyle)
+
+/**
+ * The theme mode ("light", "dark", "system") from the app's preferences, kept
+ * current: Settings is its own activity and writes it there, the screens
+ * underneath pick the change up through the listener.
+ */
+@Composable
+fun rememberThemeMode(): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("airbridge_prefs", android.content.Context.MODE_PRIVATE) }
+    fun read() = prefs.getString(PREF_THEME_MODE, DEFAULT_THEME_MODE) ?: DEFAULT_THEME_MODE
+    var state by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(read()) }
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == PREF_THEME_MODE) state = read()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return state
+}
+
+const val PREF_THEME_MODE = "theme_mode"
+const val DEFAULT_THEME_MODE = "dark"
 
 /** The colour options, live: Settings writes the preferences, every themed screen follows. */
 @Composable
@@ -179,7 +208,7 @@ private fun rememberAppearancePrefs(): AppearancePrefs {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("airbridge_prefs", android.content.Context.MODE_PRIVATE) }
     fun read() = AppearancePrefs(
-        dynamic = prefs.getBoolean(PREF_DYNAMIC_COLOR, false),
+        dynamic = prefs.getBoolean(PREF_DYNAMIC_COLOR, DEFAULT_DYNAMIC_COLOR),
         style = ColorStyle.of(prefs.getString(PREF_COLOR_STYLE, null))
     )
     var state by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(read()) }
@@ -224,12 +253,3 @@ private fun monochromeScheme(dark: Boolean): ColorScheme {
         outline = Color(0xFFC7C7CC), outlineVariant = Color(0xFFE5E5EA),
     )
 }
-
-/** SPIKE: card corner radius, Home and Settings alike. */
-val CardCorner = 24.dp
-
-/** SPIKE: the card rim: light catching the edge, brighter at the top left, almost gone at the bottom right. */
-val CardRim = androidx.compose.foundation.BorderStroke(
-    0.75.dp,
-    androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.01f)))
-)

@@ -3,6 +3,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_toolbar_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_toolbar"
     android:minWidth="256dp"
     android:minHeight="48dp"
     android:minResizeWidth="48dp"

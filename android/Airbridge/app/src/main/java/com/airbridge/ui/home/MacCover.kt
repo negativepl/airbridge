@@ -8,7 +8,6 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,11 +112,11 @@ fun rememberMacWallpaper(): ImageBitmap? {
  * the page colour (which is itself derived from the wallpaper), the Mac's
  * name and battery on its lower part.
  */
-/** SPIKE: the Mac's wallpaper as a rounded picture under the header, the cards' corners and rim. */
+/** SPIKE: the Mac's wallpaper as a rounded picture under the header, with the cards' corners. */
 @Composable
 fun MacCover(modifier: Modifier = Modifier, height: Dp = 200.dp) {
     val wallpaper = LocalMacWallpaper.current ?: return
-    val shape = RoundedCornerShape(com.airbridge.ui.CardCorner)
+    val shape = MaterialTheme.shapes.medium
     Image(
         bitmap = wallpaper,
         contentDescription = null,
@@ -127,7 +126,6 @@ fun MacCover(modifier: Modifier = Modifier, height: Dp = 200.dp) {
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .border(com.airbridge.ui.CardRim, shape)
     )
 }
 
@@ -211,29 +209,28 @@ fun CoverMacCard(
 // ── SPIKE (wariant A): Home sections exactly as in the HTML mockup ─────────
 
 /**
- * SPIKE: a section card: one tonal step above the page, 24 dp corners, 16 dp
- * in from the sides and 12 dp from top and bottom, and the same light-catching rim as the glass button, fainter.
+ * SPIKE: a section card: one tonal step above the page, the stock card corners
+ * (shapes.medium), 16 dp in from the sides and 12 dp from top and bottom.
  */
 @Composable
 fun CoverCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(com.airbridge.ui.CardCorner)
+    val shape = MaterialTheme.shapes.medium
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.cardContainer)
-            .border(com.airbridge.ui.CardRim, shape)
             .padding(horizontal = CoverSpacing.Card, vertical = CoverSpacing.Row),
         content = content
     )
 }
 
-/** Small muted section heading (15 sp, onSurfaceVariant), as in the mockup. */
+/** Section heading inside a card, in the Settings card heading style. */
 @Composable
 fun CoverHeading(text: String) {
     androidx.compose.material3.Text(
         text,
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        style = com.airbridge.ui.CardHeadingStyle,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(bottom = CoverSpacing.Heading)
     )
@@ -346,21 +343,38 @@ private fun CoverBar(label: String, fraction: Float?) {
     }
 }
 
-/** Recent transfers as plain rows: a 44 dp tonal squircle with the arrow, name, direction, time on the right. */
+/**
+ * Recent activity as plain rows: files and clipboard texts sent to and
+ * received from the Mac, a 40 dp tonal squircle with the kind of item, then
+ * when, what and which way. A clipboard row shows its text while the process
+ * keeps it (texts are never written to disk) and copies it again on a tap.
+ */
 @Composable
 fun CoverActivity(items: List<com.airbridge.service.ActivityItem>, modifier: Modifier = Modifier) {
-    val transfers = remember(items) { items.filter { it.type == "file_sent" || it.type == "file_received" }.take(5) }
+    val shown = remember(items) { items.filter { it.type in ACTIVITY_TYPES }.take(5) }
+    val clipboardTexts by com.airbridge.clipboard.ClipboardHistory.entries.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.clipboard_copied)
     CoverCard(modifier = modifier) {
       CoverHeading(stringResource(R.string.home_section_activity))
       Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(CoverSpacing.Row)) {
-        if (transfers.isEmpty()) {
+        if (shown.isEmpty()) {
             Text(stringResource(R.string.no_activity), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier)
         }
-        transfers.forEach { item ->
-            val sent = item.type == "file_sent"
+        shown.forEach { item ->
+            val sent = item.type == "file_sent" || item.type == "clipboard_sent"
+            val isClipboard = item.type.startsWith("clipboard_")
+            val clipText = if (isClipboard) clipboardTexts.firstOrNull { it.timestamp == item.timestamp }?.text else null
             androidx.compose.foundation.layout.Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (clipText != null) Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(onClickLabel = copiedMessage) { com.airbridge.ui.copyToClipboard(context, clipText, copiedMessage) }
+                        else Modifier
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -368,19 +382,30 @@ fun CoverActivity(items: List<com.airbridge.service.ActivityItem>, modifier: Mod
                     contentAlignment = Alignment.Center
                 ) {
                     androidx.compose.material3.Icon(
-                        if (sent) Icons.Rounded.Upload else Icons.Rounded.Download,
+                        when {
+                            isClipboard -> Icons.Rounded.ContentPaste
+                            sent -> Icons.Rounded.Upload
+                            else -> Icons.Rounded.Download
+                        },
                         contentDescription = null, tint = colors.onSecondaryContainer
                     )
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    // When it happened, as an overline above the file name.
+                    // When it happened, as an overline above the name.
                     Text(
                         android.text.format.DateUtils.getRelativeTimeSpanString(item.timestamp, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
-                    Text(item.description.ifBlank { item.type }, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        when {
+                            !isClipboard -> item.description.ifBlank { item.type }
+                            clipText != null -> clipText
+                            else -> stringResource(R.string.activity_clipboard_text)
+                        },
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         stringResource(if (sent) R.string.activity_sent else R.string.activity_received),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = colors.onSurfaceVariant,
@@ -393,44 +418,4 @@ fun CoverActivity(items: List<com.airbridge.service.ActivityItem>, modifier: Mod
     }
 }
 
-/**
- * The clipboard history's entry on Home: the latest text sent to or received
- * from the Mac with its source and time; the whole card opens the history.
- */
-@Composable
-fun CoverClipboard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val entries by com.airbridge.clipboard.ClipboardHistory.entries.collectAsState()
-    val latest = entries.firstOrNull()
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(com.airbridge.ui.CardCorner)
-    CoverCard(
-        modifier = modifier
-            .clip(shape)
-            .clickable(onClickLabel = stringResource(R.string.clipboard_open_history), onClick = onOpen)
-    ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.weight(1f)) { CoverHeading(stringResource(R.string.home_section_clipboard)) }
-            androidx.compose.material3.Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant
-            )
-        }
-        if (latest == null) {
-            Text(stringResource(R.string.clipboard_never), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        } else {
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                com.airbridge.ui.ClipboardSourceIcon(latest.source)
-                androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(latest.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        com.airbridge.ui.clipboardCaption(latest, com.airbridge.ui.rememberNow()),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-        }
-    }
-}
+private val ACTIVITY_TYPES = setOf("file_sent", "file_received", "clipboard_sent", "clipboard_received")

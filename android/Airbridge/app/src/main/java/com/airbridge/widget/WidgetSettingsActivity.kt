@@ -1,5 +1,31 @@
 package com.airbridge.widget
 
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.toShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -23,9 +49,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
@@ -190,6 +213,15 @@ class WidgetSettingsActivity : ComponentActivity() {
                             onSelect = { settings = settings.copy(theme = it) },
                         )
                     }
+                    Section(stringResource(R.string.widget_settings_shape)) {
+                        ShapePicker(
+                            selected = settings.shape,
+                            random = settings.shapeSeed != null,
+                            onSelect = { settings = settings.copy(shape = it, shapeSeed = null) },
+                            // Each tap draws again.
+                            onRandom = { settings = settings.copy(shapeSeed = kotlin.random.Random.nextLong()) },
+                        )
+                    }
                     val transparency = rememberSliderState(value = 1f - initial.backgroundOpacity)
                     val haptics = LocalHapticFeedback.current
                     // Sets the transparency, ticking when it lands on a suggested value.
@@ -212,7 +244,7 @@ class WidgetSettingsActivity : ComponentActivity() {
                         )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Button(onClick = onDone) { Text(stringResource(R.string.widget_settings_done)) }
+                        Button(onClick = onDone, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.widget_settings_done)) }
                     }
                 }
             }
@@ -248,6 +280,91 @@ class WidgetSettingsActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * Every Material 3 Expressive shape in one scrolling row, each drawn as
+     * the widget draws its buttons, after a "random" choice that gives every
+     * button a different shape (each tap on it draws again). The chosen one is
+     * primary with a check, the rest tonal; a choice ticks and redraws the
+     * preview above at once.
+     */
+    @Composable
+    private fun ShapePicker(selected: WidgetShape, random: Boolean, onSelect: (WidgetShape) -> Unit, onRandom: () -> Unit) {
+        val haptics = LocalHapticFeedback.current
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (random) 0 else (selected.ordinal - 1).coerceAtLeast(0))
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // The row runs to the sheet's edges; its first and last shapes line up with the text.
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
+                val bleed = 24.dp.roundToPx()
+                val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + bleed * 2))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+            },
+        ) {
+            item {
+                val container by animateColorAsState(
+                    if (random) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "randomColor",
+                )
+                val description = stringResource(R.string.widget_settings_shape_random)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(container)
+                        .selectable(selected = random, role = Role.RadioButton) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onRandom()
+                        }
+                        .semantics { contentDescription = description },
+                ) {
+                    Icon(
+                        Icons.Rounded.Shuffle,
+                        contentDescription = null,
+                        tint = if (random) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            itemsIndexed(WidgetShape.entries) { index, shape ->
+                val chosen = !random && shape == selected
+                val container by animateColorAsState(
+                    if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "shapeColor",
+                )
+                val polygonShape = shape.polygon().toShape()
+                val description = stringResource(R.string.widget_settings_shape_option, index + 1, WidgetShape.entries.size)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(polygonShape)
+                        .background(container)
+                        .selectable(selected = chosen, role = Role.RadioButton) {
+                            if (!chosen) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(shape)
+                            }
+                        }
+                        .semantics { contentDescription = description },
+                ) {
+                    if (chosen) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Section(title: String, content: @Composable () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,15 +373,52 @@ class WidgetSettingsActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * One choice of several: the stock Expressive button group of connected
+     * toggle buttons, as in the app's Settings. Tonal when unchecked, primary
+     * when chosen; the chosen one rounds out and the pressed one widens while
+     * its neighbours give way.
+     */
     @Composable
     private fun <T> Choice(options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        ButtonGroup(
+            overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
             options.forEachIndexed { index, (value, label) ->
-                SegmentedButton(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                    label = { Text(stringResource(label), maxLines = 1) },
+                customItem(
+                    buttonGroupContent = {
+                        val interaction = remember { MutableInteractionSource() }
+                        ToggleButton(
+                            checked = value == selected,
+                            onCheckedChange = { onSelect(value) },
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            colors = ToggleButtonDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            interactionSource = interaction,
+                            modifier = Modifier
+                                .weight(1f)
+                                .animateWidth(interaction)
+                                .semantics { role = Role.RadioButton },
+                        ) {
+                            Text(stringResource(label), maxLines = 1)
+                        }
+                    },
+                    menuContent = { menu ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = { menu.dismiss(); onSelect(value) },
+                        )
+                    },
                 )
             }
         }

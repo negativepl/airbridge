@@ -310,13 +310,13 @@ private fun WelcomePage() {
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        FeatureRow(icon = Icons.Rounded.ContentPaste, text = stringResource(R.string.onboarding_feature_clipboard), shape = MaterialShapes.Cookie9Sided)
+        FeatureRow(icon = Icons.Rounded.ContentPaste, text = stringResource(R.string.onboarding_feature_clipboard), shape = MaterialShapes.Gem)
         Spacer(modifier = Modifier.height(16.dp))
-        FeatureRow(icon = Icons.AutoMirrored.Rounded.InsertDriveFile, text = stringResource(R.string.onboarding_feature_files), shape = MaterialShapes.Clover4Leaf)
+        FeatureRow(icon = Icons.AutoMirrored.Rounded.InsertDriveFile, text = stringResource(R.string.onboarding_feature_files), shape = MaterialShapes.Gem)
         Spacer(modifier = Modifier.height(16.dp))
-        FeatureRow(icon = Icons.AutoMirrored.Rounded.ScreenShare, text = stringResource(R.string.onboarding_feature_mirror), shape = MaterialShapes.Sunny)
+        FeatureRow(icon = Icons.AutoMirrored.Rounded.ScreenShare, text = stringResource(R.string.onboarding_feature_mirror), shape = MaterialShapes.Gem)
         Spacer(modifier = Modifier.height(16.dp))
-        FeatureRow(icon = Icons.Rounded.Notifications, text = stringResource(R.string.onboarding_feature_notifications), shape = MaterialShapes.Flower)
+        FeatureRow(icon = Icons.Rounded.Notifications, text = stringResource(R.string.onboarding_feature_notifications), shape = MaterialShapes.Gem)
         Spacer(modifier = Modifier.height(16.dp))
         FeatureRow(icon = Icons.Rounded.AutoAwesome, text = stringResource(R.string.onboarding_feature_more), shape = MaterialShapes.Gem)
     }
@@ -356,15 +356,15 @@ private fun HowItWorksPage() {
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        NumberedRow(number = "1", text = stringResource(R.string.onboarding_how_wifi), shape = MaterialShapes.Sunny)
+        NumberedRow(number = "1", text = stringResource(R.string.onboarding_how_wifi), shape = MaterialShapes.Cookie9Sided)
         Spacer(modifier = Modifier.height(16.dp))
-        NumberedRow(number = "2", text = stringResource(R.string.onboarding_how_auto), shape = MaterialShapes.Cookie6Sided)
+        NumberedRow(number = "2", text = stringResource(R.string.onboarding_how_auto), shape = MaterialShapes.Cookie9Sided)
         Spacer(modifier = Modifier.height(16.dp))
-        NumberedRow(number = "3", text = stringResource(R.string.onboarding_how_local), shape = MaterialShapes.Clover4Leaf)
+        NumberedRow(number = "3", text = stringResource(R.string.onboarding_how_local), shape = MaterialShapes.Cookie9Sided)
         Spacer(modifier = Modifier.height(16.dp))
-        NumberedRow(number = "4", text = stringResource(R.string.onboarding_how_privacy), shape = MaterialShapes.Pentagon)
+        NumberedRow(number = "4", text = stringResource(R.string.onboarding_how_privacy), shape = MaterialShapes.Cookie9Sided)
         Spacer(modifier = Modifier.height(16.dp))
-        NumberedRow(number = "5", text = stringResource(R.string.onboarding_how_pairing), shape = MaterialShapes.Flower)
+        NumberedRow(number = "5", text = stringResource(R.string.onboarding_how_pairing), shape = MaterialShapes.Cookie9Sided)
     }
 }
 

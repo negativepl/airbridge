@@ -1,12 +1,14 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 android {
     namespace = "com.airbridge"
-    compileSdk = 37
+    // 37.2: Compose 1.13 (BOM 2026.11) wymaga kompilacji co najmniej na 37.1.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = "com.airbridge"
         minSdk = 29
@@ -50,25 +52,19 @@ kotlin {
 
 dependencies {
     // Compose BOM
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    // Nadpisuje BOM: komponenty M3 Expressive (LoadingIndicator, WavyProgress, ButtonGroup,
-    // FAB menu, MaterialShapes) istnieją dopiero w linii 1.5.0 (BOM wciąż daje 1.4).
-    implementation("androidx.compose.material3:material3:1.5.0")
+    // M3 Expressive (LoadingIndicator, ButtonGroup, FAB menu, MaterialShapes): 1.5.0 z BOM.
+    implementation("androidx.compose.material3:material3")
     // Tonal colour scheme from the AirBridge seed (HCT, PaletteStyle.TonalSpot).
-    // It excludes androidx.compose.material3, so the version above applies.
+    // It excludes androidx.compose.material3, so the BOM version applies.
     implementation("com.materialkolor:material-kolor:5.0.1")
-    // Navigation 3: back stack of serializable keys, predictive back.
-    implementation("androidx.navigation3:navigation3-runtime:1.2.1")
-    implementation("androidx.navigation3:navigation3-ui:1.2.1")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.12.0")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("com.google.android.material:material:1.14.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     // Image loading
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     // Networking
@@ -80,9 +76,9 @@ dependencies {
     // Document scanner for "Scan Document with Phone" on the Mac: Google's own
     // scanner UI (edge detection, cropping, multi-page PDF) via Play services.
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
-    implementation("androidx.camera:camera-camera2:1.6.2")
-    implementation("androidx.camera:camera-lifecycle:1.6.2")
-    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
     // Launch splash held until the Mac is connected and its info has arrived.
     implementation("androidx.core:core-splashscreen:1.2.0")
     // Home screen widget (quick actions in the Expressive Toolbar layout).
@@ -99,7 +95,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("org.json:json:20260814")
-    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // TLS test fixtures (HeldCertificate/HandshakeCertificates) for pinned-TLS tests
-    testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
 }

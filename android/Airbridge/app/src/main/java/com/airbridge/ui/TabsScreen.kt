@@ -39,7 +39,6 @@ import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.foundation.indication
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,7 +139,7 @@ import androidx.compose.ui.platform.LocalDensity
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: () -> Unit, onOpenClipboard: () -> Unit) {
+fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: () -> Unit) {
     data class NavItem(
         val labelRes: Int,
         val icon: ImageVector
@@ -258,6 +257,8 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
     // One shared top bar above the tabs; each tab owns the scroll state that colours it.
     Scaffold(
         containerColor = MaterialTheme.colorScheme.pageBackground,
+        // The tabs and both bars handle the system insets themselves.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         // The bar sits above the tabs (not in the Scaffold) so the tabs can
         // reserve its height themselves and report their scroll to their own
@@ -273,7 +274,7 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
         val navClearance = navInset + CoverBarHeight + 16.dp
         val topInset = BarHeight +
             WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             val tabEnterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             val tabEnterScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
             val tabExitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -307,8 +308,7 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                                 topInset = topInset,
                                 onSendFile = sendFileAction,
                                 onSendPhoto = sendPhotoAction,
-                                onSendClipboard = sendClipboardAction,
-                                onOpenClipboard = onOpenClipboard
+                                onSendClipboard = sendClipboardAction
                             )
                             1 -> ScreenShareScreen(bottomClearance = navClearance, topInset = topInset)
                             2 -> MacFilesScreen(
@@ -410,13 +410,12 @@ fun TabsScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onScanQr: (
                                     )
                             ) { FolderHeaderText(h) }
                             if (h.tab == 0) {
-                                // A round button in the card colour with the cards' rim.
+                                // A round button in the card colour.
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.cardContainer)
-                                        .border(CardRim, CircleShape)
                                         .clickable(role = Role.Button, onClick = onOpenSettings),
                                     contentAlignment = Alignment.Center
                                 ) {

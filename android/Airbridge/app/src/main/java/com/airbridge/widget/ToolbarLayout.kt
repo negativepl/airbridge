@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
@@ -20,6 +21,7 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -101,7 +103,7 @@ private fun CompactBar(
     ) {
         val items: List<@Composable () -> Unit> =
             listOf<@Composable () -> Unit>({ FluidAppIcon(appIconRes) }, { FluidFeaturedButton(featured, filled = true) }) +
-                buttons.map { button -> { FluidButton(button, filled = true) } }
+                buttons.mapIndexed { index, button -> { FluidButton(button, filled = true, shapeIndex = index) } }
         // n items have n - 1 gaps: add one gap to the length to divide evenly.
         val fit = ((width - CompactBarPadding * 2 + ItemSpacing) / (MinButtonSize + ItemSpacing)).toInt()
         SpacedRow(items.take(fit), GlanceModifier.fillMaxSize())
@@ -119,7 +121,7 @@ private fun ToolbarContent(
     val filled = size.height >= 72.dp && size.width >= 72.dp
     val appIcon: @Composable () -> Unit = { FluidAppIcon(appIconRes) }
     val featuredItem: @Composable () -> Unit = { FluidFeaturedButton(featured, filled) }
-    val buttonItems: List<@Composable () -> Unit> = buttons.map { { FluidButton(it, filled) } }
+    val buttonItems: List<@Composable () -> Unit> = buttons.mapIndexed { index, button -> { FluidButton(button, filled, index) } }
 
     when {
         size.height < 128.dp || size.width < 128.dp -> {
@@ -191,14 +193,58 @@ private fun FluidFeaturedButton(button: WidgetButton, filled: Boolean) {
 }
 
 @Composable
-private fun FluidButton(button: WidgetButton, filled: Boolean) {
-    IconButton(
+private fun FluidButton(button: WidgetButton, filled: Boolean, shapeIndex: Int) {
+    ShapeButton(
         button = button,
         containerColor = if (filled) GlanceTheme.colors.secondaryContainer else null,
         contentColor = GlanceTheme.colors.onSecondaryContainer,
-        cornerRadius = CornerMedium,
         modifier = GlanceModifier.fillMaxSize(),
+        shapeIndex = shapeIndex,
     )
+}
+
+/**
+ * An action in the Material 3 Expressive shape chosen in the widget's
+ * settings (LocalWidgetShapes, Cookie9Sided by default, as the Mac's picture
+ * in the app; with random shapes, the one at [shapeIndex]): the shape is drawn
+ * as a tinted vector behind the icon,
+ * scaled to fit the cell, since RemoteViews cannot clip to a custom outline.
+ * The whole cell stays the tap target. [containerColor] null for a bare icon.
+ */
+@Composable
+fun ShapeButton(
+    button: WidgetButton,
+    containerColor: ColorProvider?,
+    contentColor: ColorProvider,
+    modifier: GlanceModifier,
+    shapeIndex: Int = 0,
+    iconSize: Dp = IconSize,
+) {
+    val alpha = if (LocalMacConnected.current) 1f else DisabledAlpha
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .semantics { contentDescription = button.contentDescription }
+            .clickable(button.onClick),
+    ) {
+        if (containerColor != null) {
+            Image(
+                provider = ImageProvider(LocalWidgetShapes.current.at(shapeIndex).drawable),
+                contentDescription = null,
+                alpha = alpha,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(containerColor),
+                modifier = GlanceModifier.fillMaxSize(),
+            )
+        }
+        Image(
+            provider = ImageProvider(button.iconRes),
+            contentDescription = null,
+            alpha = alpha,
+            colorFilter = ColorFilter.tint(contentColor),
+            modifier = GlanceModifier.size(iconSize),
+        )
+    }
 }
 
 /** The featured action in the title bar: a 52x32 dp pill in a 48 dp tall tap target. */
@@ -310,8 +356,7 @@ private val MinButtonSize = 48.dp
 private val WidgetPadding = 12.dp
 private val ItemSpacing = 8.dp
 private val IconSize = 24.dp
-/** M3 shape tokens: medium for the regular actions, full for the featured one. */
-private val CornerMedium = 16.dp
+/** The featured action is a pill (M3 full corner); the regular ones take the chosen shape (ShapeButton). */
 private val CornerFull = 100.dp
 
 /**
@@ -321,5 +366,33 @@ private val CornerFull = 100.dp
  * targets, so a 2x2 widget on a four-column home screen shows all actions.
  */
 private val HeaderGridMinHeight = MinButtonSize * 3 + ItemSpacing + WidgetPadding
+
+/**
+ * The sizes the toolbar is laid out for ahead of time (SizeMode.Responsive):
+ * one per step of [ToolbarLayout], so the launcher switches between them
+ * itself while the widget is resized, without waking the app. Each is the
+ * smallest size of its step, so it is picked as soon as the step fits:
+ * - one row (the 64 dp bar) holding 2 to 6 items, one more per 56 dp, and
+ *   rows too short for that bar holding 1 to 4;
+ * - one column (narrower than 128 dp) holding 2 or 3 items;
+ * - the two-row grid (shorter than the header grid) with 2 or 4 actions;
+ * - the header over the 2x2 grid, with the title from 240 dp.
+ * 15 in all: Android takes at most 16 (MaxResponsiveSizes).
+ */
+val ToolbarResponsiveSizes: Set<DpSize> = buildSet {
+    val item = MinButtonSize + ItemSpacing
+    val row = CompactBarHeight + 1.dp
+    for (items in 2..6) add(DpSize(CompactBarPadding * 2 - ItemSpacing + item * items, row))
+    // Rows too short for the 64 dp bar (a 1x1, or a 4x1 in short cells): items edge to edge.
+    for (items in 1..4) add(DpSize(item * items - ItemSpacing, MinButtonSize))
+    for (items in 2..3) add(DpSize(MinButtonSize, item * items - ItemSpacing + WidgetPadding * 2))
+    add(DpSize(128.dp, 128.dp))
+    add(DpSize(240.dp, 128.dp))
+    add(DpSize(128.dp, HeaderGridMinHeight))
+    add(DpSize(240.dp, HeaderGridMinHeight))
+}.also { check(it.size <= MaxResponsiveSizes) { "RemoteViews takes at most $MaxResponsiveSizes sizes, got ${it.size}" } }
+
+/** Android's limit on the layouts of one responsive widget (RemoteViews' MAX_INIT_VIEW_COUNT); more and the widget fails to load. */
+private const val MaxResponsiveSizes = 16
 
 private val Transparent = androidx.glance.color.ColorProvider(Color.Transparent, Color.Transparent)

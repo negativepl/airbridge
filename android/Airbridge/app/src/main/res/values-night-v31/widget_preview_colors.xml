@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static widget picker previews (layout/widget_preview_*): Material You system palette, as the generated previews use. -->
+<resources>
+    <color name="widget_preview_bg">@android:color/system_neutral1_900</color>
+    <color name="widget_preview_button">@android:color/system_accent2_700</color>
+    <color name="widget_preview_on_button">@android:color/system_accent2_100</color>
+    <color name="widget_preview_featured">@android:color/system_accent3_200</color>
+    <color name="widget_preview_on_featured">@android:color/system_accent3_800</color>
+    <color name="widget_preview_icon">@android:color/system_accent1_200</color>
+</resources>

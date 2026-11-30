@@ -268,8 +268,10 @@ class AirbridgeService : Service() {
                 Log.d(TAG, "Sent link to open on the Mac")
                 return
             }
-            ClipboardHistory.add(data, ClipboardSource.PHONE)
-            addActivity(svc.applicationContext, ActivityItem("clipboard_sent", "", System.currentTimeMillis()))
+            // One timestamp ties the activity row to its text, which stays in memory only.
+            val now = System.currentTimeMillis()
+            ClipboardHistory.add(data, ClipboardSource.PHONE, now)
+            addActivity(svc.applicationContext, ActivityItem("clipboard_sent", "", now))
             svc.statsStore.recordClipboardSync()
             Log.d(TAG, "Sent clipboard to Mac (${data.length} chars)")
         }
@@ -1677,8 +1679,9 @@ class AirbridgeService : Service() {
                     lastRemoteClipHash = hash
                     clipboardSync.setClipboard(message.data)
                     // Texts only: an image update never reaches this branch.
-                    ClipboardHistory.add(message.data, ClipboardSource.MAC)
-                    addActivity(applicationContext, ActivityItem("clipboard_received", "", System.currentTimeMillis()))
+                    val now = System.currentTimeMillis()
+                    ClipboardHistory.add(message.data, ClipboardSource.MAC, now)
+                    addActivity(applicationContext, ActivityItem("clipboard_received", "", now))
                     statsStore.recordClipboardSync()
                     Log.d(TAG, "Applied remote clipboard update")
                 }
