@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import VideoToolbox
 import CoreMedia
 import CoreVideo
@@ -28,13 +29,20 @@ public enum VideoDecoderError: Error, Sendable {
     case decodeFailed(OSStatus)
 }
 
-public final class VideoDecoder: @unchecked Sendable {
+/// The session and format description are not Sendable, so they live in a
+/// `Mutex`. `decode` and `invalidate` hold it while talking to VideoToolbox;
+/// the output callback never takes it (it only calls `onSample`), so waiting
+/// for in-flight frames under the lock cannot deadlock.
+public final class VideoDecoder: Sendable {
 
     public typealias OnSample = @Sendable (CMSampleBuffer) -> Void
 
     private let onSample: OnSample
-    private var session: VTDecompressionSession?
-    private var formatDescription: CMVideoFormatDescription?
+    private struct State {
+        var session: VTDecompressionSession?
+        var formatDescription: CMVideoFormatDescription?
+    }
+    private let state = Mutex(State())
 
     public init(onSample: @escaping OnSample) {
         self.onSample = onSample
@@ -52,7 +60,6 @@ public final class VideoDecoder: @unchecked Sendable {
 
     @discardableResult
     private func configure(formatDescription fmt: CMVideoFormatDescription) throws -> CMVideoDimensions {
-        self.formatDescription = fmt
         // Use PRESENTATION dimensions (clean aperture + pixel aspect), not the
         // raw coded size. H.264 pads to 16px macroblocks, so the coded size can
         // be e.g. 1088×2320 for a 1080×2316 screen — those extra padded pixels
@@ -67,12 +74,26 @@ public final class VideoDecoder: @unchecked Sendable {
             height: presentation.height > 0 ? Int32(presentation.height.rounded()) : coded.height
         )
         VideoDecoderDebugLog.write("decoder configured presentation=\(dims.width)x\(dims.height) coded=\(coded.width)x\(coded.height)")
-        try createSession(formatDescription: fmt)
+        try state.withLock { state in
+            // Reconfiguration: tear down the old session first, otherwise the
+            // hardware decoder slot it holds leaks until deinit.
+            Self.invalidate(&state)
+            state.formatDescription = fmt
+            state.session = try createSession(formatDescription: fmt)
+        }
         return dims
     }
 
     public func decode(avccFrame: Data, presentationTimestampUs pts: UInt64) throws {
-        guard let session, let formatDescription else { return }
+        try state.withLock { state in
+            guard let session = state.session, let formatDescription = state.formatDescription else { return }
+            try Self.decode(avccFrame: avccFrame, pts: pts, session: session, formatDescription: formatDescription)
+        }
+    }
+
+    private static func decode(avccFrame: Data, pts: UInt64,
+                               session: VTDecompressionSession,
+                               formatDescription: CMVideoFormatDescription) throws {
         var blockBuffer: CMBlockBuffer?
         var bytes = [UInt8](avccFrame)
         let status = CMBlockBufferCreateWithMemoryBlock(
@@ -169,11 +190,7 @@ public final class VideoDecoder: @unchecked Sendable {
         return formatDesc
     }
 
-    private func createSession(formatDescription: CMVideoFormatDescription) throws {
-        // Reconfiguration: tear down the old session first, otherwise the
-        // hardware decoder slot it holds leaks until deinit.
-        invalidate()
-
+    private func createSession(formatDescription: CMVideoFormatDescription) throws -> VTDecompressionSession {
         let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]
@@ -240,7 +257,7 @@ public final class VideoDecoder: @unchecked Sendable {
 
         VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_MaximizePowerEfficiency, value: kCFBooleanFalse)
-        self.session = session
+        return session
     }
 
     /// Tears down the decompression session. Blocks until all in-flight
@@ -252,8 +269,12 @@ public final class VideoDecoder: @unchecked Sendable {
     /// Call explicitly when replacing/discarding a decoder; `deinit` also
     /// calls it as a safety net.
     public func invalidate() {
-        guard let session else { return }
-        self.session = nil
+        state.withLock { Self.invalidate(&$0) }
+    }
+
+    private static func invalidate(_ state: inout State) {
+        guard let session = state.session else { return }
+        state.session = nil
         VTDecompressionSessionWaitForAsynchronousFrames(session)
         VTDecompressionSessionInvalidate(session)
     }

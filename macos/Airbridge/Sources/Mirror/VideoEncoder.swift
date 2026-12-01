@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import VideoToolbox
 import CoreMedia
 import CoreVideo
@@ -10,10 +11,11 @@ public enum VideoEncoderError: Error, Sendable {
 /// Hardware H.264 encoder (VideoToolbox) for the reverse mirror: Mac screen ->
 /// phone. Mirror of `VideoDecoder`. Emits raw SPS/PPS (on each keyframe) and
 /// Annex-B frame data, matching the wire format the phone decoder expects.
-/// Unchecked: every piece of mutable state is guarded by `latencyLock` or
-/// `errorLock`, and the session is created once in `init`. VideoToolbox calls
-/// back on its own thread, so the class has to cross isolation boundaries.
-public final class VideoEncoder: @unchecked Sendable {
+/// VideoToolbox calls back on its own thread, so the class crosses isolation
+/// boundaries. Mutable state (latency statistics, failure count) sits behind
+/// a `Mutex` and an `Atomic`; the session is the one unchecked piece (see
+/// `session`).
+public final class VideoEncoder: Sendable {
     public struct Config: Sendable {
         public let width: Int32
         public let height: Int32
@@ -28,7 +30,13 @@ public final class VideoEncoder: @unchecked Sendable {
         }
     }
 
-    private var session: VTCompressionSession?
+    /// Created once in `init`, never reassigned, invalidated in `deinit`.
+    /// `nonisolated(unsafe)` only because `VTCompressionSession` is not
+    /// annotated Sendable: it is a CF object that VideoToolbox accepts calls
+    /// on from any thread, and the pipeline submits frames from one capture
+    /// queue. It cannot live in a `Mutex`: each encode call passes the
+    /// caller's pixel buffer alongside it, which region checking rejects.
+    private nonisolated(unsafe) let session: VTCompressionSession
     private let config: Config
     /// Raw parameter sets: [SPS, PPS] for H.264, [VPS, SPS, PPS] for HEVC.
     private let onConfig: @Sendable ([Data]) -> Void
@@ -36,8 +44,7 @@ public final class VideoEncoder: @unchecked Sendable {
     /// Called for the first failed frame and then every 300th, with the
     /// VideoToolbox status and the running count of failed frames.
     private let onError: @Sendable (OSStatus, Int) -> Void
-    private let errorLock = NSLock()
-    private var failedFrames = 0
+    private let failedFrames = Atomic<Int>(0)
 
     public init(config: Config,
                 onConfig: @escaping @Sendable ([Data]) -> Void,
@@ -47,17 +54,15 @@ public final class VideoEncoder: @unchecked Sendable {
         self.onConfig = onConfig
         self.onFrame = onFrame
         self.onError = onError
-        try createSession()
+        self.session = try Self.createSession(config: config)
     }
 
     deinit {
-        if let session {
-            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
-            VTCompressionSessionInvalidate(session)
-        }
+        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+        VTCompressionSessionInvalidate(session)
     }
 
-    private func createSession() throws {
+    private static func createSession(config: Config) throws -> VTCompressionSession {
         var session: VTCompressionSession?
         // Low-latency rate control is a session-creation option, not a property:
         // the hardware encoder then emits every frame as soon as it is coded
@@ -80,7 +85,6 @@ public final class VideoEncoder: @unchecked Sendable {
             compressionSessionOut: &session
         )
         guard status == noErr, let session else { throw VideoEncoderError.sessionCreateFailed(status) }
-        self.session = session
 
         func set(_ key: CFString, _ value: CFTypeRef) {
             VTSessionSetProperty(session, key: key, value: value)
@@ -97,45 +101,48 @@ public final class VideoEncoder: @unchecked Sendable {
         // only the power-efficiency hint stays off.
         set(kVTCompressionPropertyKey_MaximizePowerEfficiency, kCFBooleanFalse)
         VTCompressionSessionPrepareToEncodeFrames(session)
+        return session
     }
 
     /// Encode latency per frame (submit to output), for the diagnostics log.
-    private let latencyLock = NSLock()
-    private var submitted: [UInt64: UInt64] = [:]   // ptsUs -> uptime ns
-    private var maxLatencyMs: Double = 0
-    private var maxInFlight = 0
-    private var latencySamples = 0
-    private var over20 = 0
-    private var over40 = 0
+    private struct Latency {
+        var submitted: [UInt64: UInt64] = [:]   // ptsUs -> uptime ns
+        var maxLatencyMs: Double = 0
+        var maxInFlight = 0
+        var samples = 0
+        var over20 = 0
+        var over40 = 0
+        /// Frames handed to VideoToolbox that have not come back yet. Counted
+        /// separately from the latency map: a frame the encoder drops comes
+        /// back without a sample buffer, so its timestamp can never be matched.
+        var inFlight = 0
+    }
+    private let latency = Mutex(Latency())
 
     /// Returns the window's encode-latency summary and starts a new window.
     public func latencySummary() -> String {
-        latencyLock.lock(); defer { latencyLock.unlock() }
-        let s = String(format: "encLatency max=%.0fms >20ms=%d >40ms=%d inFlight max=%d n=%d", maxLatencyMs, over20, over40, maxInFlight, latencySamples)
-        maxLatencyMs = 0; maxInFlight = 0; latencySamples = 0; over20 = 0; over40 = 0
-        return s
+        latency.withLock { l in
+            let s = String(format: "encLatency max=%.0fms >20ms=%d >40ms=%d inFlight max=%d n=%d", l.maxLatencyMs, l.over20, l.over40, l.maxInFlight, l.samples)
+            l.maxLatencyMs = 0; l.maxInFlight = 0; l.samples = 0; l.over20 = 0; l.over40 = 0
+            return s
+        }
     }
 
-    /// Frames handed to VideoToolbox that have not come back yet. Counted
-    /// separately from the latency map: a frame the encoder drops comes back
-    /// without a sample buffer, so its timestamp can never be matched.
+    /// Frames handed to VideoToolbox that have not come back yet.
     public var inFlight: Int {
-        latencyLock.lock(); defer { latencyLock.unlock() }
-        return inFlightCount
+        latency.withLock { $0.inFlight }
     }
-    private var inFlightCount = 0
     /// Dropped frames leave their timestamps behind; forget them after this long.
     private static let submittedTTLNs: UInt64 = 2_000_000_000
 
     public func encode(pixelBuffer: CVPixelBuffer, ptsUs: UInt64) {
-        guard let session else { return }
-        latencyLock.lock()
-        let now = DispatchTime.now().uptimeNanoseconds
-        submitted[ptsUs] = now
-        submitted = submitted.filter { now - $0.value < Self.submittedTTLNs }
-        inFlightCount += 1
-        if inFlightCount > maxInFlight { maxInFlight = inFlightCount }
-        latencyLock.unlock()
+        latency.withLock { l in
+            let now = DispatchTime.now().uptimeNanoseconds
+            l.submitted[ptsUs] = now
+            l.submitted = l.submitted.filter { now - $0.value < Self.submittedTTLNs }
+            l.inFlight += 1
+            if l.inFlight > l.maxInFlight { l.maxInFlight = l.inFlight }
+        }
         let pts = CMTime(value: CMTimeValue(ptsUs), timescale: 1_000_000)
         VTCompressionSessionEncodeFrame(
             session,
@@ -155,17 +162,12 @@ public final class VideoEncoder: @unchecked Sendable {
     }
 
     private func handleEncoded(status: OSStatus, sampleBuffer: CMSampleBuffer?) {
-        latencyLock.lock()
-        inFlightCount = max(0, inFlightCount - 1)
-        latencyLock.unlock()
+        latency.withLock { $0.inFlight = max(0, $0.inFlight - 1) }
         // A frame the rate control could not fit comes back with no error and
         // no sample buffer; it is reported through the same channel so a
         // bitrate too low for the content shows up in the log.
         if status != noErr || sampleBuffer == nil {
-            errorLock.lock()
-            failedFrames += 1
-            let n = failedFrames
-            errorLock.unlock()
+            let n = failedFrames.wrappingAdd(1, ordering: .relaxed).newValue
             if n == 1 || n % 300 == 0 { onError(status, n) }
         }
         guard status == noErr,
@@ -190,15 +192,15 @@ public final class VideoEncoder: @unchecked Sendable {
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let ptsUs = pts.isValid ? UInt64(max(0, CMTimeGetSeconds(pts) * 1_000_000)) : 0
-        latencyLock.lock()
-        if let t0 = submitted.removeValue(forKey: ptsUs) {
-            let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000
-            if ms > maxLatencyMs { maxLatencyMs = ms }
-            if ms > 20 { over20 += 1 }
-            if ms > 40 { over40 += 1 }
-            latencySamples += 1
+        latency.withLock { l in
+            if let t0 = l.submitted.removeValue(forKey: ptsUs) {
+                let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000
+                if ms > l.maxLatencyMs { l.maxLatencyMs = ms }
+                if ms > 20 { l.over20 += 1 }
+                if ms > 40 { l.over40 += 1 }
+                l.samples += 1
+            }
         }
-        latencyLock.unlock()
         onFrame(annexB, ptsUs)
     }
 

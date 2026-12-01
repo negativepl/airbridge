@@ -1,13 +1,21 @@
 import Foundation
+import Synchronization
 import CoreVideo
 import CoreGraphics
 import CVirtualDisplay
 
 /// Reverse mirror (Mac -> phone): captures the Mac screen, encodes it, and
 /// hands ready-to-send `MirrorMessage` packets (videoConfig / videoFrame) to
-/// `onPacket` in capture order. Kept off the main actor; thread safety for the
-/// encoder handoff is via the lock.
-public final class ReverseMirrorPipeline: @unchecked Sendable {
+/// `onPacket` in capture order. Kept off the main actor.
+///
+/// An actor so `start()` and `stop()` never touch `capture` and
+/// `virtualDisplay` at the same time. They may still interleave at
+/// suspension points (the caller fires both from separate tasks, so `stop()`
+/// can even run before `start()`); `stopped` makes every such order end with
+/// nothing left running. The per-frame path (capture and VideoToolbox
+/// threads) stays nonisolated: the encoder handoff goes through a `Mutex` and
+/// the diagnostics counters are lock-free.
+public actor ReverseMirrorPipeline {
     private let fps: Int
     private let bitrate: Int
     private let useHEVC: Bool
@@ -18,16 +26,18 @@ public final class ReverseMirrorPipeline: @unchecked Sendable {
     /// The capture never exceeds the virtual display's 60 Hz, and asking the
     /// encoder for more makes H.264 reject large frames (level limits), so
     /// the requested rate is capped here.
-    private var effectiveFps: Int { min(fps, 60) }
+    private nonisolated var effectiveFps: Int { min(fps, 60) }
     private let onPacket: @Sendable (Data) -> Void
     private let onLog: @Sendable (String) -> Void
     /// The CGDirectDisplayID being captured — for mapping reverse-control input.
     private let onDisplayID: @Sendable (UInt32) -> Void
 
     private var capture: ScreenCaptureService?
-    private var encoder: VideoEncoder?
     private var virtualDisplay: ABVirtualDisplay?
-    private let lock = NSLock()
+    /// Set by `stop()`. `start()` checks it after each suspension point and
+    /// tears down whatever it created once the pipeline was stopped.
+    private var stopped = false
+    private let encoder = Mutex<VideoEncoder?>(nil)
     private let frameCount = Counter()
     let captureGaps = GapStats()
     let encodeGaps = GapStats()
@@ -62,6 +72,7 @@ public final class ReverseMirrorPipeline: @unchecked Sendable {
     }
 
     public func start() async throws {
+        guard !stopped else { return }
         var targetDisplayID: CGDirectDisplayID? = nil
         var capLongEdge: Int? = ScreenCaptureService.defaultMaxLongEdge
         var forcedOutputSize: (Int, Int)? = nil
@@ -157,9 +168,17 @@ public final class ReverseMirrorPipeline: @unchecked Sendable {
         )
         self.capture = capture
         try await capture.start()
+        if stopped {
+            // stop() ran while the capture was starting; it may have found the
+            // stream not created yet, so stop it again now that it exists.
+            onLog("reverse mirror stopped during start, tearing down capture")
+            await capture.stop()
+            clearEncoder()
+        }
     }
 
     public func stop() async {
+        stopped = true
         // Tear down the virtual display FIRST and explicitly. If capture.stop()
         // below ever hangs, an orphaned display must not survive — it can become
         // the main screen and steal the user's windows.
@@ -188,16 +207,16 @@ public final class ReverseMirrorPipeline: @unchecked Sendable {
         return (even(Double(w) * scale), even(Double(h) * scale))
     }
 
-    private func setEncoder(_ enc: VideoEncoder?) {
-        lock.lock(); encoder = enc; lock.unlock()
+    private nonisolated func setEncoder(_ enc: VideoEncoder?) {
+        encoder.withLock { $0 = enc }
     }
 
-    private func currentEncoder() -> VideoEncoder? {
-        lock.lock(); defer { lock.unlock() }; return encoder
+    private nonisolated func currentEncoder() -> VideoEncoder? {
+        encoder.withLock { $0 }
     }
 
-    private func clearEncoder() {
-        lock.lock(); encoder = nil; lock.unlock()
+    private nonisolated func clearEncoder() {
+        encoder.withLock { $0 = nil }
     }
 }
 
@@ -224,41 +243,44 @@ extension ReverseMirrorPipeline {
     }
 }
 
-/// Tiny thread-safe counter for diagnostics.
-private final class Counter: @unchecked Sendable {
-    private var value = 0
-    private let lock = NSLock()
-    func increment() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+/// Tiny lock-free counter for diagnostics.
+private final class Counter: Sendable {
+    private let value = Atomic<Int>(0)
+    func increment() -> Int { value.wrappingAdd(1, ordering: .relaxed).newValue }
 }
 
 /// Inter-arrival statistics for one stage of the pipeline, reported per log
 /// window: the largest gap and how many gaps exceeded 50 ms (a stall at 60 fps).
-public final class GapStats: @unchecked Sendable {
-    private let lock = NSLock()
-    private var last: UInt64 = 0
-    private var maxGapMs: Double = 0
-    private var stalls = 0
-    private var count = 0
+public final class GapStats: Sendable {
+    private struct Window {
+        var last: UInt64 = 0
+        var maxGapMs: Double = 0
+        var stalls = 0
+        var count = 0
+    }
+    private let window = Mutex(Window())
 
     public init() {}
 
     public func record() {
         let now = DispatchTime.now().uptimeNanoseconds
-        lock.lock(); defer { lock.unlock() }
-        if last != 0 {
-            let gap = Double(now - last) / 1_000_000
-            count += 1
-            if gap > maxGapMs { maxGapMs = gap }
-            if gap > 50 { stalls += 1 }
+        window.withLock { w in
+            if w.last != 0 {
+                let gap = Double(now - w.last) / 1_000_000
+                w.count += 1
+                if gap > w.maxGapMs { w.maxGapMs = gap }
+                if gap > 50 { w.stalls += 1 }
+            }
+            w.last = now
         }
-        last = now
     }
 
     /// Returns the window's summary and starts a new window.
     public func flush() -> String {
-        lock.lock(); defer { lock.unlock() }
-        let s = String(format: "gaps=%d maxGap=%.0fms stalls>50ms=%d", count, maxGapMs, stalls)
-        count = 0; maxGapMs = 0; stalls = 0
-        return s
+        window.withLock { w in
+            let s = String(format: "gaps=%d maxGap=%.0fms stalls>50ms=%d", w.count, w.maxGapMs, w.stalls)
+            w.count = 0; w.maxGapMs = 0; w.stalls = 0
+            return s
+        }
     }
 }

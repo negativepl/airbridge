@@ -44,7 +44,7 @@ public final class ScreenCaptureService: NSObject, SCStreamOutput {
         super.init()
     }
 
-    public func start() async throws {
+    public nonisolated(nonsending) func start() async throws {
         // A freshly-created virtual display can take a moment to register.
         var display: SCDisplay?
         for attempt in 0..<10 {
@@ -82,7 +82,7 @@ public final class ScreenCaptureService: NSObject, SCStreamOutput {
         onConfigured(outW, outH)
     }
 
-    public func stop() async {
+    public nonisolated(nonsending) func stop() async {
         try? await stream?.stopCapture()
         stream = nil
     }

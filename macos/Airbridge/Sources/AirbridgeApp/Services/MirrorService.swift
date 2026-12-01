@@ -451,7 +451,11 @@ public final class MirrorService {
                 try await pipeline.start()
             } catch {
                 Diag.log("Mirror", "reverse mirror start failed: \(error)")
-                await MainActor.run { self.stopReverseMirror() }
+                // Only tear down if this pipeline is still the current one: a
+                // stop and a new start may have happened while it was starting.
+                await MainActor.run {
+                    if self.reversePipeline === pipeline { self.stopReverseMirror() }
+                }
             }
         }
     }
