@@ -253,12 +253,16 @@ struct TransferPopupView: View {
             // A file hovering over the zone: the island opens up to catch it.
             if connected && isTargeted { return CGSize(width: w, height: h) }
             return connected ? CGSize(width: w * 0.70, height: h * 0.86) : CGSize(width: w * 0.66, height: h * 0.80)
-        case .incoming, .transferring:
+        case .incoming:
             return CGSize(width: w, height: h)
+        // The transfer lane: one height, so the file name never moves up or
+        // down; accepting is a clear widening, the result a narrower settle.
+        case .transferring:
+            return CGSize(width: w, height: h * 0.90)
         case .waiting:
-            return CGSize(width: w * 0.88, height: h * 0.90)
+            return CGSize(width: w * 0.80, height: h * 0.90)
         case .complete:
-            return CGSize(width: w * 0.66, height: h * 0.80)
+            return CGSize(width: w * 0.74, height: h * 0.90)
         case .rejected, .failed:
             return CGSize(width: w * 0.88, height: h * 0.90)
         case .headphonePrompt:
@@ -458,6 +462,30 @@ struct TransferPopupView: View {
         }
     }
 
+    /// Waiting, transferring and complete are one row whose parts change in
+    /// place (Live Activity continuity): the name never fades, the ring
+    /// fills. Every other state still swaps as a whole with `stateTransition`.
+    private var contentIdentity: Int {
+        switch state {
+        case .waiting, .transferring, .complete: return 100
+        default: return stateKind
+        }
+    }
+
+    private static func laneParameters(_ state: TransferPopupState)
+        -> (phase: TransferPhase, name: String, progress: Double, isReceiving: Bool) {
+        switch state {
+        case .transferring(let name, let progress, let receiving): (.moving, name, progress, receiving)
+        case .complete(let name, let receiving): (.done, name, 1, receiving)
+        default: (.waiting, state.filename, 0, false)
+        }
+    }
+
+    private var isTransferComplete: Bool {
+        if case .complete = state { return true }
+        return false
+    }
+
     /// Content view for the current state. Extracted as a `@ViewBuilder`
     /// so `.id(stateKind)` can be applied to the whole result — that's
     /// what lets SwiftUI treat each state as a distinct view and actually
@@ -469,12 +497,12 @@ struct TransferPopupView: View {
             idleView(connected: connected)
         case .incoming(let name, let size):
             incomingView(name: name, size: size)
-        case .waiting(let name):
-            waitingView(name: name)
-        case .transferring(let name, let progress, let receiving):
-            transferringView(name: name, progress: progress, isReceiving: receiving)
-        case .complete(_, let receiving):
-            completeView(isReceiving: receiving)
+        // One branch for the whole lane: separate `case`s are separate
+        // branches of the builder, and SwiftUI would rebuild (and blur-swap)
+        // the row on every phase change despite the shared `.id`.
+        case .waiting, .transferring, .complete:
+            let lane = Self.laneParameters(state)
+            transferLane(phase: lane.phase, name: lane.name, progress: lane.progress, isReceiving: lane.isReceiving)
         case .rejected(let name):
             rejectedView(name: name)
         case .failed(let name):
@@ -538,7 +566,10 @@ struct TransferPopupView: View {
 
                 // Layer 2: the status light — the only colour, and only for
                 // a result (see `statusTone`).
-                IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion)
+                IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion,
+                                  successLag: isTransferComplete ? 0.12 : 0)
+                    // Out with the collapse: no green smear drawn into the notch.
+                    .opacity(collapsing ? 0 : 1)
                     .allowsHitTesting(false)
 
                 // Going back, the glass turns into the notch's black as the
@@ -554,13 +585,14 @@ struct TransferPopupView: View {
                 // separate surface, not merge with the pill.
                 GlassEffectContainer(spacing: 0) {
                 ZStack {
-                    // Laid out at the state's final size, never at the size
-                    // the shell happens to have mid-morph: the growing shell
-                    // uncovers it instead of reflowing it (centred text slid
-                    // sideways as the shell widened).
+                    // Laid out at the state's final size. Between unrelated
+                    // states the row is swapped whole; inside the transfer
+                    // lane (one identity) the frame animates with the shell,
+                    // so the leading glyph and name ride its edges instead of
+                    // being rebuilt.
                     contentForState(state)
                         .frame(width: contentSize.width, height: contentSize.height)
-                        .id(stateKind)
+                        .id(contentIdentity)
                         .transition(reduceMotion ? .opacity : Self.stateTransition)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -580,11 +612,13 @@ struct TransferPopupView: View {
                 .glassEffect(
                     // Growing out of the peek the shell is plain black (the
                     // notch coming down); the glass materialises with the
-                    // content, once the shell is open.
+                    // content, once the shell is open. Not interactive: the
+                    // pill is a surface, not a control, so a click on it must
+                    // not bounce it (its buttons react on their own).
                     !contentIn ? .identity
                         : (isTargeted && isIdleConnected
-                            ? .regular.tint(.accentColor).interactive()
-                            : .regular.interactive()),
+                            ? .regular.tint(.accentColor)
+                            : .regular),
                     in: .rect(cornerRadius: Self.pillRadius, style: .continuous)
                 )
                 }
@@ -667,10 +701,11 @@ struct TransferPopupView: View {
             alignment: .top
         )
         .contentShape(Rectangle())
-        // The one animation for a state change: shell size, content swap and
-        // the status light, all on one ~0.3 s beat.
-        // Keyed on the state KIND so progress ticks never restart it.
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : Self.stateSpring, value: stateKind)
+        // Shell size, content and light ride one transaction per change of
+        // state; accepting and landing get their own springs (see
+        // `stateAnimation`). Keyed on the state KIND so progress ticks never
+        // restart it.
+        .animation(stateAnimation, value: stateKind)
         // Drag-over: the idle island opens up (and closes again) with a
         // livelier spring. On the shelf nothing changes size, and the drop
         // itself (targeting ends as the file lands) must not bounce.
@@ -724,9 +759,9 @@ struct TransferPopupView: View {
             if !presentation.holdsState { heldState = newState }
         }
         .onChange(of: presentation.isExiting) { _, exiting in
-            // Leaving: the content goes first, then the empty shell is drawn
-            // into the notch (the reverse of growing out of it), so no
-            // shrunken copy of the content rides along.
+            // Leaving: content, outline, black fill and the status light go
+            // together on one curve into the notch (the reverse of growing
+            // out of it).
             guard exiting, !reduceMotion else { return }
             // Starts briskly and keeps its speed to the end: an ease-out
             // tail would leave a sliver crawling under the notch; the last
@@ -747,15 +782,10 @@ struct TransferPopupView: View {
         }
         .onChange(of: fileTransferService.fileTransferProgress) { _, new in
             if new >= 1.0 {
-                // Let the bar visibly reach 100% before morphing to complete.
-                // Small/fast files used to jump to "complete" with the bar
-                // stuck at a partial value because progress hit 1.0 and the
-                // state flipped in the same instant.
-                // Just long enough for the bar to land on 100% (its own
-                // animation is 0.2 s); any longer reads as a stall before the
-                // dim of the swap.
+                // The ring closes on 1.0 (0.25 s), then the result lands; the
+                // service plays the chime after the same hold.
                 Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 220_000_000)
+                    try? await Task.sleep(for: Self.landingHold)
                     if fileTransferService.fileTransferProgress >= 1.0 {
                         showComplete = true
                     }
@@ -771,8 +801,28 @@ struct TransferPopupView: View {
     /// Timing of a state change. Product UI stays inside ~300 ms; a hair of
     /// bounce keeps the shell physical without a visible wobble.
     static let stateSpring: Animation = .spring(duration: 0.3, bounce: 0.12)
+    /// The phone (or the user) accepted: the island opens with a little give.
+    static let acceptSpring: Animation = .spring(duration: 0.42, bounce: 0.22)
+    /// The result settles into the smaller island: calmer and a touch longer.
+    static let landSpring: Animation = .spring(duration: 0.38, bounce: 0.1)
+    /// Progress 1.0 → result: long enough for the ring to close (0.25 s).
+    /// The service delays the chime by the same amount.
+    static let landingHold: Duration = .milliseconds(260)
 
-    /// Content swap between states. Asymmetric on purpose: the new content
+    /// The animation for a change of state kind. `.animation(_:value:)` takes
+    /// the one from the body holding the new value, so the target state picks it.
+    private var stateAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.2) }
+        switch state {
+        case .transferring: return Self.acceptSpring   // from waiting, or from incoming
+        case .complete:     return Self.landSpring
+        default:            return Self.stateSpring
+        }
+    }
+
+    /// Whole-row swap between unrelated states. The transfer lane (waiting,
+    /// transferring, complete) never uses it: its parts change in place.
+    /// Asymmetric on purpose: the new content
     /// materialises with a soft spring (blur + a hair of scale, inside the
     /// clipped glass pill so the shell never bumps), the old one leaves fast.
     /// Slow where the user reads, fast where the system moves on.
@@ -888,52 +938,6 @@ struct TransferPopupView: View {
         }
     }
 
-    private func waitingView(name: String) -> some View {
-        islandRow {
-            glyph("hourglass").symbolEffect(.pulse, options: .repeating)
-        } texts: {
-            VStack(alignment: .leading, spacing: 3) {
-                caption(L10n.isPL ? "Czekam na akceptację…" : "Waiting for acceptance…")
-                headline(name)
-            }
-        } controls: {
-            IslandIconButton(systemName: "xmark", label: L10n.isPL ? "Anuluj" : "Cancel") {
-                fileTransferService.cancelPendingTransfer()
-            }
-        }
-    }
-
-    private func transferringView(name: String, progress: Double, isReceiving: Bool) -> some View {
-        // No progress bar: the edge comet and the aurora fill already show how
-        // far along it is; the number gives the precision.
-        islandRow {
-            glyph(isReceiving ? "arrow.down.circle.fill" : "arrow.up.circle.fill", size: 26)
-                .symbolEffect(.variableColor, options: .repeating)
-        } texts: {
-            VStack(alignment: .leading, spacing: 3) {
-                caption(transferCaption(isReceiving: isReceiving))
-                headline(name)
-                HStack(spacing: 12) {
-                    Text(speedText)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text(etaText)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                }
-                .font(.ab(.footnote, weight: .medium))
-                .foregroundStyle(.secondary)
-            }
-        } controls: {
-            Text("\(Int(progress * 100))%")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .frame(width: 76, alignment: .trailing)
-                .contentTransition(.numericText())
-        }
-    }
-
     /// "Sending" — or "Sending 2 of 3" while a batch is on the wire.
     private func transferCaption(isReceiving: Bool) -> String {
         if isReceiving { return L10n.isPL ? "Odbieram" : "Receiving" }
@@ -943,35 +947,104 @@ struct TransferPopupView: View {
         return L10n.isPL ? "Wysyłam \(position) z \(count)" : "Sending \(position) of \(count)"
     }
 
-    private func completeView(isReceiving: Bool) -> some View {
-        islandRow {
-            glyph("checkmark.circle.fill").symbolEffect(.bounce, value: isReceiving)
+    /// A trailing control arriving only after the previous one has gone: no
+    /// double exposure in the same slot, and no blur.
+    private static let slotTransition: AnyTransition = .asymmetric(
+        insertion: .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing))
+            .animation(.easeOut(duration: 0.18).delay(0.08)),
+        removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing))
+            .animation(.easeIn(duration: 0.10))
+    )
+
+    private var slot: AnyTransition { reduceMotion ? .opacity : Self.slotTransition }
+
+    private var captionTransition: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: reduceMotion ? 0.15 : 0.16).delay(0.1)),
+            removal: .opacity.animation(.easeIn(duration: 0.1))
+        )
+    }
+
+    /// Waiting, transferring and complete as one row (see `contentIdentity`):
+    /// the ring and the name persist; only the glyph, caption and trailing
+    /// slot change.
+    private func transferLane(phase: TransferPhase, name: String, progress: Double, isReceiving: Bool) -> some View {
+        let received = phase == .done && isReceiving ? fileTransferService.lastReceivedFileURL : nil
+        return islandRow {
+            TransferRing(phase: phase, progress: progress, isReceiving: isReceiving)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(isReceiving
-                    ? (L10n.isPL ? "Plik odebrany" : "File received")
-                    : fileTransferService.batchCount > 1
-                        ? (L10n.isPL ? "Pliki wysłane" : "Files sent")
-                        : (L10n.isPL ? "Plik wysłany" : "File sent"))
-                    .font(.ab(.title3, weight: .bold))
-                    .foregroundStyle(.primary)
-                if isReceiving, let url = fileTransferService.lastReceivedFileURL {
-                    Text(url.lastPathComponent)
-                        .font(.ab(.footnote))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                // The old caption leaves before the new one arrives: two
+                // different words faded over each other read as a smudge.
+                // Keyed on the phase, so the time left updates in place.
+                ZStack(alignment: .leading) {
+                    Text(laneCaption(phase, isReceiving: isReceiving))
+                        .font(.ab(.footnote, weight: phase == .done ? .semibold : .medium))
+                        .foregroundStyle(phase == .done ? .primary : .secondary)
+                        .id(phase)
+                        .transition(captionTransition)
                 }
+                headline(received?.lastPathComponent ?? name)
+                    .contentTransition(.opacity)
+                    // A batch's next file: a soft swap, not a cut.
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: name)
             }
         } controls: {
-            // Open the file that just arrived (its default app, or Finder when
-            // nothing on this Mac claims the type). Holds the island while shown.
-            if isReceiving, fileTransferService.lastReceivedFileURL != nil {
-                IslandIconButton(systemName: "arrow.up.forward.app", label: L10n.isPL ? "Otwórz" : "Open", prominent: true) {
-                    fileTransferService.openLastReceivedFile()
-                    TransferPopup.shared.hide(delay: 0)
+            ZStack(alignment: .trailing) {
+                switch phase {
+                case .waiting:
+                    IslandIconButton(systemName: "xmark", label: L10n.isPL ? "Anuluj" : "Cancel") {
+                        fileTransferService.cancelPendingTransfer()
+                    }
+                    .transition(slot)
+                case .moving:
+                    let percent = Int(progress * 100)
+                    Text("\(percent)%")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                        .frame(width: 76, alignment: .trailing)
+                        // Digits change crisply: progress ticks faster than any
+                        // roll could finish, so a rolling number was always mid-blur.
+                        // The ring carries the motion.
+                        .transition(slot)
+                case .done:
+                    if received != nil {
+                        // Show in Finder (selected) beside Open: opening a
+                        // photo starts Preview, which is not always wanted.
+                        HStack(spacing: 10) {
+                            IslandIconButton(systemName: "folder", label: L10n.isPL ? "Pokaż w Finderze" : "Show in Finder") {
+                                fileTransferService.revealLastReceivedFile()
+                                TransferPopup.shared.hide(delay: 0)
+                            }
+                            IslandIconButton(systemName: "arrow.up.forward.app", label: L10n.isPL ? "Otwórz" : "Open", prominent: true) {
+                                fileTransferService.openLastReceivedFile()
+                                TransferPopup.shared.hide(delay: 0)
+                            }
+                        }
+                        .transition(slot)
+                    }
                 }
             }
+        }
+    }
+
+    /// One caption line for the lane; time left rides along while sending.
+    private func laneCaption(_ phase: TransferPhase, isReceiving: Bool) -> String {
+        switch phase {
+        case .waiting:
+            return L10n.isPL ? "Czekam na akceptację…" : "Waiting for acceptance…"
+        case .moving:
+            let base = transferCaption(isReceiving: isReceiving)
+            let eta = fileTransferService.transferEta
+            guard eta > 0 else { return base }
+            let left = eta > 60 ? "\(eta / 60) min \(eta % 60) s" : "\(eta) s"
+            return L10n.isPL ? "\(base), pozostało \(left)" : "\(base), \(left) left"
+        case .done:
+            if isReceiving { return L10n.isPL ? "Plik odebrany" : "File received" }
+            return fileTransferService.batchCount > 1
+                ? (L10n.isPL ? "Pliki wysłane" : "Files sent")
+                : (L10n.isPL ? "Plik wysłany" : "File sent")
         }
     }
 
@@ -1144,30 +1217,6 @@ struct TransferPopupView: View {
 
     // MARK: - Helpers
 
-    private var speedText: String {
-        let speed = fileTransferService.transferSpeed
-        let label = L10n.isPL ? "Prędkość" : "Speed"
-        if speed > 1024 * 1024 {
-            return String(format: "%@: %.1f MB/s", label, speed / (1024 * 1024))
-        } else if speed > 1024 {
-            return String(format: "%@: %.0f KB/s", label, speed / 1024)
-        }
-        return " "
-    }
-
-    private var etaText: String {
-        let eta = fileTransferService.transferEta
-        let label = L10n.isPL ? "Pozostało" : "Remaining"
-        if eta > 60 {
-            return "\(label): \(eta / 60) min \(eta % 60) s"
-        } else if eta > 0 {
-            return "\(label): \(eta) s"
-        } else if fileTransferService.fileTransferProgress > 0 && fileTransferService.fileTransferProgress < 1.0 {
-            return L10n.isPL ? "\(label): obliczanie…" : "\(label): calculating…"
-        }
-        return " "
-    }
-
     private func formatBytes(_ size: Int64) -> String {
         if size > 1024 * 1024 { return String(format: "%.1f MB", Double(size) / (1024.0 * 1024.0)) }
         if size > 1024 { return String(format: "%.0f KB", Double(size) / 1024.0) }
@@ -1279,11 +1328,64 @@ private struct IslandEntrance: ViewModifier {
 // that stays while the result is on screen (asymmetric: in 0.14 s, out
 // 0.9 s). With Reduce Motion it fades in and out without the flash.
 
+/// The transfer lane's phases (file scope so TransferRing can see it).
+private enum TransferPhase: Hashable { case waiting, moving, done }
+
+/// The lane's glyph: an empty track while waiting, filling with progress,
+/// closing into a white disc with the checkmark. Same diameter as
+/// IslandIconButton (36 pt), so it reads as one family in the row.
+private struct TransferRing: View {
+    let phase: TransferPhase
+    let progress: Double
+    let isReceiving: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var symbol: String {
+        switch phase {
+        case .waiting: "hourglass"
+        case .moving: isReceiving ? "arrow.down" : "arrow.up"
+        case .done: "checkmark"
+        }
+    }
+
+    var body: some View {
+        let done = phase == .done
+        let fill = done ? 1 : (phase == .moving ? max(progress, 0.02) : 0)
+        ZStack {
+            Circle().inset(by: 1.5)
+                .stroke(Color.primary.opacity(phase == .waiting ? 0.12 : 0.22), lineWidth: 3)
+            Circle().inset(by: 1.5)
+                .trim(from: 0, to: fill)
+                .stroke(Color.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: fill)
+            // Explicit white: `.primary` inside the glass pill comes out
+            // vibrant grey, and the disc must read as a solid result.
+            Circle().fill(Color.white)
+                .scaleEffect(done || reduceMotion ? 1 : 0.55)
+                .opacity(done ? 1 : 0)
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(done ? Color.black : Color.primary)
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp.byLayer))
+                .symbolEffect(.pulse, options: .repeating, isActive: phase == .waiting && !reduceMotion)
+                // Fires because the view persists and `done` changes.
+                .symbolEffect(.bounce.up, options: .nonRepeating, value: reduceMotion ? false : done)
+        }
+        .frame(width: 36, height: 36)
+        // The % text and the caption carry the meaning.
+        .accessibilityHidden(true)
+    }
+}
+
 struct IslandStatusLight: View {
     enum Tone: Equatable { case none, success, failure }
 
     let tone: Tone
     var reduceMotion: Bool = false
+    /// Delay before a success peak, so it lands on the settled checkmark
+    /// (0 for the shelf's copy flash, which answers a click).
+    var successLag: Double = 0
 
     @State private var level: Double = 0
     @State private var color: Color = .green
@@ -1336,9 +1438,10 @@ struct IslandStatusLight: View {
             withAnimation(.easeOut(duration: 0.3)) { level = 0.45 }
             return
         }
-        withAnimation(.easeOut(duration: 0.14)) { level = 1 }
+        let lag = tone == .success ? successLag : 0
+        withAnimation(.easeOut(duration: 0.14).delay(lag)) { level = 1 }
         settle = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(170))
+            try? await Task.sleep(for: .milliseconds(170 + Int(lag * 1000)))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.9)) { level = 0.35 }
         }

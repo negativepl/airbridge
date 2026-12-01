@@ -619,10 +619,12 @@ final class FileTransferService: MessageHandler {
             if success {
                 self.fileTransferProgress = 1.0
                 self.fileTransferFileName = batchName
-                self.playReceiveSound()
                 self.onOutgoingTransferCompleted?(destinationDir)
                 TransferPopup.shared.hide()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                // The island lands its result after the ring closes; the chime lands with it.
+                try? await Task.sleep(for: TransferPopupView.landingHold)
+                self.playReceiveSound()
+                try? await Task.sleep(for: .seconds(3) - TransferPopupView.landingHold)
             } else {
                 await unregisterAll()
                 self.fileTransferProgress = 0
@@ -836,10 +838,12 @@ final class FileTransferService: MessageHandler {
 
             if success {
                 self.fileTransferProgress = 1.0
-                self.playReceiveSound()
                 self.onOutgoingTransferCompleted?(destinationDir)
                 TransferPopup.shared.hide()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                // The island lands its result after the ring closes; the chime lands with it.
+                try? await Task.sleep(for: TransferPopupView.landingHold)
+                self.playReceiveSound()
+                try? await Task.sleep(for: .seconds(3) - TransferPopupView.landingHold)
             } else {
                 // Transport error or stall — drop the registration so a late
                 // GET can't fetch a transfer the UI already reported as
@@ -1140,6 +1144,14 @@ final class FileTransferService: MessageHandler {
         }
     }
 
+    /// The folder the last received file landed in, opened in Finder with
+    /// the file selected (no app opens the file itself).
+    func revealLastReceivedFile() {
+        guard let url = lastReceivedFileURL,
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     // MARK: - File Saving
 
     /// Resolves (and creates) the destination in the configured Downloads folder.
@@ -1239,6 +1251,39 @@ extension FileTransferService {
                 try? await Task.sleep(for: .seconds(2))
                 fileTransferProgress = 0
                 TransferPopup.shared.hide(delay: 0)
+            }
+        case "send":
+            // Mirrors sendFile: waiting for the phone, accept (progress set
+            // before clearing the wait), upload, then the real completion path.
+            fileTransferProgress = 0
+            isWaitingForAccept = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                fileTransferProgress = 0.001
+                isWaitingForAccept = false
+                for step in 1...40 {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    fileTransferProgress = Double(step) / 40
+                }
+                TransferPopup.shared.hide()
+                try? await Task.sleep(for: .seconds(3))
+                fileTransferProgress = 0
+            }
+        case "receive":
+            // Idle → transferring (receiving) → complete with Show in Finder and Open.
+            isReceivingFile = true
+            let sample = FileManager.default.temporaryDirectory.appendingPathComponent(fileTransferFileName)
+            FileManager.default.createFile(atPath: sample.path, contents: Data())
+            lastReceivedFileURL = sample
+            Task { @MainActor in
+                for step in 1...40 {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    fileTransferProgress = Double(step) / 40
+                }
+                TransferPopup.shared.hide()
+                try? await Task.sleep(for: .seconds(3))
+                fileTransferProgress = 0
+                isReceivingFile = false
             }
         case "failed":
             isFailed = true

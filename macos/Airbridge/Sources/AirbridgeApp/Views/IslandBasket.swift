@@ -214,6 +214,7 @@ struct IslandBasketView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let radius: CGFloat = 22
+    private static let outlineInset: CGFloat = 6
 
     var body: some View {
         ZStack {
@@ -229,12 +230,19 @@ struct IslandBasketView: View {
         .frame(width: IslandBasket.size.width, height: IslandBasket.size.height)
         .background(Color.black.opacity(0.35), in: .rect(cornerRadius: Self.radius, style: .continuous))
         .glassEffect(.regular, in: .rect(cornerRadius: Self.radius, style: .continuous))
+        // Dragged by its body, as a Finder window by its background; the
+        // buttons keep their clicks.
+        .gesture(WindowDragGesture())
         .overlay {
-            // A file over a basket that already holds some: the drop is outlined.
-            RoundedRectangle(cornerRadius: Self.radius - 4, style: .continuous)
-                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                .padding(4)
-                .opacity(model.isTargeted && !store.items.isEmpty ? 1 : 0)
+            // One drop outline, always in the same place, concentric with
+            // the basket: grey while an empty basket waits, accent while a
+            // file is over it, none on a basket that holds files.
+            RoundedRectangle(cornerRadius: Self.radius - Self.outlineInset, style: .continuous)
+                .strokeBorder(model.isTargeted ? Color.accentColor : Color.white.opacity(0.3),
+                              style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .padding(Self.outlineInset)
+                .opacity(model.isTargeted || store.items.isEmpty ? 1 : 0)
+                .allowsHitTesting(false)
         }
         .animation(.easeOut(duration: 0.15), value: store.items.isEmpty)
         .animation(.easeOut(duration: 0.12), value: model.isTargeted)
@@ -261,10 +269,6 @@ struct IslandBasketView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(model.isTargeted ? 0.5 : 0.3), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-        }
     }
 
     private var filled: some View {
