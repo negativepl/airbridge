@@ -135,21 +135,7 @@ struct HomeView: View {
     /// the model beside it.
     private func deviceHeader(_ device: ConnectedDevice) -> some View {
         HStack(spacing: 14) {
-            Group {
-                if let data = device.wallpaper, let image = NSImage(data: data) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    Image(systemName: "smartphone")
-                        .font(.system(size: 26, weight: .regular))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.gray)
-                }
-            }
-            .frame(width: 64, height: 64)
-            .clipShape(.circle)
+            DeviceAvatar(wallpaper: device.wallpaper, size: 64)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayName(device))

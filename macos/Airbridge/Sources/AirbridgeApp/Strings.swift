@@ -55,8 +55,8 @@ enum L10n {
     static var shelfSend: String { isPL ? "Wyślij na telefon" : "Send to Phone" }
     static var shelfSetting: String { isPL ? "Półka na pliki pod notchem" : "File shelf under the notch" }
     static var shelfSettingFooter: String {
-        isPL ? "Wyspa pod notchem lub na środku górnej krawędzi ekranu. Najedź na nią, aby ją odsłonić, a kliknij lub przeciągnij nad nią plik, aby otworzyć półkę. Skrót także otwiera półkę."
-             : "The island under the notch, or at the centre of the top edge of the screen. Hover to reveal it; click it or drag a file over it to open the shelf. The shortcut opens the shelf as well."
+        isPL ? "Wyspa na środku górnej krawędzi ekranu. Najedź na nią lub użyj skrótu, aby otworzyć półkę."
+             : "The island at the centre of the top edge of the screen. Hover over it or press the shortcut to open the shelf."
     }
     static var remove: String { isPL ? "Usuń" : "Remove" }
     static func filesCount(_ n: Int) -> String {
@@ -91,12 +91,8 @@ enum L10n {
     }
     static var clipboardHistorySetting: String { isPL ? "Historia schowka na wyspie" : "Clipboard history on the island" }
     static var clipboardHistorySettingCaption: String {
-        isPL ? "Prawa strona notcha otwiera ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci"
-             : "The right side of the notch opens the last 20 items from the Mac and the phone, kept in memory only"
-    }
-    static var clipboardPrivacyFooter: String {
-        isPL ? "Treści, które menedżery haseł oznaczają jako poufne, nie trafiają do historii ani na telefon."
-             : "Content that password managers mark as confidential stays out of the history and is not sent to the phone."
+        isPL ? "Prawa strona notcha otwiera ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci, bez haseł"
+             : "The right side of the notch opens the last 20 items from the Mac and the phone, kept in memory only, never passwords"
     }
     static var noDeviceConnected: String { isPL ? "Brak połączenia z urządzeniem" : "No device connected" }
 

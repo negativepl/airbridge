@@ -121,19 +121,30 @@ struct SettingsView: View {
                 Text(L10n.noDevicePaired).foregroundStyle(.secondary)
             } else {
                 ForEach(vm.pairedDevices, id: \.publicKeyBase64) { device in
-                    LabeledContent {
-                        Button(L10n.isPL ? "Usuń…" : "Remove…", role: .destructive) {
-                            vm.unpairDevice(publicKey: device.publicKeyBase64)
-                        }
-                    } label: {
-                        Label {
+                    // An explicit row, not LabeledContent: its label aligns the
+                    // button to the first text line, so a picture taller than
+                    // the text pushed "Remove…" up off the row's center.
+                    HStack(spacing: 10) {
+                        // The wallpaper is known only while the phone is connected.
+                        DeviceAvatar(
+                            wallpaper: connectionService.connectedDevices
+                                .first { $0.publicKey == device.publicKeyBase64 }?.wallpaper,
+                            size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(device.deviceName)
                             Text(L10n.isPL ? "Sparowano \(device.pairedAt.formatted(date: .long, time: .omitted))"
                                            : "Paired \(device.pairedAt.formatted(date: .long, time: .omitted))")
-                        } icon: {
-                            Image(systemName: "smartphone")
+                                // System subheadline, as Form gives the
+                                // second line of every other row here.
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Button(L10n.isPL ? "Usuń…" : "Remove…", role: .destructive) {
+                            vm.unpairDevice(publicKey: device.publicKeyBase64)
                         }
                     }
+                    .padding(.vertical, 4)
                 }
             }
         } header: {
@@ -170,14 +181,12 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text(L10n.isPL ? "Powiadomienia" : "Notifications")
-        } footer: {
-            Text(notificationService.knownApps.isEmpty
-                 ? (L10n.isPL ? "Aplikacje pojawią się tutaj, gdy telefon przyśle od nich powiadomienia."
-                              : "Apps appear here once the phone sends their notifications.")
-                 : (L10n.isPL ? "Powiadomienia pojawiają się na bieżąco, gdy telefon je otrzymuje."
-                              : "Notifications appear live, as the phone receives them."))
-                .foregroundStyle(.secondary)
+            sectionHeader(L10n.isPL ? "Powiadomienia" : "Notifications",
+                          notificationService.knownApps.isEmpty
+                              ? (L10n.isPL ? "Aplikacje pojawią się tutaj, gdy telefon przyśle od nich powiadomienia."
+                                     : "Apps appear here once the phone sends their notifications.")
+                              : (L10n.isPL ? "Powiadomienia pojawiają się na bieżąco, gdy telefon je otrzymuje."
+                                     : "Notifications appear live, as the phone receives them."))
         }
     }
 
@@ -270,14 +279,12 @@ struct SettingsView: View {
                 ))
             }
         } header: {
-            Text(L10n.isPL ? "Słuchawki (beta)" : "Headphones (beta)")
-        } footer: {
-            Text(bluetoothAudio.enabled
-                 ? (L10n.isPL ? "Słuchawki muszą być sparowane z tym Makiem i z telefonem. Proponowanie przełączania pyta przed przeniesieniem słuchawek na urządzenie, które zaczyna odtwarzać."
-                              : "The headphones must be paired with this Mac and the phone. Suggest switching asks before moving them to the device that starts playing.")
-                 : (L10n.isPL ? "Przenosi słuchawki Bluetooth między telefonem a tym Makiem."
-                              : "Moves Bluetooth headphones between the phone and this Mac."))
-                .foregroundStyle(.secondary)
+            sectionHeader(L10n.isPL ? "Słuchawki (beta)" : "Headphones (beta)",
+                          bluetoothAudio.enabled
+                              ? (L10n.isPL ? "Słuchawki muszą być sparowane z tym Makiem i z telefonem. Proponowanie przełączania pyta przed przeniesieniem słuchawek na urządzenie, które zaczyna odtwarzać."
+                                     : "The headphones must be paired with this Mac and the phone. Suggest switching asks before moving them to the device that starts playing.")
+                              : (L10n.isPL ? "Przenosi słuchawki Bluetooth między telefonem a tym Makiem."
+                                     : "Moves Bluetooth headphones between the phone and this Mac."))
         }
         .task { pairedAudio = await BluetoothAudioService.pairedAudioDevices() }
     }
@@ -357,13 +364,8 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text(L10n.quickDropShortcut)
-        } footer: {
-            Text((shelfEnabled ? L10n.shelfSettingFooter + " " : "")
-                 + L10n.clipboardPrivacyFooter + " "
-                 + (L10n.isPL ? "Skrót działa w całym systemie tylko z dostępem do Dostępności."
-                              : "The shortcut works system-wide only with Accessibility access."))
-                .foregroundStyle(.secondary)
+            // Accessibility needs no sentence here: its own row shows it.
+            sectionHeader(L10n.quickDropShortcut, L10n.shelfSettingFooter)
         }
     }
 
@@ -378,9 +380,8 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text(L10n.fileTransfer)
-        } footer: {
-            Text(L10n.receivedFilesSaved).foregroundStyle(.secondary)
+            sectionHeader(L10n.fileTransfer,
+                          L10n.receivedFilesSaved)
         }
     }
 
@@ -393,12 +394,24 @@ struct SettingsView: View {
                 Button(L10n.isPL ? "Ukryj" : "Hide") { diagnosticsUnlocked = false }
             }
         } header: {
-            Text(L10n.isPL ? "Diagnostyka" : "Diagnostics")
-        } footer: {
-            Text(L10n.isPL
-                 ? "Raport to plik tekstowy z wersją aplikacji, stanem połączenia i ostatnimi wpisami dziennika. Zostaje na tym Macu i nie jest nigdzie wysyłany. Aby przywrócić ukrytą sekcję, kliknij siedem razy numer wersji w sekcji O aplikacji."
-                 : "The report is a text file with the app version, connection state and recent log entries. It stays on this Mac and is not uploaded. To bring the hidden section back, click the version number in About seven times.")
+            sectionHeader(L10n.isPL ? "Diagnostyka" : "Diagnostics",
+                          L10n.isPL
+                              ? "Raport to plik tekstowy z wersją aplikacji, stanem połączenia i ostatnimi wpisami dziennika. Zostaje na tym Macu i nie jest nigdzie wysyłany. Aby przywrócić ukrytą sekcję, kliknij siedem razy numer wersji w sekcji O aplikacji."
+                              : "The report is a text file with the app version, connection state and recent log entries. It stays on this Mac and is not uploaded. To bring the hidden section back, click the version number in About seven times.")
+        }
+    }
+
+    /// A section header as System Settings draws one: the title, and under it
+    /// the section's description in secondary text, above the rows instead
+    /// of in a footer below them.
+    private func sectionHeader(_ title: String, _ description: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            Text(description)
+                .font(.subheadline)
+                .fontWeight(.regular)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

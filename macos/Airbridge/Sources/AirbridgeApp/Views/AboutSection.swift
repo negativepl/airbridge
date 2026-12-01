@@ -47,8 +47,11 @@ struct AboutSection: View {
                 title: L10n.isPL ? "Zgłoś błąd" : "Report an issue",
                 url: "https://github.com/negativepl/airbridge/issues"
             )
-            updateRow
-            updateDetails
+            // Hidden while the update server is being moved, as in the menu bar.
+            if UpdateService.isAvailable {
+                updateRow
+                updateDetails
+            }
         } header: {
             Text(L10n.isPL ? "O aplikacji" : "About")
         } footer: {
@@ -78,24 +81,11 @@ struct AboutSection: View {
                     .font(.body)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
-                updateRowTrailing
+                updatePhaseTrailing
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!UpdateService.isAvailable)
-        .opacity(UpdateService.isAvailable ? 1 : 0.45)
-    }
-
-    @ViewBuilder
-    private var updateRowTrailing: some View {
-        if !UpdateService.isAvailable {
-            Text(L10n.isPL ? "Tymczasowo niedostępne" : "Temporarily unavailable")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-        } else {
-            updatePhaseTrailing
-        }
     }
 
     @ViewBuilder
