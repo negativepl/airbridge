@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Network
 import Security
 import CryptoKit
@@ -30,9 +31,12 @@ public actor HttpUploadServer {
 
     /// Called periodically as body bytes arrive: (filename, bytesReceived,
     /// totalBytes, senderHost).
-    /// Marked nonisolated(unsafe) so it can be called from receive callbacks
+    /// Nonisolated (backed by a mutex) so receive callbacks can call it
     /// without hopping to the actor (which causes blocking).
-    public nonisolated(unsafe) var onProgress: (@Sendable (String, Int, Int, String) -> Void)?
+    public nonisolated var onProgress: (@Sendable (String, Int, Int, String) -> Void)? {
+        get { streamCallbacks.withLock { $0.onProgress } }
+        set { streamCallbacks.withLock { $0.onProgress = newValue } }
+    }
 
     /// Called when an in-progress incoming upload (bytes already written to
     /// the sink) is torn down before `finalizeUpload` runs — a connection
@@ -41,7 +45,18 @@ public actor HttpUploadServer {
     /// elsewhere so the consumer can reset any UI state it drives for that
     /// upload instead of leaving it stranded. Not called when zero bytes have
     /// been written yet (nothing was ever "in progress").
-    public nonisolated(unsafe) var onUploadAborted: (@Sendable (String, String) -> Void)?
+    public nonisolated var onUploadAborted: (@Sendable (String, String) -> Void)? {
+        get { streamCallbacks.withLock { $0.onUploadAborted } }
+        set { streamCallbacks.withLock { $0.onUploadAborted = newValue } }
+    }
+
+    /// Storage for the callbacks invoked from the receive chain (outside the
+    /// actor): set from any context, read on the network queue.
+    private struct StreamCallbacks {
+        var onProgress: (@Sendable (String, Int, Int, String) -> Void)?
+        var onUploadAborted: (@Sendable (String, String) -> Void)?
+    }
+    private let streamCallbacks = Mutex(StreamCallbacks())
 
     /// Sets both callbacks at once.
     public func setCallbacks(
@@ -440,9 +455,9 @@ public actor HttpUploadServer {
     /// single network read in memory (vs. accumulating the whole body, which
     /// OOMs on multi-GB files).
     ///
-    /// `@unchecked Sendable`: all mutations happen in the serialized receive
-    /// callback chain of a single `NWConnection` (one callback schedules the
-    /// next), so there is never concurrent access.
+    /// The receive callback chain of a single `NWConnection` is serialized
+    /// (one callback schedules the next), but the sink also crosses into the
+    /// actor for `finish()`, so its state sits behind a mutex.
     ///
     /// Lifecycle contract:
     /// - happy path:      `append`* → `finish()` → ownership of the temp file
@@ -451,15 +466,20 @@ public actor HttpUploadServer {
     /// - abort path:      `append`* → `discard()`.
     /// `finish()` closes the file handle exactly once; `discard()` is safe to
     /// call at any point (before or after `finish()`) and never double-closes.
-    private final class UploadSink: @unchecked Sendable {
+    private final class UploadSink: Sendable {
         let tempURL: URL
         private let handle: FileHandle
-        private var hasher = SHA256()
-        private(set) var bytesWritten: Int = 0
 
-        /// True once the handle has been closed (or a close was attempted).
-        /// Guards against double-closing in `discard()`.
-        private var isFinished = false
+        private struct State {
+            var hasher = SHA256()
+            var bytesWritten = 0
+            /// True once the handle has been closed (or a close was attempted).
+            /// Guards against double-closing in `discard()`.
+            var isFinished = false
+        }
+        private let state = Mutex(State())
+
+        var bytesWritten: Int { state.withLock { $0.bytesWritten } }
 
         init() throws {
             let url = FileManager.default.temporaryDirectory
@@ -472,18 +492,22 @@ public actor HttpUploadServer {
         }
 
         func append(_ data: Data) throws {
-            try handle.write(contentsOf: data)
-            hasher.update(data: data)
-            bytesWritten += data.count
+            try state.withLock { state in
+                try handle.write(contentsOf: data)
+                state.hasher.update(data: data)
+                state.bytesWritten += data.count
+            }
         }
 
         /// Closes the file handle and returns the hex SHA-256 of everything
         /// written. Call at most once. The handle counts as closed even if
         /// the close throws, so a subsequent `discard()` won't close again.
         func finish() throws -> String {
-            defer { isFinished = true }
-            try handle.close()
-            return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            try state.withLock { state in
+                defer { state.isFinished = true }
+                try handle.close()
+                return state.hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            }
         }
 
         /// Deletes the temp file WITHOUT touching the handle. Only valid
@@ -496,9 +520,11 @@ public actor HttpUploadServer {
         /// Abort path: closes the handle if it is still open, then deletes
         /// the temp file. Idempotent and safe at any point in the lifecycle.
         func discard() {
-            if !isFinished {
-                isFinished = true
-                try? handle.close()
+            state.withLock { state in
+                if !state.isFinished {
+                    state.isFinished = true
+                    try? handle.close()
+                }
             }
             deleteTempFile()
         }

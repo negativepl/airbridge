@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import AppKit
 import IOKit.ps
 import ScreenCaptureKit
@@ -167,11 +168,10 @@ enum MacSystemInfo {
     }
 
     /// Live CPU usage via deltas of host CPU tick counters.
-    final class CPUSampler: @unchecked Sendable {
+    final class CPUSampler: Sendable {
         static let shared = CPUSampler()
-        private let lock = NSLock()
-        private var prevBusy: UInt64 = 0
-        private var prevTotal: UInt64 = 0
+        /// Previous (busy, total) tick counters.
+        private let previous = Mutex<(busy: UInt64, total: UInt64)>((0, 0))
 
         func sample() -> Int {
             var info = host_cpu_load_info()
@@ -187,10 +187,10 @@ enum MacSystemInfo {
             let busy = user &+ system &+ nice
             let total = busy &+ idle
 
-            lock.lock(); defer { lock.unlock() }
-            let dBusy = busy &- prevBusy
-            let dTotal = total &- prevTotal
-            prevBusy = busy; prevTotal = total
+            let (dBusy, dTotal) = previous.withLock { prev in
+                defer { prev = (busy, total) }
+                return (busy &- prev.busy, total &- prev.total)
+            }
             guard dTotal > 0 else { return 0 }
             return min(100, max(0, Int((Double(dBusy) / Double(dTotal) * 100).rounded())))
         }

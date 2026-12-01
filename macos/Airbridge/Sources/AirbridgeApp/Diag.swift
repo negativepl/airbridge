@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Lekki diagnostyczny logger pisany do PLIKU
 /// `~/Library/Application Support/AirBridge/diagnostics.log`.
@@ -11,13 +12,9 @@ import Foundation
 /// Plik jest przycinany: gdy przekroczy `maxBytes`, zostaje jego końcówka
 /// o rozmiarze `keepBytes`, więc log nigdy nie rośnie bez końca.
 enum Diag {
-    private static let lock = NSLock()
-    // Dostęp wyłącznie pod `lock` (patrz `log`), więc współdzielenie jest bezpieczne.
-    nonisolated(unsafe) private static let formatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
+    /// Wartościowy (Sendable) odpowiednik ISO8601DateFormatter z
+    /// [.withInternetDateTime, .withFractionalSeconds]: ten sam format UTC.
+    private static let timestampStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     static let fileURL: URL = {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -30,7 +27,9 @@ enum Diag {
     private static let keepBytes: UInt64 = 1 * 1024 * 1024
     /// Writes between size checks; the size check is a stat, cheap but not free.
     private static let checkEvery = 200
-    nonisolated(unsafe) private static var writesSinceCheck = 0
+    /// Zapisy od ostatniego sprawdzenia rozmiaru; mutex serializuje też sam
+    /// zapis do pliku.
+    private static let writesSinceCheck = Mutex(0)
 
     /// Serial background queue: callers (capture and encoder callbacks among
     /// them) must never wait on the disk.
@@ -42,20 +41,21 @@ enum Diag {
     }
 
     private static func write(_ category: String, _ message: String, at stamp: Date) {
-        lock.lock(); defer { lock.unlock() }
-        let line = "\(formatter.string(from: stamp)) [\(category)] \(message)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        if let handle = try? FileHandle(forWritingTo: fileURL) {
-            defer { try? handle.close() }
-            handle.seekToEndOfFile()
-            handle.write(data)
-        } else {
-            try? data.write(to: fileURL)
-        }
-        writesSinceCheck += 1
-        if writesSinceCheck >= checkEvery {
-            writesSinceCheck = 0
-            trimIfNeeded()
+        let line = "\(stamp.formatted(timestampStyle)) [\(category)] \(message)\n"
+        let data = Data(line.utf8)
+        writesSinceCheck.withLock { writes in
+            if let handle = try? FileHandle(forWritingTo: fileURL) {
+                defer { try? handle.close() }
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+            } else {
+                try? data.write(to: fileURL)
+            }
+            writes += 1
+            if writes >= checkEvery {
+                writes = 0
+                trimIfNeeded()
+            }
         }
     }
 

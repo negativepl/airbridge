@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Security
 import os
+import Synchronization
 
 // MARK: - Errors
 
@@ -20,20 +21,19 @@ protocol Storage: Sendable {
 
 // MARK: - InMemoryStorage
 
-final class InMemoryStorage: Storage, @unchecked Sendable {
-    private let lock = NSLock()
-    private var store: [String: Data] = [:]
+final class InMemoryStorage: Storage {
+    private let store = Mutex<[String: Data]>([:])
 
     func load(account: String) -> Data? {
-        lock.withLock { store[account] }
+        store.withLock { $0[account] }
     }
 
     func save(_ data: Data, account: String) {
-        lock.withLock { store[account] = data }
+        store.withLock { $0[account] = data }
     }
 
     func delete(account: String) {
-        lock.withLock { _ = store.removeValue(forKey: account) }
+        store.withLock { _ = $0.removeValue(forKey: account) }
     }
 }
 
@@ -47,7 +47,7 @@ final class InMemoryStorage: Storage, @unchecked Sendable {
 /// "any process running as this user can read it" — is identical to what an
 /// open-ACL login-keychain item would give us, and is the deliberate trade-off
 /// documented on `KeyManager.persistent()`.
-final class FileStorage: Storage, @unchecked Sendable {
+final class FileStorage: Storage {
     private let directory: URL
 
     init() {
@@ -87,7 +87,7 @@ final class FileStorage: Storage, @unchecked Sendable {
 // MARK: - KeychainStorage
 
 /// Keychain-backed Storage (kSecClassGenericPassword). One item per account.
-final class KeychainStorage: Storage, @unchecked Sendable {
+final class KeychainStorage: Storage {
     private static let logger = Logger(subsystem: "com.airbridge.macos", category: "keychain")
 
     private let service: String
@@ -153,7 +153,7 @@ final class KeychainStorage: Storage, @unchecked Sendable {
 /// Manages Ed25519 key pairs and paired-device storage.
 /// Use `.ephemeral()` for in-memory (test) storage and `.persistent()` for
 /// disk-backed production storage.
-public final class KeyManager: @unchecked Sendable {
+public final class KeyManager: Sendable {
 
     // MARK: Account names
 
@@ -168,10 +168,12 @@ public final class KeyManager: @unchecked Sendable {
     private let storage: any Storage
 
     /// In-memory cache of the signing key so `sign()` does not hit storage on
-    /// every AuthRequest / reconnect. Guarded by `keyLock`, mirroring the
-    /// caching pattern in `TLSIdentityManager`.
-    private let keyLock = NSLock()
-    private var cachedPrivateKey: Curve25519.Signing.PrivateKey?
+    /// every AuthRequest / reconnect.
+    private let cachedPrivateKey = Mutex<Curve25519.Signing.PrivateKey?>(nil)
+
+    /// Serializes read-modify-write of the paired-devices list, so two devices
+    /// pairing (or one pairing while another is removed) cannot drop an entry.
+    private let pairedDevicesLock = Mutex(())
 
     // MARK: Init
 
@@ -245,19 +247,20 @@ public final class KeyManager: @unchecked Sendable {
 
     /// Returns the cached signing key, loading it from storage (or generating
     /// and persisting a fresh one) on first use. Subsequent calls never touch
-    /// storage. Thread-safe via `keyLock`.
+    /// storage.
     private func loadOrCreatePrivateKey() throws -> Curve25519.Signing.PrivateKey {
-        keyLock.lock(); defer { keyLock.unlock() }
-        if let cachedPrivateKey { return cachedPrivateKey }
-        let key: Curve25519.Signing.PrivateKey
-        if let data = storage.load(account: Account.privateKey) {
-            key = try Curve25519.Signing.PrivateKey(rawRepresentation: data)
-        } else {
-            key = Curve25519.Signing.PrivateKey()
-            storage.save(key.rawRepresentation, account: Account.privateKey)
+        try cachedPrivateKey.withLock { cached in
+            if let cached { return cached }
+            let key: Curve25519.Signing.PrivateKey
+            if let data = storage.load(account: Account.privateKey) {
+                key = try Curve25519.Signing.PrivateKey(rawRepresentation: data)
+            } else {
+                key = Curve25519.Signing.PrivateKey()
+                storage.save(key.rawRepresentation, account: Account.privateKey)
+            }
+            cached = key
+            return key
         }
-        cachedPrivateKey = key
-        return key
     }
 
     // MARK: Signing
@@ -294,19 +297,23 @@ public final class KeyManager: @unchecked Sendable {
 
     /// Adds a paired device. Replaces existing entry with same publicKey.
     public func addPairedDevice(_ device: PairedDevice) {
-        var devices = getPairedDevices()
-        devices.removeAll { $0.publicKeyBase64 == device.publicKeyBase64 }
-        devices.append(device)
-        guard let data = try? JSONEncoder().encode(devices) else { return }
-        storage.save(data, account: Self.pairedDevicesAccount)
+        pairedDevicesLock.withLock { _ in
+            var devices = getPairedDevices()
+            devices.removeAll { $0.publicKeyBase64 == device.publicKeyBase64 }
+            devices.append(device)
+            guard let data = try? JSONEncoder().encode(devices) else { return }
+            storage.save(data, account: Self.pairedDevicesAccount)
+        }
     }
 
     /// Removes a paired device by public key.
     public func removePairedDevice(publicKey: String) {
-        var devices = getPairedDevices()
-        devices.removeAll { $0.publicKeyBase64 == publicKey }
-        guard let data = try? JSONEncoder().encode(devices) else { return }
-        storage.save(data, account: Self.pairedDevicesAccount)
+        pairedDevicesLock.withLock { _ in
+            var devices = getPairedDevices()
+            devices.removeAll { $0.publicKeyBase64 == publicKey }
+            guard let data = try? JSONEncoder().encode(devices) else { return }
+            storage.save(data, account: Self.pairedDevicesAccount)
+        }
     }
 
     /// Checks if a device with the given public key fingerprint is paired.

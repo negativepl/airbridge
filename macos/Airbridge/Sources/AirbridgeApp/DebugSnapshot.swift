@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Synchronization
 import ScreenCaptureKit
 import SwiftUI
 import CoreImage
@@ -154,15 +155,18 @@ enum DebugSnapshot {
 }
 /// Collects every frame ScreenCaptureKit delivers (only changed frames are
 /// delivered, so a gap in the numbering of times means nothing moved).
-private final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
+private final class FrameRecorder: NSObject, SCStreamOutput, Sendable {
     let queue = DispatchQueue(label: "airbridge.debug.recorder")
-    private var frames: [(time: Double, image: CGImage)] = []
-    private var marks: [(String, Double)] = []
+    private struct Recording {
+        var frames: [(time: Double, image: CGImage)] = []
+        var marks: [(String, Double)] = []
+    }
+    private let recording = Mutex(Recording())
     private let context = CIContext()
 
     func mark(_ label: String) {
         let now = CACurrentMediaTime()
-        queue.async { self.marks.append((label, now)) }
+        recording.withLock { $0.marks.append((label, now)) }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -171,11 +175,15 @@ private final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable
               let status = attachments.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               let image = context.createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels)))
         else { return }
-        frames.append((CACurrentMediaTime(), image))
+        let now = CACurrentMediaTime()
+        recording.withLock { $0.frames.append((now, image)) }
     }
 
     func write(to folder: URL) {
-        queue.sync {
+        // Drain frames still queued on the stream's output queue first.
+        queue.sync {}
+        let (frames, marks) = recording.withLock { ($0.frames, $0.marks) }
+        do {
             let start = marks.first?.1 ?? frames.first?.time ?? 0
             var index = ""
             for (i, frame) in frames.enumerated() {

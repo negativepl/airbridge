@@ -14,6 +14,10 @@ public enum TLSIdentityError: Error, Sendable {
 /// never guards it behind a keychain prompt. The certificate is the app's TLS
 /// trust anchor — its SHA-256(DER) fingerprint is distributed to the phone
 /// inside the pairing QR code.
+///
+/// `@unchecked Sendable` because `SecIdentity` is not annotated Sendable, so a
+/// `Mutex` could not hand the cached identity out to callers. The cache is
+/// guarded by `lock`, and a `SecIdentity` is an immutable CF object.
 public final class TLSIdentityManager: @unchecked Sendable {
     private static let account = "tls_identity_p12"
     private static let passphrase = "airbridge-tls"   // protects only the on-disk P12 blob

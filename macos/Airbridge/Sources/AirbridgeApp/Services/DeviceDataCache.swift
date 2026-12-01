@@ -11,7 +11,7 @@ import CryptoKit
 /// it from the phone in the background; the user never waits for a listing
 /// they have already seen. JSON for listings, JPEG/PNG bytes for images,
 /// written on a background queue.
-final class DeviceDataCache: @unchecked Sendable {
+final class DeviceDataCache: Sendable {
     static let shared = DeviceDataCache()
 
     private let root: URL

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Protocol
 import AirbridgeSecurity
 
@@ -13,13 +14,12 @@ public typealias PairingPayload = QRPayload
 
 /// Manages the pairing lifecycle: payload generation, token validation,
 /// storing/removing the paired device.
-public final class PairingManager: @unchecked Sendable {
+public final class PairingManager: Sendable {
 
     // MARK: Private state
 
     private let keyManager: KeyManager
-    private var activeToken: String?
-    private let lock = NSLock()
+    private let activeToken = Mutex<String?>(nil)
 
     // MARK: Init
 
@@ -41,7 +41,7 @@ public final class PairingManager: @unchecked Sendable {
     public func generatePairingPayload(host: String, port: Int, certFingerprint: String) throws -> PairingPayload {
         let identity = try keyManager.getOrCreateIdentity()
         let token = UUID().uuidString
-        lock.withLock { activeToken = token }
+        activeToken.withLock { $0 = token }
         return PairingPayload(
             host: host,
             port: port,
@@ -61,11 +61,11 @@ public final class PairingManager: @unchecked Sendable {
     /// - Parameter token: The token received from the remote device.
     /// - Returns: `true` if the token matches; `false` otherwise.
     public func validateToken(_ token: String) -> Bool {
-        lock.withLock {
-            guard let current = activeToken, current == token else {
+        activeToken.withLock { active in
+            guard let current = active, current == token else {
                 return false
             }
-            activeToken = nil
+            active = nil
             return true
         }
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Network
 import os
 // SecIdentity is immutable and thread-safe but not marked Sendable in the SDK;
@@ -1005,8 +1006,12 @@ final class ConnectionService {
         case .macFilesListRequest, .macFileThumbnailRequest, .macFolderStatsRequest, .macFileDownloadRequest:
             macFilesService.handle(message, connectionId: connectionId)
         case .macInfoRequest:
-            let info = MacSystemInfo.collect()
-            Task { try? await server.sendTo(.macInfoResponse(info: info), connectionId: connectionId) }
+            // Off the main actor: the free-space query (URL.resourceValues →
+            // CacheDelete) blocks for 45-55 ms and froze running animations.
+            Task.detached(priority: .utility) { [server] in
+                let info = MacSystemInfo.collect()
+                try? await server.sendTo(.macInfoResponse(info: info), connectionId: connectionId)
+            }
         case .macWallpaperRequest:
             Task {
                 let image = await MacSystemInfo.wallpaperJPEGBase64()
@@ -1165,14 +1170,13 @@ final class ConnectionService {
 /// MainActor-bound `ConnectionService` writes it; the `HttpUploadServer` actor
 /// reads it from the sender-validator closure, so it must be `Sendable` and
 /// thread-safe.
-final class AllowedSenderStore: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _hosts: Set<String> = []
+final class AllowedSenderStore: Sendable {
+    private let _hosts = Mutex<Set<String>>([])
     var hosts: Set<String> {
-        get { lock.withLock { _hosts } }
-        set { lock.withLock { _hosts = newValue } }
+        get { _hosts.withLock { $0 } }
+        set { _hosts.withLock { $0 = newValue } }
     }
     func contains(_ host: String) -> Bool {
-        lock.withLock { _hosts.contains(host) }
+        _hosts.withLock { $0.contains(host) }
     }
 }

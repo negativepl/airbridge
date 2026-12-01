@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Network
 import os
 
@@ -16,25 +17,31 @@ import os
 /// The very first satisfied path is the baseline and does not fire. Updates are
 /// debounced because a single switch emits several path callbacks.
 ///
-/// All mutable state is touched only on the private monitor queue; start()/stop()
-/// are safe to call from the main actor.
-final class NetworkChangeMonitor: @unchecked Sendable {
+/// Mutable state lives in a mutex: path callbacks arrive on the private
+/// monitor queue while start()/stop() are called from the main actor.
+final class NetworkChangeMonitor: Sendable {
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "com.airbridge.networkmonitor")
     private let onChange: @Sendable () -> Void
     private let log = Logger(subsystem: "com.airbridge.macos", category: "NetworkChange")
 
-    private var detector = NetworkChangeDetector()
-    private var debounce: DispatchWorkItem?
-    private var started = false
+    private struct State {
+        var detector = NetworkChangeDetector()
+        var debounce: DispatchWorkItem?
+        var started = false
+    }
+    private let state = Mutex(State())
 
     init(onChange: @escaping @Sendable () -> Void) {
         self.onChange = onChange
     }
 
     func start() {
-        guard !started else { return }
-        started = true
+        let alreadyStarted = state.withLock { state in
+            defer { state.started = true }
+            return state.started
+        }
+        guard !alreadyStarted else { return }
         monitor.pathUpdateHandler = { [weak self] path in
             self?.handle(path)
         }
@@ -42,15 +49,17 @@ final class NetworkChangeMonitor: @unchecked Sendable {
     }
 
     func stop() {
-        debounce?.cancel()
-        debounce = nil
+        state.withLock { state in
+            state.debounce?.cancel()
+            state.debounce = nil
+            state.started = false
+        }
         monitor.cancel()
-        started = false
     }
 
     private func handle(_ path: NWPath) {
         guard path.status == .satisfied else {
-            _ = detector.register(satisfied: false, key: "")
+            state.withLock { _ = $0.detector.register(satisfied: false, key: "") }
             log.notice("path unsatisfied (status=\(String(describing: path.status), privacy: .public))")
             Diag.log("NetworkChange", "path unsatisfied (status=\(path.status))")
             return
@@ -59,18 +68,20 @@ final class NetworkChangeMonitor: @unchecked Sendable {
         let key = networkKey(path)
         // Only log a real transition — the per-callback "satisfied" path updates
         // fire every few seconds and would otherwise flood the log.
-        guard detector.register(satisfied: true, key: key) else { return }
+        guard state.withLock({ $0.detector.register(satisfied: true, key: key) }) else { return }
         log.notice("network changed -> \(key, privacy: .public)")
         Diag.log("NetworkChange", "network changed -> \(key); re-advertising")
 
-        debounce?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.log.notice("debounce fired -> onChange()")
-            Diag.log("NetworkChange", "debounce fired -> onChange()")
-            self?.onChange()
+        state.withLock { state in
+            state.debounce?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.log.notice("debounce fired -> onChange()")
+                Diag.log("NetworkChange", "debounce fired -> onChange()")
+                self?.onChange()
+            }
+            state.debounce = work
+            queue.asyncAfter(deadline: .now() + 1.5, execute: work)
         }
-        debounce = work
-        queue.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     private func networkKey(_ path: NWPath) -> String {

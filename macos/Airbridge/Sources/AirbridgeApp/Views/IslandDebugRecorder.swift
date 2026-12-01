@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Synchronization
 import ScreenCaptureKit
 import CoreImage
 import QuartzCore
@@ -188,15 +189,18 @@ private final class DragSourceView: NSView, NSDraggingSource {
 
 /// Every frame ScreenCaptureKit delivers (only changed frames arrive, so a gap
 /// in the times means nothing moved).
-private final class IslandFrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
+private final class IslandFrameRecorder: NSObject, SCStreamOutput, Sendable {
     let queue = DispatchQueue(label: "airbridge.debug.island")
-    private var frames: [(time: Double, image: CGImage)] = []
-    private var start: Double = 0
+    private struct Recording {
+        var frames: [(time: Double, image: CGImage)] = []
+        var start: Double = 0
+    }
+    private let recording = Mutex(Recording())
     private let context = CIContext()
 
     func markStart() {
         let now = CACurrentMediaTime()
-        queue.async { self.start = now }
+        recording.withLock { $0.start = now }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -205,11 +209,15 @@ private final class IslandFrameRecorder: NSObject, SCStreamOutput, @unchecked Se
               let status = attachments.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               let image = context.createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels)))
         else { return }
-        frames.append((CACurrentMediaTime(), image))
+        let now = CACurrentMediaTime()
+        recording.withLock { $0.frames.append((now, image)) }
     }
 
     func write(to folder: URL) {
-        queue.sync {
+        // Drain frames still queued on the stream's output queue first.
+        queue.sync {}
+        let (frames, start) = recording.withLock { ($0.frames, $0.start) }
+        do {
             var index = ""
             for (i, frame) in frames.enumerated() {
                 let name = String(format: "f%03d.png", i)
