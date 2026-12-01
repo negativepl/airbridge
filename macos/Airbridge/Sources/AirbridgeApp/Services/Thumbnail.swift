@@ -35,13 +35,13 @@ final class ThumbnailBoxes {
     /// Decoded off the main thread and up front (the bitmap is cached
     /// immediately), with the EXIF orientation applied as NSImage(data:)
     /// would; decoding lazily on first draw stalled scrolling and clicks.
-    nonisolated static func decode(_ data: Data) -> CGImage? {
+    nonisolated static func decode(_ data: Data, maxPixelSize: Int = 1024) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1024,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }

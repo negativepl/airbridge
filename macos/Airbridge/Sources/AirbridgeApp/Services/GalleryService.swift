@@ -21,7 +21,10 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
     private(set) var loadFailed: Bool = false
 
     private var requestedThumbnails: Set<String> = []
-    private var requestedPreviews: Set<String> = []
+    /// Previews asked for and not yet arrived, with when: a request in flight
+    /// is not sent again (prefetch and the viewer both ask), but one older
+    /// than 5 s is (nothing arrived, e.g. the phone app restarted).
+    private var requestedPreviews: [String: Date] = [:]
     private let pageSize = 50
     private weak var connectionService: ConnectionService?
     /// How long a listing request may wait for the phone's response before it
@@ -92,7 +95,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         clearThumbnails()
         previewImages = [:]
         requestedThumbnails = []
-        requestedPreviews = []
+        requestedPreviews = [:]
         isLoading = false
         loadFailed = false
         currentPage = 0
@@ -137,11 +140,9 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
     }
 
     func requestPreview(photoId: String, maxSize: Int = 1920) {
-        // Skip only if we already have the image; always allow re-requesting
-        // if nothing arrived (covers stale pending state after APK restart).
-        guard previewImages[photoId] == nil,
-              let connectionService else { return }
-        requestedPreviews.insert(photoId)
+        guard previewImages[photoId] == nil, let connectionService,
+              requestedPreviews[photoId].map({ Date().timeIntervalSince($0) > 5 }) ?? true else { return }
+        requestedPreviews[photoId] = Date()
         let message = Message.galleryPreviewRequest(photoId: photoId, maxSize: maxSize)
         NSLog("[Gallery] requesting preview for \(photoId) maxSize=\(maxSize)")
         Task {
@@ -186,7 +187,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         clearThumbnails()
         previewImages = [:]
         requestedThumbnails = []
-        requestedPreviews = []
+        requestedPreviews = [:]
         totalCount = 0
         currentPage = 0
         restoreFromCache()
@@ -244,15 +245,20 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
             }
 
         case .galleryPreviewResponse(let photoId, let data):
-            NSLog("[Gallery] received preview response for \(photoId), data length=\(data.count)")
-            if let imageData = Data(base64Encoded: data),
-               let image = NSImage(data: imageData) {
-                previewImages[photoId] = image
-                NSLog("[Gallery] stored preview image \(image.size.width)x\(image.size.height)")
-            } else {
-                NSLog("[Gallery] failed to decode preview image data")
+            // Decoded off the main actor and up front (like thumbnails): a
+            // lazily decoded 1920 px JPEG stalled the first draw of the viewer.
+            Task {
+                let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                    guard let bytes = Data(base64Encoded: data) else { return nil }
+                    return ThumbnailBoxes.decode(bytes, maxPixelSize: 1920)
+                }.value
+                requestedPreviews.removeValue(forKey: photoId)
+                guard let decoded else {
+                    NSLog("[Gallery] failed to decode preview image data")
+                    return
+                }
+                previewImages[photoId] = NSImage(cgImage: decoded, size: .zero)
             }
-            requestedPreviews.remove(photoId)
 
         default:
             break

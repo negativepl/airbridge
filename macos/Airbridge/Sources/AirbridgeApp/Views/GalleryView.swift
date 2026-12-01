@@ -12,9 +12,9 @@ struct GalleryView: View {
     /// out of the tile (`navigationTransition(.zoom)`) is iOS-only, so the
     /// viewer is a layer over the grid that zooms from the tile's frame.
     @State private var openPhoto: String?
-    /// The title and toolbar are the open photo's. Switched by the viewer in
-    /// the same frame as the photo's first move, in both directions, so the
-    /// toolbar never changes ahead of the motion.
+    /// The title and toolbar are the open photo's. Switched by the viewer once
+    /// the photo is at rest, in both directions: the AppKit toolbar rebuild
+    /// (~160-205 ms of main thread) must never land on a moving photo.
     @State private var viewerChrome = false
     /// The Info inspector belongs to the gallery, not to the open photo: only
     /// the user shows or hides it (⌘I), as the Finder's preview pane, and
@@ -42,6 +42,7 @@ struct GalleryView: View {
     /// animation transaction, so the zoom never animated while the grid read
     /// the stored value directly.
     @State private var columns: Int = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let columnRange = 2...9   // as Photos
 
     var body: some View {
@@ -52,23 +53,33 @@ struct GalleryView: View {
                 PhotoViewer(
                     photo: photo,
                     galleryService: galleryService,
-                    sourceFrame: { [scrollProbe] id in scrollProbe.tileFrames[id] },
+                    area: scrollProbe.viewerArea,
+                    reduceMotion: reduceMotion,
+                    // Only a tile on screen: tileFrames keeps stale frames of tiles scrolled away.
+                    sourceFrame: { [scrollProbe] id in
+                        scrollProbe.visibleIDs.contains(id) ? scrollProbe.tileFrames[id] : nil
+                    },
                     onStep: { step(from: id, by: $0) },
                     prepareClose: { id in
-                        // Bring the tile on screen so the photo can zoom back into it.
+                        // The tile is off screen: bring it in with the smallest
+                        // scroll, so the grid stays where the user left it.
                         selection = id
-                        scrollRequest = ScrollRequest(id: id)
+                        scrollRequest = ScrollRequest(id: id, anchor: nil)
                     },
                     chrome: viewerChrome,
                     onToggleInfo: toggleInfo,
                     onChrome: { viewerChrome = $0 },
-                    // Landing is one transaction: the photo goes, the tile and
-                    // its selection outline show, in the same frame.
-                    onClosed: { landed = true; openPhoto = nil },
+                    // At rest on the tile: the viewer goes, the tile and its
+                    // outline show, and the grid's chrome returns, in one still frame.
+                    onClosed: { landed = true; openPhoto = nil; viewerChrome = false },
                     onDelete: { photoPendingDeletion = photo }
                 )
                 .zIndex(1)
             }
+        }
+        // The viewer's area, so a new viewer knows it on its first frame.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [scrollProbe] in
+            scrollProbe.viewerArea = $0
         }
         .onChange(of: infoPhoto, initial: true) { _, photo in
             inspector.photo = photo
@@ -199,6 +210,9 @@ struct GalleryView: View {
                                     isOpen: openPhoto == photo.id, probe: scrollProbe)
                             .onTapGesture {
                                 selection = photo.id
+                                // Ask for the large image on the first click: a
+                                // double-click then usually opens it already sharp.
+                                galleryService.requestPreview(photoId: photo.id)
                                 // Double-click opens, like Photos; reading the
                                 // click count keeps the single click instant.
                                 if NSApp.currentEvent?.clickCount == 2 { open(photo.id) }
@@ -351,6 +365,10 @@ struct GalleryView: View {
         guard photos.indices.contains(j) else { return }
         selection = photos[j].id
         openPhoto = photos[j].id
+        // Behind the backdrop, not seen: Esc then always finds the tile on
+        // screen and the photo flies back on the next frame, without a scroll.
+        scrollRequest = ScrollRequest(id: photos[j].id, anchor: nil)
+        if photos.indices.contains(j + delta) { galleryService.requestPreview(photoId: photos[j + delta].id) }
     }
 
     /// Zooming in shows fewer, larger tiles.
@@ -455,12 +473,6 @@ private struct GalleryTile: View {
 /// One photo in place of the grid, as Photos opens it: it zooms out of its
 /// tile, the date is the title, actions sit in the toolbar and details in an
 /// inspector. ←/→ step through the library, Esc zooms back into the grid.
-///
-/// The zoom animates one frame, from the tile's square to the fitted photo
-/// (and back), with the image aspect-filled and clipped to it, so it starts
-/// as the tile's crop and ends as the whole photo. The grid dims under the
-/// window background meanwhile. A short spring without bounce: Photos is
-/// quick, and the spring can be retargeted mid-flight.
 /// ⌘I: shows or hides the Info inspector, in the grid and over a photo.
 private struct InfoButton: View {
     let action: () -> Void
@@ -547,9 +559,17 @@ private struct PhotoInfoForm: View {
     }
 }
 
+/// The zoom animates one frame, from the tile's square to the fitted photo
+/// (and back), with the image aspect-filled and clipped to it, so it starts
+/// as the tile's crop and ends as the whole photo. Opening is a spring with a
+/// hair of give; closing is faster and never overshoots the tile. The window
+/// background fills and clears on its own strong ease-out, ahead of the
+/// photo. The title and toolbar change only at rest: their AppKit rebuild
+/// blocks the main thread, which drives the spring. Reduce Motion fades in place.
 private struct PhotoViewer: View {
     let photo: GalleryPhotoMeta
     let galleryService: GalleryService
+    let reduceMotion: Bool
     let sourceFrame: (String) -> CGRect?
     let onStep: (Int) -> Void
     let prepareClose: (String) -> Void
@@ -565,14 +585,29 @@ private struct PhotoViewer: View {
     /// Opacity of the window background over the grid.
     @State private var backdrop: Double = 0
     /// The viewer's own frame in window coordinates.
-    @State private var area: CGRect = .zero
-    @State private var zoomedIn = false
+    @State private var area: CGRect
+    @State private var started = false
     @State private var closing = false
+    /// Generation of the current flight. Each move bumps it; a completion of
+    /// a retargeted or superseded flight sees a newer one and does nothing.
+    @State private var flight = 0
+    /// The rect the open flight is heading to, so an unchanged target never
+    /// re-issues a transaction (its completion would hand over mid-flight).
+    @State private var heading: CGRect?
+    /// No tile to return to: the photo fades with the backdrop.
+    @State private var heroFades = false
 
-    private static let zoom = Animation.spring(duration: 0.3, bounce: 0)
+    private static let openSpring = Animation.spring(duration: 0.32, bounce: 0.1)
+    private static let closeSpring = Animation.spring(duration: 0.25, bounce: 0)
+    private static let backdropIn = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.20)
+    private static let backdropOut = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.16)
+    private static let sharpen = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
+    private static let reducedFade = Animation.easeOut(duration: 0.15)
+    private static let adjust = Animation.spring(duration: 0.25, bounce: 0)
     private static let inset: CGFloat = 16
 
     init(photo: GalleryPhotoMeta, galleryService: GalleryService,
+         area: CGRect, reduceMotion: Bool,
          sourceFrame: @escaping (String) -> CGRect?, onStep: @escaping (Int) -> Void,
          prepareClose: @escaping (String) -> Void,
          chrome: Bool, onToggleInfo: @escaping () -> Void, onChrome: @escaping (Bool) -> Void,
@@ -580,6 +615,7 @@ private struct PhotoViewer: View {
          onDelete: @escaping () -> Void) {
         self.photo = photo
         self.galleryService = galleryService
+        self.reduceMotion = reduceMotion
         self.sourceFrame = sourceFrame
         self.onStep = onStep
         self.prepareClose = prepareClose
@@ -588,9 +624,10 @@ private struct PhotoViewer: View {
         self.onChrome = onChrome
         self.onClosed = onClosed
         self.onDelete = onDelete
-        // First frame drawn exactly over the tile, so nothing flashes before
-        // the zoom starts.
-        _hero = State(initialValue: sourceFrame(photo.id))
+        _area = State(initialValue: area)
+        // First frame exactly over the tile. Reduce Motion: no flight, the
+        // photo fades in place.
+        _hero = State(initialValue: reduceMotion ? nil : sourceFrame(photo.id))
     }
 
     @State private var rotation: Angle = .zero
@@ -601,8 +638,39 @@ private struct PhotoViewer: View {
     @State private var downloaded = false
     @FocusState private var focused: Bool
 
-    private var image: NSImage? {
-        galleryService.previewImages[photo.id] ?? galleryService.thumbnail(for: photo.id).image
+    private var preview: NSImage? { galleryService.previewImages[photo.id] }
+    private var thumb: NSImage? { galleryService.thumbnail(for: photo.id).image }
+    private var image: NSImage? { preview ?? thumb }
+
+    /// The photo's proportions: the phone's reported size, unless the preview
+    /// disagrees by more than 2% (EXIF-rotated), else the thumbnail's.
+    private var aspect: CGFloat? {
+        let reported = photo.width > 0 && photo.height > 0 ? CGFloat(photo.width) / CGFloat(photo.height) : nil
+        if let s = preview?.size, s.width > 0, s.height > 0 {
+            let actual = s.width / s.height
+            if let reported, abs(actual / reported - 1) < 0.02 { return reported }
+            return actual
+        }
+        if let reported { return reported }
+        if let s = thumb?.size, s.height > 0 { return s.width / s.height }
+        return nil
+    }
+
+    /// Thumbnail with the preview faded in over it: both aspect-fill the same
+    /// frame, so getting sharp never moves or resizes the photo.
+    private var picture: some View {
+        ZStack {
+            if let thumb {
+                Image(nsImage: thumb).resizable().interpolation(.high).scaledToFill()
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+            if let preview {
+                Image(nsImage: preview).resizable().interpolation(.high).scaledToFill()
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Self.sharpen, value: preview != nil)
     }
 
     var body: some View {
@@ -612,37 +680,55 @@ private struct PhotoViewer: View {
             Color(nsColor: .windowBackgroundColor)
                 .opacity(backdrop)
                 .ignoresSafeArea()
-            if let hero, let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
+            if let hero, image != nil {
+                picture
                     .frame(width: hero.width, height: hero.height)
                     .clipped()
+                    // A rotated photo turns home in flight.
+                    .rotationEffect(rotation)
+                    .opacity(heroFades ? backdrop : 1)
                     .position(x: hero.midX - area.minX, y: hero.midY - area.minY)
+                    .allowsHitTesting(false)
             } else {
-                // Without a tile to zoom from (or to) the photo fades with the backdrop.
+                // Without a tile to zoom from (or Reduce Motion) the photo fades with the backdrop.
                 photoLayer.opacity(backdrop)
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            guard frame != area else { return }
             area = frame
-            if !zoomedIn {
-                zoomedIn = true
+            if !started {
+                started = true
                 zoomIn()
-            } else if hero != nil, !closing {
-                // The Info column toggled while the photo is still flying:
-                // the spring retargets to the new fitted frame, keeping its speed.
-                withAnimation(Self.zoom) { hero = fittedFrame() }
+                return
+            }
+            guard hero != nil else { return }   // the settled photo follows layout itself
+            // The Info column or the window changed mid-flight: retarget, keeping speed.
+            if closing {
+                if let tile = sourceFrame(photo.id) { land(on: tile) }
+            } else {
+                settle()
             }
         }
+        // A preview with other proportions (EXIF) arrived mid-flight.
+        .onChange(of: aspect) { _, _ in if hero != nil, started, !closing { settle() } }
+        // From the first frame, not after landing.
+        .task(id: photo.id) { galleryService.requestPreview(photoId: photo.id, maxSize: 1920) }
         .toolbar { if chrome { toolbar } }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear { focused = true }
-        .onKeyPress(.leftArrow) { onStep(-1); return .handled }
-        .onKeyPress(.rightArrow) { onStep(1); return .handled }
+        .onAppear {
+            focused = true
+            // The area is known from the gallery: start on the first frame.
+            if !started, area != .zero {
+                started = true
+                zoomIn()
+            }
+        }
+        // Stepping waits while anything flies.
+        .onKeyPress(.leftArrow) { if hero == nil, !closing { onStep(-1) }; return .handled }
+        .onKeyPress(.rightArrow) { if hero == nil, !closing { onStep(1) }; return .handled }
         .onKeyPress(.escape) { zoomOut(); return .handled }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
@@ -661,11 +747,15 @@ private struct PhotoViewer: View {
 
     private var photoLayer: some View {
         Group {
-            if let image = galleryService.previewImages[photo.id] ?? galleryService.thumbnail(for: photo.id).image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
+            if let aspect, image != nil {
+                // The true-aspect frame, the same rect as fittedFrame(): the
+                // hand-over from the hero is seamless even when only the
+                // square thumbnail is cached.
+                Color.clear
+                    .aspectRatio(aspect, contentMode: .fit)
+                    .overlay { picture }
+                    .clipped()
+                    .contentShape(Rectangle())
                     .rotationEffect(rotation)
                     .scaleEffect(scale)
                     .offset(offset)
@@ -678,9 +768,6 @@ private struct PhotoViewer: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(Self.inset)
-        .task(id: photo.id) {
-            galleryService.requestPreview(photoId: photo.id, maxSize: 1920)
-        }
     }
 
     @ToolbarContentBuilder
@@ -693,7 +780,7 @@ private struct PhotoViewer: View {
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
-                withAnimation { rotation -= .degrees(90) }
+                withAnimation(reduceMotion ? nil : Self.adjust) { rotation -= .degrees(90) }
             } label: {
                 Label(L10n.isPL ? "Obróć" : "Rotate", systemImage: "rotate.left")
             }
@@ -725,63 +812,102 @@ private struct PhotoViewer: View {
     /// exactly where photoLayer lays it out, so the hand-over is seamless.
     private func fittedFrame() -> CGRect {
         let bounds = area.insetBy(dx: Self.inset, dy: Self.inset)
-        // The photo's own proportions first: the cached thumbnail is a square
-        // crop, and the target moved mid-flight when the preview arrived.
-        let size = photo.width > 0 && photo.height > 0
-            ? CGSize(width: photo.width, height: photo.height)
-            : (image?.size ?? .zero)
-        guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return bounds }
+        // The photo's own proportions (see `aspect`): the cached thumbnail is
+        // a square crop.
+        guard let aspect, bounds.width > 0, bounds.height > 0 else { return bounds }
+        let size = CGSize(width: aspect, height: 1)
         let scale = min(bounds.width / size.width, bounds.height / size.height)
         let fitted = CGSize(width: size.width * scale, height: size.height * scale)
         return CGRect(x: bounds.midX - fitted.width / 2, y: bounds.midY - fitted.height / 2,
                       width: fitted.width, height: fitted.height)
     }
 
-    private func zoomIn() {
-        guard hero != nil else {
-            onChrome(true)
-            withAnimation(Self.zoom) { backdrop = 1 }
-            return
-        }
-        // Let the tile-sized first frame land before animating away from it.
-        DispatchQueue.main.async {
+    /// What the user sees now: the fitted photo under the pinch zoom and pan.
+    private var visibleRect: CGRect {
+        let f = fittedFrame()
+        let w = f.width * scale, h = f.height * scale
+        return CGRect(x: f.midX - w / 2 + offset.width, y: f.midY - h / 2 + offset.height, width: w, height: h)
+    }
 
-            // .removed: the default (.logicallyComplete) fires while the spring
-            // is still settling, and the hand-over then jumped a few pixels.
-            withAnimation(Self.zoom, completionCriteria: .removed) {
-                hero = fittedFrame()
+    private func zoomIn() {
+        guard !closing else { return }
+        guard hero != nil else {
+            // Reduce Motion, or no tile on screen: fade in place; chrome once the fade is done.
+            flight &+= 1
+            let gen = flight
+            withAnimation(reduceMotion ? Self.reducedFade : Self.backdropIn, completionCriteria: .removed) {
                 backdrop = 1
             } completion: {
-                if !closing { hero = nil }
+                if gen == flight, !closing { onChrome(true) }
             }
-            // The animation's first rendered frame still shows the photo on
-            // its tile (measured at 60 fps): the toolbar switches one frame
-            // later, with the photo's first visible move.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { onChrome(true) }
+            return
         }
+        withAnimation(Self.backdropIn) { backdrop = 1 }
+        settle()
+    }
+
+    /// Flies the hero to the fitted frame (open, or a retarget mid-open).
+    private func settle() {
+        let target = fittedFrame()
+        guard target != heading else { return }
+        heading = target
+        flight &+= 1
+        let gen = flight
+        var t = Transaction(animation: Self.openSpring)
+        // At rest, never in flight: the toolbar rebuild blocks the main thread,
+        // which drives this spring (measured: 85 ms freeze, then a pop to 65%).
+        t.addAnimationCompletion(criteria: .removed) {
+            guard gen == flight, !closing else { return }
+            hero = nil
+            heading = nil   // hand over to photoLayer: same rect, same picture
+            onChrome(true)
+        }
+        withTransaction(t) { hero = target }
     }
 
     private func zoomOut() {
         guard !closing else { return }
         closing = true
-        rotation = .zero
-        resetZoom(animated: false)
-        prepareClose(photo.id)
-        // Swap the settled photo for the zooming frame at the same place, give
-        // the grid a pass to scroll the tile into view, then zoom into it.
-        hero = fittedFrame()
-        DispatchQueue.main.async {
-            let target = sourceFrame(photo.id)
-            // The grid's toolbar returns with the photo's first visible move,
-            // one frame after the animation starts (as on opening).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { onChrome(false) }
-            // .removed: handed over at .logicallyComplete the photo was still
-            // a pixel or two off the tile and the tile jumped into place.
-            withAnimation(Self.zoom, completionCriteria: .removed) {
-                if let target { hero = target } else { hero = nil }
-                backdrop = 0
-            } completion: {
-                onClosed()
+        flight &+= 1   // an open still in flight never hands over or swaps chrome now
+        let id = photo.id
+        if reduceMotion {
+            if sourceFrame(id) == nil { prepareClose(id) }
+            let gen = flight
+            withAnimation(Self.reducedFade, completionCriteria: .removed) { backdrop = 0 } completion: {
+                if gen == flight { onClosed() }
+            }
+            return
+        }
+        withAnimation(Self.backdropOut) { backdrop = 0 }
+        if hero != nil, let tile = sourceFrame(id) {
+            land(on: tile)   // mid-open: retarget from the current position and speed
+            return
+        }
+        if hero == nil {
+            // From the settled photo: start where the user sees it (zoomed, panned, rotated).
+            hero = visibleRect
+            scale = 1; committedScale = 1; offset = .zero; committedOffset = .zero
+        }
+        if sourceFrame(id) == nil { prepareClose(id) }
+        // One handler's writes land in one pass: the hero must be drawn at
+        // visibleRect (and a scrolled tile laid out) before the spring starts. One frame.
+        DispatchQueue.main.async { land(on: sourceFrame(id)) }
+    }
+
+    /// Flies the hero into its tile; without a tile it shrinks slightly and fades.
+    private func land(on tile: CGRect?) {
+        flight &+= 1
+        let gen = flight
+        var t = Transaction(animation: tile == nil ? Self.backdropOut : Self.closeSpring)
+        t.addAnimationCompletion(criteria: .removed) { if gen == flight { onClosed() } }
+        withTransaction(t) {
+            // Nearest upright: -90° turns back 90°, never 270°.
+            rotation = .degrees((rotation.degrees / 360).rounded() * 360)
+            if let tile {
+                hero = tile
+            } else if let h = hero {
+                heroFades = true
+                hero = h.insetBy(dx: h.width * 0.02, dy: h.height * 0.02)
             }
         }
     }
@@ -812,7 +938,7 @@ private struct PhotoViewer: View {
         if scale > 1 {
             resetZoom(animated: true)
         } else {
-            withAnimation { scale = 2; committedScale = 2 }
+            withAnimation(reduceMotion ? nil : Self.adjust) { scale = 2; committedScale = 2 }
         }
     }
 
@@ -821,7 +947,7 @@ private struct PhotoViewer: View {
             scale = 1; committedScale = 1
             offset = .zero; committedOffset = .zero
         }
-        if animated { withAnimation { reset() } } else { reset() }
+        if animated { withAnimation(reduceMotion ? nil : Self.adjust) { reset() } } else { reset() }
     }
 }
 
@@ -833,10 +959,14 @@ private final class ScrollProbe {
     /// viewer measure in .global: a named space on the ZStack resolved
     /// differently for the two (off by the sidebar and the toolbar).
     var tileFrames: [String: CGRect] = [:]
+    /// The viewer's frame (the gallery's ZStack), so a new viewer knows its
+    /// area on its first frame.
+    var viewerArea: CGRect = .zero
 }
 
 private struct ScrollRequest: Equatable {
     let id: String
-    var anchor: UnitPoint = .center
+    /// Nil scrolls minimally.
+    var anchor: UnitPoint? = .center
     let token = UUID()
 }
