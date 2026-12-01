@@ -21,6 +21,10 @@ struct FilesBrowserView: View {
     @State private var entriesPendingDeletion: [FileEntry] = []
     /// A file drag is over the window: the folder takes the drop.
     @State private var isDropTargeted = false
+    /// The wait the spinner's delay has run out for; a stale one never
+    /// matches the next folder's, so the spinner cannot flash.
+    @State private var spinnerDueFor: WaitKey? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var viewMode: FileViewMode { FileViewMode(rawValue: viewModeRaw) ?? .list }
     private var service: FilesBrowserService { filesBrowserService }
@@ -77,7 +81,10 @@ struct FilesBrowserView: View {
             .onChange(of: service.searchQuery) { _, q in
                 if q.isEmpty && !searchText.isEmpty { searchText = "" }
             }
-            .onChange(of: service.currentPath) { _, _ in selection = [] }
+            // Back or up selects the folder you came from, as the Finder does.
+            .onChange(of: service.currentPath) { _, _ in
+                selection = service.revealOnOpen.map { [$0] } ?? []
+            }
             // Sorting happens on the phone: a column click asks for the listing
             // in the new order.
             .onChange(of: sortOrder) { _, order in applySort(order) }
@@ -87,6 +94,17 @@ struct FilesBrowserView: View {
             // Quick Look, as the Finder's space bar: the panel opens once the file
             // has come over from the phone.
             .quickLookPreview(quickLookItem)
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+                switch note.object as? String {
+                case "files-back": service.goBack()
+                case "files-up": service.navigateUp()
+                case let action? where action.hasPrefix("files-open-"):
+                    service.open(path: String(action.dropFirst("files-open-".count)))
+                default: break
+                }
+            }
+            #endif
     }
 
     private var quickLookItem: Binding<URL?> {
@@ -164,24 +182,30 @@ struct FilesBrowserView: View {
 
     // MARK: - Content
 
-    private enum ContentKind: Hashable { case permission, loading, failed, empty, icons, list }
+    private enum ContentKind: Hashable { case permission, rows, waiting, failed, empty }
 
     private var contentKind: ContentKind {
         let s = service
         if s.needsPermission { return .permission }
-        // The first page shows all at once when every folder in it has its
-        // size and count, not row by row as the phone answers for each.
-        if (s.displayedEntries.isEmpty && s.isLoading) || (s.currentPage == 0 && s.isLoadingMoreRows) { return .loading }
-        if s.loadFailed && s.displayedEntries.isEmpty { return .failed }
-        if s.displayedEntries.isEmpty && s.hasLoadedOnce { return .empty }
-        return viewMode == .grid ? .icons : .list
+        if !s.entries.isEmpty { return .rows }
+        if s.hasListing { return .empty }
+        if s.loadFailed { return .failed }
+        return .waiting
     }
 
-    /// The listing comes fresh from the phone; the path bar shows it loading.
-    /// The list (or icon view) stays in place across folders, as the Finder's
-    /// does; loading, empty and error states sit over it. Swapping the table
-    /// out for a spinner on every folder change made a new table each time,
-    /// and the first click into it only gave it focus before selecting.
+    private struct WaitKey: Hashable { let path: String; let query: String; let table: Int }
+
+    private var waitKey: WaitKey? {
+        contentKind == .waiting
+            ? WaitKey(path: service.currentPath, query: service.searchQuery, table: service.tableID)
+            : nil
+    }
+
+    /// The list (or icon view) and its column header stay in place across
+    /// folders, as the Finder's do: rows show as soon as the phone lists the
+    /// folder, sizes fill in after. A folder with nothing to show yet gets a
+    /// native spinner in the middle, only if the wait passes 300 ms. Only the
+    /// permission request covers the table.
     private var content: some View {
         ZStack {
             switch viewMode {
@@ -192,23 +216,18 @@ struct FilesBrowserView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transaction { $0.animation = nil }
-    }
-
-    /// Rows on screen: none while the first page is still coming together.
-    private var shownEntries: [FileEntry] {
-        switch contentKind {
-        case .list, .icons: service.displayedEntries
-        default: []
+        .task(id: waitKey) {
+            guard let key = waitKey else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { spinnerDueFor = key }
         }
     }
 
-    /// States (the spinner too) cover the table with the window background,
-    /// so its empty striped rows don't show through.
     private var stateOverlay: some View {
         stateMessage
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                if contentKind != .list && contentKind != .icons {
+                if contentKind == .permission {
                     Color(nsColor: .windowBackgroundColor)
                 }
             }
@@ -228,10 +247,12 @@ struct FilesBrowserView: View {
             } actions: {
                 Button(L10n.isPL ? "Odśwież" : "Refresh") { service.reload() }
             }
-        case .loading:
-            // Plain background; the path bar says it is loading. Color.clear,
-            // not EmptyView: an EmptyView draws nothing, its background neither.
-            Color.clear
+        case .waiting:
+            if waitKey != nil && spinnerDueFor == waitKey {
+                ProgressView()
+                    .transition(reduceMotion ? .identity : .opacity.animation(.easeOut(duration: 0.15)))
+                    .allowsHitTesting(false)
+            }
         case .failed:
             ContentUnavailableView {
                 Label(L10n.isPL ? "Nie udało się załadować plików" : "Could Not Load Files",
@@ -251,7 +272,7 @@ struct FilesBrowserView: View {
                     description: Text(L10n.isPL ? "Przeciągnij tu pliki, aby wysłać je do tego folderu."
                                                 : "Drag files here to send them to this folder."))
             }
-        case .icons, .list:
+        case .rows:
             EmptyView()
         }
     }
@@ -259,7 +280,11 @@ struct FilesBrowserView: View {
     // MARK: - List (Table)
 
     private var listView: some View {
-        Table(shownEntries, selection: $selection, sortOrder: $sortOrder,
+        ScrollViewReader { proxy in table(proxy) }
+    }
+
+    private func table(_ proxy: ScrollViewProxy) -> some View {
+        Table(service.entries, selection: $selection, sortOrder: $sortOrder,
               columnCustomization: $columnCustomization) {
             TableColumn(L10n.isPL ? "Nazwa" : "Name", value: \.name) { entry in
                 HStack(spacing: 6) {
@@ -305,21 +330,42 @@ struct FilesBrowserView: View {
             // Double-click or Return, as the Finder.
             if let entry = entries(ids).first { service.activate(entry) }
         }
-        // A fresh table per folder. Replacing every row of one table played
-        // its row animation, and a click in the first ~0.5 s after opening a
-        // folder waited for it to finish (measured 2026-10-10: 570–580 ms).
-        .id(service.currentPath)
+        // No stripes while the folder has no rows yet: the header stands alone.
+        .alternatingRowBackgrounds(service.entries.isEmpty ? .disabled : .enabled)
+        // Inside the table's identity: a fresh table clears its selection
+        // when it appears, so the reveal runs once it is on screen.
+        .onChange(of: service.entries.count, initial: true) { _, _ in reveal(proxy) }
+        // A fresh table per folder, and when a reply replaces or reorders the
+        // rows on screen. Replacing every row of one table played its row
+        // animation, and a click in the first ~0.5 s waited for it to finish
+        // (measured 2026-10-10: 570–580 ms).
+        .id(service.tableID)
         .onKeyPress(.space) { previewSelection() }
     }
 
     // MARK: - Icons
 
     private var iconView: some View {
+        ScrollViewReader { proxy in
+            icons
+                .onChange(of: service.entries.count, initial: true) { _, _ in reveal(proxy) }
+        }
+    }
+
+    /// Selects and scrolls to the folder you came from once it is listed.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let id = service.revealOnOpen, service.entries.contains(where: { $0.id == id }) else { return }
+        selection = [id]
+        proxy.scrollTo(id, anchor: .center)
+        service.consumeReveal()
+    }
+
+    private var icons: some View {
         ScrollView {
             // Top-aligned rows: a two-line name grows down, the icons stay level.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 128), spacing: 8, alignment: .top)],
                       spacing: 16) {
-                ForEach(shownEntries) { entry in
+                ForEach(service.entries) { entry in
                     FileIconItem(entry: entry,
                                  thumbnail: service.thumbnail(for: entry.relativePath),
                                  name: service.isSearching ? entry.relativePath : entry.name,
@@ -330,6 +376,7 @@ struct FilesBrowserView: View {
                         }
                         .contextMenu { contextMenu(for: [entry]) }
                         .onAppear { loadMoreIfLast(entry) }
+                        .id(entry.id)
                 }
             }
             .padding(16)
@@ -369,12 +416,6 @@ struct FilesBrowserView: View {
             }
 
             Spacer()
-
-            // The one place that says a listing is on its way: a folder
-            // opened for the first time, or one on screen being refreshed.
-            if service.isLoading || contentKind == .loading {
-                ProgressView().controlSize(.small)
-            }
 
             if service.isPreviewPresented && service.previewURL == nil && !service.previewFailed {
                 Text(service.previewName)
@@ -425,7 +466,7 @@ struct FilesBrowserView: View {
     }
 
     private func entries(_ ids: Set<FileEntry.ID>) -> [FileEntry] {
-        service.displayedEntries.filter { ids.contains($0.id) }
+        service.entries.filter { ids.contains($0.id) }
     }
 
     private func previewSelection() -> KeyPress.Result {
@@ -435,7 +476,7 @@ struct FilesBrowserView: View {
     }
 
     private func loadMoreIfLast(_ entry: FileEntry) {
-        if entry.id == service.displayedEntries.last?.id { service.loadNextPage() }
+        if entry.id == service.entries.last?.id { service.loadNextPage() }
     }
 
     private var deletionTitle: String {

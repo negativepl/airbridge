@@ -146,19 +146,122 @@ final class ListingRequestTimeoutTests: XCTestCase {
         XCTAssertFalse(service.loadFailed)
     }
 
-    /// The top-down row reveal waits for each folder's stats — a stats request
-    /// that never gets an answer must not block the reveal (and the spinner
-    /// shown while `displayedEntries` is empty) forever.
-    func testFolderStatsTimeoutUnblocksRowReveal() async {
+    // MARK: - Files: rows before sizes
+
+    private func makeFiles() -> FilesBrowserService {
         let service = FilesBrowserService()
         service.configure(connectionService: connection, fileTransferService: FileTransferService())
         service.requestTimeout = 0.2
+        return service
+    }
 
-        let dir = FileEntry(name: "DCIM", relativePath: "DCIM", isDirectory: true, size: 0, modified: 0, mimeType: "")
-        service.handleMessage(.filesListResponse(path: "", entries: [dir], totalCount: 1, page: 0, needsPermission: false))
-        XCTAssertTrue(service.displayedEntries.isEmpty, "a folder without stats is not revealed yet")
+    private func dir(_ path: String, modified: Int64 = 0) -> FileEntry {
+        FileEntry(name: String(path.split(separator: "/").last ?? ""), relativePath: path,
+                  isDirectory: true, size: 0, modified: modified, mimeType: "")
+    }
 
-        let revealed = await waitUntil { service.displayedEntries.count == 1 }
-        XCTAssertTrue(revealed, "a folder whose stats never arrive must be revealed after the timeout")
+    private func list(_ service: FilesBrowserService, _ path: String, _ entries: [FileEntry], page: Int = 0) {
+        service.handleMessage(.filesListResponse(path: path, entries: entries, totalCount: entries.count,
+                                                 page: page, needsPermission: false))
+    }
+
+    /// A folder's rows show as soon as the phone lists it; sizes come later.
+    func testFolderRowShownBeforeStats() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("DCIM")])
+        XCTAssertEqual(service.entries.count, 1)
+        XCTAssertTrue(service.hasListing)
+        XCTAssertNil(service.folderStats["DCIM"])
+    }
+
+    /// At most three sizes are asked at once; one that never comes frees its slot.
+    func testStatsTimeoutMarksFolderFailedAndFreesSlot() async {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", (1...5).map { dir("D\($0)") })
+        XCTAssertEqual(service.statsInFlightCount, 3)
+        let moved = await waitUntil { service.statsInFlightCount == 2 }
+        XCTAssertTrue(moved, "after the timeout the last two folders are asked")
+        let done = await waitUntil { service.statsInFlightCount == 0 }
+        XCTAssertTrue(done, "every unanswered request times out")
+    }
+
+    /// A folder that changed keeps its old size on screen until recounted.
+    func testStaleStatsKeptUntilReply() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("A", modified: 1)])
+        service.handleMessage(.folderStatsResponse(path: "A", dirCount: 1, fileCount: 2, totalSize: 3))
+        service.reload()
+        list(service, "", [dir("A", modified: 2)])
+        XCTAssertNotNil(service.folderStats["A"])
+        XCTAssertEqual(service.statsInFlightCount, 1, "the changed folder is recounted")
+    }
+
+    /// A size for a folder no longer on screen is dropped.
+    func testStatsReplyForLeftFolderIgnored() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("A")])
+        service.handleMessage(.folderStatsResponse(path: "Elsewhere", dirCount: 1, fileCount: 1, totalSize: 1))
+        XCTAssertNil(service.folderStats["Elsewhere"])
+    }
+
+    /// An empty folder seen before shows as empty at once, not as a wait.
+    func testCachedEmptyFolderIsListedImmediately() {
+        let service = makeFiles()
+        service.open(path: "X")
+        list(service, "X", [])
+        service.open(path: "Y")
+        XCTAssertFalse(service.hasListing)
+        service.open(path: "X")
+        XCTAssertTrue(service.hasListing)
+        XCTAssertTrue(service.entries.isEmpty)
+    }
+
+    func testOpenResetsPageForNewFolder() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("A")])
+        list(service, "", [dir("B")], page: 1)
+        XCTAssertEqual(service.currentPage, 1)
+        service.open(path: "Other")
+        XCTAssertEqual(service.currentPage, 0)
+    }
+
+    /// A fresh table only when rows would be replaced or reordered.
+    func testTableIDBumpsOnlyOnReplaceOrReorder() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("A"), dir("B")])
+        var id = service.tableID
+
+        service.reload()
+        list(service, "", [dir("A", modified: 5), dir("B")])
+        XCTAssertEqual(service.tableID, id, "same rows, new dates: updated in place")
+
+        service.reload()
+        list(service, "", [dir("B"), dir("A")])
+        XCTAssertNotEqual(service.tableID, id, "reordered rows: fresh table")
+        id = service.tableID
+
+        service.open(path: "A")
+        XCTAssertNotEqual(service.tableID, id, "another folder: fresh table")
+    }
+
+    /// Back and up select the folder you came from.
+    func testBackSelectsChildFolder() {
+        let service = makeFiles()
+        service.open(path: "")
+        list(service, "", [dir("DCIM")])
+        service.open(path: "DCIM")
+        list(service, "DCIM", [dir("DCIM/Camera")])
+        service.open(path: "DCIM/Camera")
+        service.goBack()
+        XCTAssertEqual(service.revealOnOpen, "DCIM/Camera")
+        service.consumeReveal()
+        service.navigateUp()
+        XCTAssertEqual(service.revealOnOpen, "DCIM")
     }
 }

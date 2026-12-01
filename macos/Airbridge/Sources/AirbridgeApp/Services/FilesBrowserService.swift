@@ -35,6 +35,20 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     @ObservationIgnored private let thumbnails = ThumbnailBoxes()
     func thumbnail(for path: String) -> Thumbnail { thumbnails.box(for: path) }
     private(set) var folderStats: [String: FolderStats] = [:]  // relativePath -> stats
+    /// "<path>|<query>" of the listing now in `entries`; nil = nothing known
+    /// yet for the place on screen (the view then waits, header in place).
+    private(set) var listingKey: String? = nil
+    var hasListing: Bool { listingKey == Self.listingKey(currentPath, searchQuery) }
+    private static func listingKey(_ path: String, _ query: String) -> String { "\(path)|\(query)" }
+    /// Identity of the Table. Bumped when another folder opens, and when a
+    /// reply would replace or reorder rows already on screen: one table with
+    /// all its rows swapped played a row animation that held clicks for
+    /// ~570 ms (measured 2026-10-10).
+    private(set) var tableID = 0
+    /// The child folder to select after going back or up, as the Finder
+    /// selects the folder you came from.
+    private(set) var revealOnOpen: String? = nil
+    func consumeReveal() { revealOnOpen = nil }
 
     // MARK: - Preview (QuickLook)
     /// Czy pokazać okno podglądu. Bindowane do .sheet w widoku.
@@ -61,17 +75,24 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     private var isLoadingSortPrefs = false
     private var requestedThumbnails: Set<String> = []
-    private var requestedFolderStats: Set<String> = []
-    /// Folders whose stats request timed out — revealed without stats so the
-    /// top-down row reveal is not blocked forever by one unanswered request.
+    /// Folders whose stats request timed out: they show "—" and are not
+    /// asked again while the folder is on screen.
     private var failedFolderStats: Set<String> = []
+    /// Folders whose stats are kept on screen while the phone recounts them
+    /// (the folder changed since they were counted).
+    @ObservationIgnored private var staleFolderStats: Set<String> = []
+    /// Stats requests awaiting the phone, each with its own timeout.
+    @ObservationIgnored private var statsInFlight: [String: Task<Void, Never>] = [:]
+    /// Folder sizes are walked recursively on the phone; a few at a time
+    /// fill the column quickly without flooding its storage.
+    private let maxStatsInFlight = 3
+    var statsInFlightCount: Int { statsInFlight.count }
     private let pageSize = 200
     /// How long a listing / folder-stats request may wait for the phone's
     /// response before it counts as lost (frozen phone app, reply dropped on
     /// a live socket). Internal so tests can shorten it.
     @ObservationIgnored var requestTimeout: TimeInterval = 20
     @ObservationIgnored private var listWatchdogTask: Task<Void, Never>?
-    @ObservationIgnored private var statsWatchdogTask: Task<Void, Never>?
     private weak var connectionService: ConnectionService?
     private weak var fileTransferService: FileTransferService?
 
@@ -123,6 +144,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         needsPermission = seen.needsPermission
         folderStats = seen.folderStats
         hasLoadedOnce = true
+        listingKey = Self.listingKey(path, "")
     }
 
     private enum DefaultsKey {
@@ -181,18 +203,35 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         isLoading = true
         loadFailed = false
         if page == 0 {
+            // A reload, a sort change or a refresh after a delete or upload:
+            // the rows and their sizes stay while the phone answers.
+            let samePlace = Self.listingKey(path, searchQuery) == listingKey
             if recordHistory, hasLoadedOnce, path != currentPath {
                 backStack.append(currentPath)
                 forwardStack.removeAll()
             }
+            if path != currentPath {
+                revealOnOpen = Self.childLeading(from: path, to: currentPath)
+            }
+            // Another folder, or search results in place of the folder: a
+            // fresh table (see tableID).
+            if !samePlace { tableID += 1 }
             currentPath = path
-            entries = []
-            // Thumbnails stay for the session (keyed by path): a folder you go
-            // back to shows its pictures with the listing, not refilled later.
-            folderStats = [:]
-            requestedFolderStats = []
+            cancelStatsRequests()
             failedFolderStats = []
-            restoreSessionListing(path: path)
+            staleFolderStats = []
+            currentPage = 0
+            if !samePlace {
+                // Thumbnails stay for the session (keyed by path): a folder you
+                // go back to shows its pictures with the listing.
+                entries = []
+                folderStats = [:]
+                listingKey = nil
+                totalCount = 0
+                restoreSessionListing(path: path)
+            }
+            // A folder left before all its sizes came in carries on at once.
+            if hasListing { requestFolderStats() }
         }
         let message = Message.filesListRequest(
             path: path, page: page, pageSize: pageSize,
@@ -220,6 +259,18 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     }
 
     func reload() { open(path: currentPath, recordHistory: false) }
+
+    /// The child of `parent` on the way to `old` ("DCIM" from "" to
+    /// "DCIM/Camera"), or nil when `old` is not inside `parent`.
+    private static func childLeading(from parent: String, to old: String) -> String? {
+        guard !old.isEmpty, old != parent else { return nil }
+        let rest: Substring
+        if parent.isEmpty { rest = Substring(old) }
+        else if old.hasPrefix(parent + "/") { rest = old.dropFirst(parent.count + 1) }
+        else { return nil }
+        guard let first = rest.split(separator: "/").first else { return nil }
+        return parent.isEmpty ? String(first) : parent + "/" + first
+    }
 
     private var searchTask: Task<Void, Never>?
 
@@ -352,58 +403,37 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     // MARK: - Folder stats
 
-    /// Rows shown to the user: the leading run of entries that are fully ready
-    /// (a file is ready immediately; a folder is ready once its stats arrive).
-    /// This reveals rows top-to-bottom and never shows a half-loaded folder.
-    var displayedEntries: [FileEntry] {
-        // W trybie search wyniki to mix z różnych ścieżek — pokazujemy od razu,
-        // bez czekania na rekurencyjne folder-stats.
-        if isSearching { return entries }
-        var result: [FileEntry] = []
-        for e in entries {
-            let ready = e.isDirectory
-                ? folderStats[e.relativePath] != nil || failedFolderStats.contains(e.relativePath)
-                : true
-            if ready { result.append(e) } else { break }
-        }
-        return result
-    }
-
-    var isLoadingMoreRows: Bool { displayedEntries.count < entries.count }
-
-    /// Request folder stats one at a time, in list order. Serializing keeps the
-    /// phone from running many recursive size walks at once (which is slow) and
-    /// makes rows fill in from the top down.
-    private func requestNextFolderStats() {
+    /// Asks the phone for the sizes still missing, in list order, a few at a
+    /// time. Rows show at once; sizes fill in as they come, as the Finder's
+    /// "Calculate all sizes" on a network volume.
+    private func requestFolderStats() {
         guard let connectionService else { return }
-        // Only one in flight: if the first unresolved folder is already
-        // requested, we're waiting on it.
-        guard let next = entries.first(where: {
-            $0.isDirectory && folderStats[$0.relativePath] == nil && !failedFolderStats.contains($0.relativePath)
-        }) else { return }
-        guard !requestedFolderStats.contains(next.relativePath) else {
-            // Already in flight — re-arm its watchdog in case a stray response
-            // for a different folder cancelled it.
-            startStatsWatchdog(for: next.relativePath)
-            return
+        let free = maxStatsInFlight - statsInFlight.count
+        guard free > 0 else { return }
+        let next = entries.lazy.filter {
+            $0.isDirectory && self.statsInFlight[$0.relativePath] == nil
+                && !self.failedFolderStats.contains($0.relativePath)
+                && (self.folderStats[$0.relativePath] == nil || self.staleFolderStats.contains($0.relativePath))
+        }.prefix(free).map(\.relativePath)
+        for path in next {
+            statsInFlight[path] = Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: UInt64(self.requestTimeout * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                // No answer: the folder keeps "—" (or its last count) and the
+                // slot goes to the next one.
+                self.statsInFlight[path] = nil
+                self.staleFolderStats.remove(path)
+                self.failedFolderStats.insert(path)
+                self.requestFolderStats()
+            }
+            Task { try? await connectionService.sendToActive(.folderStatsRequest(path: path)) }
         }
-        requestedFolderStats.insert(next.relativePath)
-        Task { try? await connectionService.sendToActive(.folderStatsRequest(path: next.relativePath)) }
-        startStatsWatchdog(for: next.relativePath)
     }
 
-    /// A folder-stats request that never gets an answer would block the
-    /// top-down row reveal (and the loading spinner) forever — give up on
-    /// that folder after `requestTimeout` and move on to the next one.
-    private func startStatsWatchdog(for path: String) {
-        statsWatchdogTask?.cancel()
-        statsWatchdogTask = Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: UInt64(self.requestTimeout * 1_000_000_000))
-            guard !Task.isCancelled, self.folderStats[path] == nil else { return }
-            self.failedFolderStats.insert(path)
-            self.requestNextFolderStats()
-        }
+    private func cancelStatsRequests() {
+        statsInFlight.values.forEach { $0.cancel() }
+        statsInFlight = [:]
     }
 
     // MARK: - Transfer
@@ -434,7 +464,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     /// nor mislabeled as failed.
     func activeDeviceChanged() {
         listWatchdogTask?.cancel()
-        statsWatchdogTask?.cancel()
+        cancelStatsRequests()
         isLoading = false
         loadFailed = false
         // The listing belongs to the previous phone (paths differ per device)
@@ -443,8 +473,11 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         thumbnails.clearAll()
         folderStats = [:]
         requestedThumbnails = []
-        requestedFolderStats = []
         failedFolderStats = []
+        staleFolderStats = []
+        listingKey = nil
+        revealOnOpen = nil
+        tableID += 1
         sessionListings = [:]
         totalCount = 0
         currentPage = 0
@@ -465,13 +498,21 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             loadFailed = false
             needsPermission = needsPerm
             if page == 0 {
-                // Cached stats stay valid for folders that have not changed since;
-                // the rest are requested again below.
-                let previous = Dictionary(uniqueKeysWithValues: entries.map { ($0.relativePath, $0.modified) })
-                for entry in newEntries where entry.isDirectory && previous[entry.relativePath] != entry.modified {
-                    folderStats[entry.relativePath] = nil
+                // A folder changed since it was counted keeps its old size on
+                // screen until the phone recounts it.
+                let previous = Dictionary(entries.map { ($0.relativePath, $0.modified) },
+                                          uniquingKeysWith: { first, _ in first })
+                for entry in newEntries where entry.isDirectory {
+                    if let modified = previous[entry.relativePath], modified != entry.modified,
+                       folderStats[entry.relativePath] != nil {
+                        staleFolderStats.insert(entry.relativePath)
+                    }
                 }
-                entries = newEntries
+                // Rows replaced or reordered: a fresh table (see tableID).
+                if !entries.isEmpty && entries.map(\.id) != newEntries.map(\.id) { tableID += 1 }
+                // An unchanged refresh leaves the rows untouched.
+                if entries != newEntries { entries = newEntries }
+                listingKey = Self.listingKey(currentPath, searchQuery)
             } else {
                 entries.append(contentsOf: newEntries)
             }
@@ -481,7 +522,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             hasLoadedOnce = true
             rememberListing()
             for entry in newEntries { requestThumbnail(entry) }
-            requestNextFolderStats()
+            requestFolderStats()
 
         case .fileThumbnailResponse(let path, let data):
             let deviceKey = deviceKey
@@ -500,10 +541,13 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             }
 
         case .folderStatsResponse(let path, let dirCount, let fileCount, let totalSize):
-            statsWatchdogTask?.cancel()
+            statsInFlight.removeValue(forKey: path)?.cancel()
+            // A reply for a folder already left changes nothing on screen.
+            guard entries.contains(where: { $0.relativePath == path }) else { requestFolderStats(); return }
+            staleFolderStats.remove(path)
             folderStats[path] = FolderStats(dirCount: dirCount, fileCount: fileCount, totalSize: totalSize)
             rememberListing()
-            requestNextFolderStats()
+            requestFolderStats()
 
         case .fileDeleteResponse(_, let success, let error):
             if success {
