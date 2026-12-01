@@ -16,6 +16,8 @@ struct GalleryView: View {
     /// the photo is at rest, in both directions: the AppKit toolbar rebuild
     /// (~160-205 ms of main thread) must never land on a moving photo.
     @State private var viewerChrome = false
+    /// What the open photo's toolbar buttons do; the viewer fills it in.
+    @State private var viewerActions = ViewerActions()
     /// The Info inspector belongs to the gallery, not to the open photo: only
     /// the user shows or hides it (⌘I), as the Finder's preview pane, and
     /// opening or closing a photo never moves it. Presented by the main
@@ -44,6 +46,12 @@ struct GalleryView: View {
     @State private var columns: Int = 5
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let columnRange = 2...9   // as Photos
+    /// The toolbar's symbols replace between the grid's and the photo's.
+    private static let chromeMorph = Animation.smooth(duration: 0.3)
+    /// One plain replace for every toolbar button: the default (Magic
+    /// Replace) morphs symbols that share parts and swaps the others another
+    /// way, so the three buttons each moved differently.
+    private static let symbolSwap = ContentTransition.symbolEffect(.replace.downUp.wholeSymbol)
 
     var body: some View {
         ZStack {
@@ -66,13 +74,14 @@ struct GalleryView: View {
                         selection = id
                         scrollRequest = ScrollRequest(id: id, anchor: nil)
                     },
-                    chrome: viewerChrome,
-                    onToggleInfo: toggleInfo,
-                    onChrome: { viewerChrome = $0 },
+                    actions: viewerActions,
+                    onChrome: { on in withAnimation(Self.chromeMorph) { viewerChrome = on } },
                     // At rest on the tile: the viewer goes, the tile and its
                     // outline show, and the grid's chrome returns, in one still frame.
-                    onClosed: { landed = true; openPhoto = nil; viewerChrome = false },
-                    onDelete: { photoPendingDeletion = photo }
+                    onClosed: {
+                        landed = true; openPhoto = nil
+                        withAnimation(Self.chromeMorph) { viewerChrome = false }
+                    }
                 )
                 .zIndex(1)
             }
@@ -252,10 +261,10 @@ struct GalleryView: View {
         }
         // Open photo: "28 czerwca 2025 o 17:11:27" over "23 z 147", as Photos.
         .navigationTitle(viewerTitle ?? (L10n.isPL ? "Galeria" : "Gallery"))
-        // Over an open photo the window toolbar draws no background: in the
-        // tab's NavigationStack it showed a lighter band that blinked for a
-        // frame whenever the Info column was shown or hidden.
-        .toolbarBackgroundVisibility(showsViewerChrome ? .hidden : .automatic, for: .windowToolbar)
+        // One header for the grid and the open photo, never redrawn between
+        // them: no toolbar background in either (over a photo it showed a
+        // lighter band that blinked whenever the Info column was toggled).
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationSubtitle(showsViewerChrome ? (openPhotoPosition ?? visibleRange) : visibleRange)
         .focusable()
         .focusEffectDisabled()
@@ -264,9 +273,7 @@ struct GalleryView: View {
             open(selection)
             return .handled
         }
-        .toolbar {
-            if !showsViewerChrome { gridToolbar }
-        }
+        .toolbar { toolbar }
     }
 
     private func toggleInfo() {
@@ -282,32 +289,57 @@ struct GalleryView: View {
     /// The viewer's title and toolbar, while its photo still exists.
     private var showsViewerChrome: Bool { viewerChrome && openPhotoMeta != nil }
 
+    /// One toolbar for the grid and the open photo, as Photos keeps one:
+    /// the same items in the same places, only their symbols and actions
+    /// change (a symbol replace), so the title never moves and AppKit never
+    /// rebuilds the toolbar. Back stays in place, unavailable over the grid,
+    /// as the Finder's.
     @ToolbarContentBuilder
-    private var gridToolbar: some ToolbarContent {
+    private var toolbar: some ToolbarContent {
+        let viewer = showsViewerChrome
+        ToolbarItem(placement: .navigation) {
+            Button { viewerActions.back() } label: {
+                Label(L10n.isPL ? "Wstecz" : "Back", systemImage: "chevron.backward")
+            }
+            .help(L10n.isPL ? "Wróć do zdjęć" : "Back to photos")
+            .disabled(!viewer)
+        }
+        // The same three buttons in both: a macOS window toolbar swaps a
+        // changed set of items in one frame (no Liquid Glass morph, unlike
+        // iOS's navigation push), so the items stay and their symbols replace.
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
-                zoom(by: -1)
+                if viewer { viewerActions.rotate() } else { zoom(by: -1) }
             } label: {
-                Label(L10n.isPL ? "Pomniejsz" : "Zoom Out", systemImage: "minus.magnifyingglass")
+                Label(viewer ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
+                      systemImage: viewer ? "rotate.left" : "minus.magnifyingglass")
+                    .contentTransition(Self.symbolSwap)
             }
-            .keyboardShortcut("-", modifiers: .command)
-            .disabled(columns >= Self.columnRange.upperBound)
+            .keyboardShortcut(viewer ? "r" : "-", modifiers: .command)
+            .disabled(!viewer && columns >= Self.columnRange.upperBound)
             Button {
-                zoom(by: 1)
+                if viewer { viewerActions.download() } else { zoom(by: 1) }
             } label: {
-                Label(L10n.isPL ? "Powiększ" : "Zoom In", systemImage: "plus.magnifyingglass")
+                Label(viewer
+                      ? (viewerActions.downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"))
+                      : (L10n.isPL ? "Powiększ" : "Zoom In"),
+                      systemImage: viewer
+                      ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
+                      : "plus.magnifyingglass")
+                    .contentTransition(Self.symbolSwap)
             }
-            .keyboardShortcut("+", modifiers: .command)
-            .disabled(columns <= Self.columnRange.lowerBound)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                galleryService.clearAndReload()
+            .keyboardShortcut(viewer ? nil : KeyboardShortcut("+", modifiers: .command))
+            .help(viewer ? (L10n.isPL ? "Pobierz oryginał do folderu Pobrane" : "Download the original to Downloads") : "")
+            .disabled(!viewer && columns <= Self.columnRange.lowerBound)
+            Button(role: viewer ? .destructive : nil) {
+                if viewer, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
             } label: {
-                Label(L10n.isPL ? "Odśwież" : "Refresh", systemImage: "arrow.clockwise")
+                Label(viewer ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
+                      systemImage: viewer ? "trash" : "arrow.clockwise")
+                    .contentTransition(Self.symbolSwap)
             }
+            .keyboardShortcut(viewer ? KeyboardShortcut(.delete, modifiers: .command) : nil)
         }
-        // The same Info button closes the viewer's toolbar, in the same place.
         ToolbarItem(placement: .primaryAction) { InfoButton(action: toggleInfo) }
     }
 
@@ -573,12 +605,10 @@ private struct PhotoViewer: View {
     let sourceFrame: (String) -> CGRect?
     let onStep: (Int) -> Void
     let prepareClose: (String) -> Void
-    /// Whether the window shows this photo's title and toolbar.
-    let chrome: Bool
-    let onToggleInfo: () -> Void
+    /// The gallery's toolbar buttons, pointed at this photo.
+    let actions: ViewerActions
     let onChrome: (Bool) -> Void
     let onClosed: () -> Void
-    let onDelete: () -> Void
 
     /// The zooming image's frame in window coordinates; nil once settled.
     @State private var hero: CGRect?
@@ -610,20 +640,17 @@ private struct PhotoViewer: View {
          area: CGRect, reduceMotion: Bool,
          sourceFrame: @escaping (String) -> CGRect?, onStep: @escaping (Int) -> Void,
          prepareClose: @escaping (String) -> Void,
-         chrome: Bool, onToggleInfo: @escaping () -> Void, onChrome: @escaping (Bool) -> Void,
-         onClosed: @escaping () -> Void,
-         onDelete: @escaping () -> Void) {
+         actions: ViewerActions, onChrome: @escaping (Bool) -> Void,
+         onClosed: @escaping () -> Void) {
         self.photo = photo
         self.galleryService = galleryService
         self.reduceMotion = reduceMotion
         self.sourceFrame = sourceFrame
         self.onStep = onStep
         self.prepareClose = prepareClose
-        self.chrome = chrome
-        self.onToggleInfo = onToggleInfo
+        self.actions = actions
         self.onChrome = onChrome
         self.onClosed = onClosed
-        self.onDelete = onDelete
         _area = State(initialValue: area)
         // First frame exactly over the tile. Reduce Motion: no flight, the
         // photo fades in place.
@@ -635,7 +662,6 @@ private struct PhotoViewer: View {
     @State private var committedScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var committedOffset: CGSize = .zero
-    @State private var downloaded = false
     @FocusState private var focused: Bool
 
     private var preview: NSImage? { galleryService.previewImages[photo.id] }
@@ -714,7 +740,8 @@ private struct PhotoViewer: View {
         .onChange(of: aspect) { _, _ in if hero != nil, started, !closing { settle() } }
         // From the first frame, not after landing.
         .task(id: photo.id) { galleryService.requestPreview(photoId: photo.id, maxSize: 1920) }
-        .toolbar { if chrome { toolbar } }
+        .onAppear { connectActions() }
+        .onChange(of: photo.id) { _, _ in connectActions() }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -740,7 +767,6 @@ private struct PhotoViewer: View {
         #endif
         .onChange(of: photo.id) { _, _ in
             rotation = .zero
-            downloaded = false
             resetZoom(animated: false)
         }
     }
@@ -770,40 +796,18 @@ private struct PhotoViewer: View {
         .padding(Self.inset)
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button(action: zoomOut) {
-                Label(L10n.isPL ? "Wstecz" : "Back", systemImage: "chevron.backward")
-            }
-            .help(L10n.isPL ? "Wróć do zdjęć" : "Back to photos")
+    /// Points the gallery's toolbar buttons at this photo.
+    private func connectActions() {
+        let id = photo.id
+        actions.downloaded = false
+        actions.back = { zoomOut() }
+        actions.rotate = {
+            withAnimation(reduceMotion ? nil : Self.adjust) { rotation -= .degrees(90) }
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                withAnimation(reduceMotion ? nil : Self.adjust) { rotation -= .degrees(90) }
-            } label: {
-                Label(L10n.isPL ? "Obróć" : "Rotate", systemImage: "rotate.left")
-            }
-            .keyboardShortcut("r", modifiers: .command)
+        actions.download = { [galleryService] in
+            galleryService.downloadPhoto(photoId: id)
+            actions.downloaded = true
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                galleryService.downloadPhoto(photoId: photo.id)
-                downloaded = true
-            } label: {
-                Label(downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"),
-                      systemImage: downloaded ? "checkmark.circle" : "arrow.down.circle")
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .help(L10n.isPL ? "Pobierz oryginał do folderu Pobrane" : "Download the original to Downloads")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button(role: .destructive, action: onDelete) {
-                Label(L10n.isPL ? "Usuń z telefonu" : "Delete from Phone", systemImage: "trash")
-            }
-            .keyboardShortcut(.delete, modifiers: .command)
-        }
-        ToolbarItem(placement: .primaryAction) { InfoButton(action: onToggleInfo) }
     }
 
     // MARK: - Zoom in and out of the tile
@@ -952,6 +956,17 @@ private struct PhotoViewer: View {
 }
 
 /// Scroll state kept out of SwiftUI's observation (see `scrollProbe`).
+/// The open photo's toolbar actions, set by the viewer and called from the
+/// gallery's one toolbar.
+@Observable
+@MainActor
+private final class ViewerActions {
+    var downloaded = false
+    @ObservationIgnored var back: () -> Void = {}
+    @ObservationIgnored var rotate: () -> Void = {}
+    @ObservationIgnored var download: () -> Void = {}
+}
+
 private final class ScrollProbe {
     var centerPhoto: String?
     var visibleIDs: [String] = []
