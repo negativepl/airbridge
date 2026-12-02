@@ -74,6 +74,9 @@ class WebSocketClient {
     @Volatile
     var shouldReconnect: Boolean = true
 
+    /** A socket is open or being opened (a pending retry has none). */
+    val hasSocket: Boolean get() = webSocket != null
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val listener = object : WebSocketListener() {

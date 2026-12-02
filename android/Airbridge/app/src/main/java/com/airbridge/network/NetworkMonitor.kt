@@ -3,6 +3,8 @@ package com.airbridge.network
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -21,6 +23,8 @@ import android.util.Log
 class NetworkMonitor(
     context: Context,
     private val onNetworkChanged: () -> Unit,
+    /** A Wi-Fi or Ethernet network came up (it need not be the default one). */
+    private val onLocalNetworkAvailable: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "NetworkMonitor"
@@ -56,11 +60,56 @@ class NetworkMonitor(
         }
     }
 
+    // Wi-Fi and Ethernet networks, whether or not they are the default and
+    // whether or not they reach the internet: a home LAN without internet
+    // still has the Mac on it, while cellular never does.
+    private val localNetworks = mutableSetOf<Network>()
+
+    /**
+     * Whether the phone is on a network the Mac could be on. Before the first
+     * callback it is unknown and reported as true, so nothing is skipped.
+     */
+    @Volatile
+    var hasLocalNetwork: Boolean = true
+        private set
+
+    private val localCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            localNetworks += network
+            hasLocalNetwork = true
+            onLocalNetworkAvailable()
+        }
+
+        override fun onLost(network: Network) {
+            localNetworks -= network
+            hasLocalNetwork = localNetworks.isNotEmpty()
+        }
+    }
+
     fun start() {
+        val handler = Handler(Looper.getMainLooper())
         try {
-            connectivityManager.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
+            connectivityManager.registerDefaultNetworkCallback(callback, handler)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to register network callback", e)
+        }
+        try {
+            val request = NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            // Until the callbacks arrive (a moment later, on the main
+            // thread), go by the default network. A local network that is not
+            // the default (Wi-Fi without internet) is reported by onAvailable,
+            // which also asks for a discovery window.
+            hasLocalNetwork = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+                ?.let { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) }
+                ?: false
+            connectivityManager.registerNetworkCallback(request, localCallback, handler)
+        } catch (e: Exception) {
+            hasLocalNetwork = true
+            Log.e(TAG, "Failed to register local network callback", e)
         }
     }
 
@@ -70,6 +119,13 @@ class NetworkMonitor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to unregister network callback", e)
         }
+        try {
+            connectivityManager.unregisterNetworkCallback(localCallback)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to unregister local network callback", e)
+        }
+        localNetworks.clear()
+        hasLocalNetwork = true
         currentNetwork = null
         hasBaseline = false
     }
