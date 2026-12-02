@@ -114,13 +114,9 @@ class AirbridgeService : Service() {
         const val EXTRA_OPEN_ON_MAC = "extra_open_on_mac"
 
         const val ACTION_REDISCOVER = "com.airbridge.action.REDISCOVER"
-
-        // Rediscovery watchdog cadence. With intervalTicks=2 the phone forces a
-        // fresh discovery ~30s after the connection drops and every ~30s while
-        // it stays down — the level-triggered backstop for a missed network
-        // edge. Long enough to let WebSocketClient's own fast reconnect (~14s)
-        // and onReconnectExhausted run first, so the two don't fight.
-        private const val REDISCOVERY_TICK_MS = 15_000L
+        private const val ACTION_DISCOVERY_BACKSTOP = "com.airbridge.action.DISCOVERY_BACKSTOP"
+        private const val PENDING_NOTIFICATIONS_MAX = 10
+        private const val PENDING_NOTIFICATION_MAX_AGE_MS = 120_000L
 
         // Shared state observable by UI
         val isConnected = MutableStateFlow(false)
@@ -335,10 +331,17 @@ class AirbridgeService : Service() {
             timestamp: Long, appIcon: String, notificationKey: String = "", canReply: Boolean = false
         ) {
             val svc = instance ?: return
-            if (!svc.webSocketClient.isConnected) return
-            svc.webSocketClient.send(
-                Message.NotificationPosted(packageName, appName, title, text, timestamp, appIcon, notificationKey, canReply)
-            )
+            val message = Message.NotificationPosted(packageName, appName, title, text, timestamp, appIcon, notificationKey, canReply)
+            if (!svc.webSocketClient.isConnected) {
+                // The Mac is wanted but not connected: keep the notification
+                // for a moment and look for the Mac soon (rate limited).
+                svc.mainScope.launch {
+                    svc.queuePendingNotification(message)
+                    svc.discoveryScheduler.trigger(DiscoveryScheduler.Trigger.DEMAND)
+                }
+                return
+            }
+            svc.webSocketClient.send(message)
         }
 
         @Volatile
@@ -428,7 +431,36 @@ class AirbridgeService : Service() {
     private lateinit var clipboardSync: ClipboardSync
     private lateinit var nsdDiscovery: NsdDiscovery
     private lateinit var networkMonitor: NetworkMonitor
-    private val rediscoveryWatchdog = RediscoveryWatchdog()
+
+    // Discovery runs in short windows (see DiscoveryScheduler). Everything
+    // about the windows lives on the main thread: mainScope is the
+    // scheduler's scope, and callers on other threads post to it.
+    private val mainScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private lateinit var discoveryScheduler: DiscoveryScheduler
+    private lateinit var discoveryWakeLock: android.os.PowerManager.WakeLock
+    private var discoveryReceiver: android.content.BroadcastReceiver? = null
+    private var backstopIntent: android.app.PendingIntent? = null
+
+    /**
+     * Notifications posted while the Mac is not connected, relayed once it
+     * is (newest kept, stale ones dropped). The notification that makes the
+     * phone look for the Mac would otherwise be lost. Main thread only.
+     */
+    private val pendingNotifications = ArrayDeque<Pair<Long, Message.NotificationPosted>>()
+
+    /** Where the paired Mac was last found, for a direct (unicast) reconnect without mDNS. */
+    private data class MacEndpoint(
+        val host: String,
+        val port: Int,
+        val fingerprint: String,
+        val certFingerprint: String,
+        val deviceName: String,
+        val httpPort: Int,
+        val mirrorPort: Int?,
+    )
+
+    @Volatile
+    private var lastMacEndpoint: MacEndpoint? = null
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     // Serializes Mac-file downloads — one /send transfer at a time (the Mac drops
     // concurrent streams, and the shared progress/notification state is single-slot).
@@ -544,7 +576,15 @@ class AirbridgeService : Service() {
         webSocketClient = WebSocketClient()
         clipboardSync = ClipboardSync(this)
         nsdDiscovery = NsdDiscovery(this)
-        networkMonitor = NetworkMonitor(this) { onNetworkChanged() }
+        networkMonitor = NetworkMonitor(
+            this,
+            onNetworkChanged = { onNetworkChanged() },
+            onLocalNetworkAvailable = {
+                if (::discoveryScheduler.isInitialized) {
+                    discoveryScheduler.trigger(DiscoveryScheduler.Trigger.NETWORK_CHANGED)
+                }
+            },
+        )
         galleryProvider = GalleryProvider(contentResolver)
         smsProvider = SmsProvider(applicationContext)
         keyManager = com.airbridge.security.KeyManager(this)
@@ -572,40 +612,171 @@ class AirbridgeService : Service() {
         setupNsdDiscovery()
         setupHttpFileServer()
         networkMonitor.start()
-        startRediscoveryWatchdog()
+        startDiscoveryScheduler()
     }
 
     /**
-     * Level-triggered backstop: while the service runs but the connection is
-     * down, periodically force a fresh discovery. Edge-triggered restarts (on a
-     * network change) can be missed or silently fail — multicast throttled in
-     * Doze, or the Mac re-advertising a beat after our one discovery pass — and
-     * with no new network event arriving, the phone would otherwise sit idle on
-     * the right network forever. See [RediscoveryWatchdog]. The loop dies with
-     * serviceScope on onDestroy.
+     * Looks for the Mac in short windows while disconnected (see
+     * [DiscoveryScheduler]): the multicast lock that mDNS needs makes every
+     * multicast packet on the network wake the CPU, so it is held only while a
+     * window is open. Each window also tries the last known address directly.
+     * Windows open at once on service start, a network change, the app coming
+     * to the foreground, the screen turning on and a dropped session; otherwise
+     * the pauses between them grow while the Mac stays out of reach.
      */
-    private fun startRediscoveryWatchdog() {
-        serviceScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(REDISCOVERY_TICK_MS)
-                if (rediscoveryWatchdog.onTick(isConnected.value)) {
-                    Log.d(TAG, "Rediscovery watchdog: still disconnected — forcing fresh discovery")
-                    forceRediscovery()
+    private fun startDiscoveryScheduler() {
+        discoveryWakeLock = (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AirBridge:discovery")
+            .apply { setReferenceCounted(false) }
+        discoveryScheduler = DiscoveryScheduler(
+            scope = mainScope,
+            now = { android.os.SystemClock.elapsedRealtime() },
+            hooks = object : DiscoveryScheduler.Hooks {
+                override fun isConnected() = isConnected.value
+
+                override fun openWindow() {
+                    // Off Wi-Fi and Ethernet the Mac cannot be reached: no
+                    // locks, no mDNS, no connection attempts to a LAN address
+                    // over mobile data. A local network coming up opens a
+                    // window by itself (NetworkMonitor).
+                    if (!networkMonitor.hasLocalNetwork) {
+                        Log.d(TAG, "Discovery window skipped: no Wi-Fi or Ethernet network")
+                        return
+                    }
+                    // Keeps the CPU up so the window ends on time and the
+                    // multicast lock is not held on while the phone sleeps.
+                    // The timeout is a safety net; closeWindow() releases it.
+                    discoveryWakeLock.acquire(DiscoveryScheduler.WINDOW_MS + 5_000L)
+                    probeLastMacEndpoint()
+                    nsdDiscovery.restart()
+                }
+
+                override fun closeWindow() {
+                    nsdDiscovery.stopDiscovery()
+                    if (discoveryWakeLock.isHeld) discoveryWakeLock.release()
+                }
+
+                override fun armBackstop() {
+                    val pending = backstopIntent ?: return
+                    // Inexact and allowed in Doze: no exact-alarm permission,
+                    // and the system may batch it, which is fine for an upper bound.
+                    (getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).setAndAllowWhileIdle(
+                        android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        android.os.SystemClock.elapsedRealtime() + DiscoveryScheduler.BACKSTOP_MS,
+                        pending,
+                    )
+                }
+
+                override fun disarmBackstop() {
+                    val pending = backstopIntent ?: return
+                    (getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).cancel(pending)
+                }
+            },
+        )
+
+        mainScope.launch {
+            var wasConnected = false
+            isConnected.collect { connected ->
+                if (connected) {
+                    discoveryScheduler.onConnected()
+                    flushPendingNotifications()
+                } else if (wasConnected) {
+                    // Posted to the next turn of the main loop: whoever just
+                    // dropped the session (unpairing in Settings, the Mac
+                    // unpairing us) finishes its cleanup first, so the
+                    // window's unicast probe does not reconnect to a Mac that
+                    // is being removed.
+                    mainScope.launch(Dispatchers.Main) {
+                        if (!isConnected.value) {
+                            discoveryScheduler.trigger(DiscoveryScheduler.Trigger.CONNECTION_LOST)
+                        }
+                    }
+                }
+                wasConnected = connected
+            }
+        }
+
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_ON ->
+                        discoveryScheduler.trigger(DiscoveryScheduler.Trigger.SCREEN_ON)
+                    ACTION_DISCOVERY_BACKSTOP ->
+                        discoveryScheduler.trigger(DiscoveryScheduler.Trigger.BACKSTOP)
                 }
             }
         }
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(ACTION_DISCOVERY_BACKSTOP)
+        }
+        // Not exported: the screen-on broadcast comes from the system, the
+        // backstop from this app's own alarm.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        discoveryReceiver = receiver
+        backstopIntent = android.app.PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(ACTION_DISCOVERY_BACKSTOP).setPackage(packageName),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        discoveryScheduler.trigger(DiscoveryScheduler.Trigger.START)
     }
 
     /**
-     * Drop the stale cached host and run a fresh discovery pass. Shared by the
-     * rediscovery watchdog and the explicit [ACTION_REDISCOVER] trigger (app
-     * brought to the foreground). Unlike [onNetworkChanged] this makes no
-     * assumption about a network switch — it is the recovery action on its own.
+     * Within a discovery window: connect straight to the address the paired
+     * Mac had last time. Works when mDNS is slow or filtered and the Mac kept
+     * its address. Skipped while any socket is open or being opened (a
+     * pairing in progress, or the WebSocket's own retry) so it never cuts one.
      */
-    private fun forceRediscovery() {
-        webSocketClient.forgetHost()
-        connectedHost.value = null
-        nsdDiscovery.restart()
+    /** Main thread only. */
+    private fun queuePendingNotification(message: Message.NotificationPosted) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (message.notificationKey.isNotEmpty()) {
+            pendingNotifications.removeAll { it.second.notificationKey == message.notificationKey }
+        }
+        pendingNotifications.addLast(now to message)
+        while (pendingNotifications.size > PENDING_NOTIFICATIONS_MAX) pendingNotifications.removeFirst()
+    }
+
+    /** Main thread only. Sends what is still fresh once the session is authenticated. */
+    private fun flushPendingNotifications() {
+        val cutoff = android.os.SystemClock.elapsedRealtime() - PENDING_NOTIFICATION_MAX_AGE_MS
+        pendingNotifications.forEach { (queuedAt, message) ->
+            if (queuedAt >= cutoff) webSocketClient.send(message)
+        }
+        pendingNotifications.clear()
+    }
+
+    private fun probeLastMacEndpoint() {
+        val endpoint = lastMacEndpoint ?: return
+        if (pendingPairRequest != null || webSocketClient.hasSocket) return
+        // False only after a deliberate disconnect or a rejected auth: then
+        // only a fresh mDNS find (or the user) brings the connection back.
+        if (!webSocketClient.shouldReconnect) return
+        val device = pairedDeviceStore.findByFingerprint(endpoint.fingerprint)
+        if (device == null || device.certFingerprint.isEmpty() || device.certFingerprint != endpoint.certFingerprint) {
+            lastMacEndpoint = null
+            return
+        }
+        Log.d(TAG, "Discovery window: trying ${endpoint.deviceName} at its last address ${endpoint.host}:${endpoint.port}")
+        connectToMac(endpoint)
+    }
+
+    private fun connectToMac(endpoint: MacEndpoint) {
+        connectingFingerprint = endpoint.fingerprint
+        connectedHost.value = endpoint.host
+        connectedDeviceName.value = endpoint.deviceName
+        Companion.httpPort.value = endpoint.httpPort
+        currentMirrorPort = endpoint.mirrorPort
+        Companion.mirrorPortFlow.value = endpoint.mirrorPort
+        webSocketClient.shouldReconnect = true
+        webSocketClient.connect(endpoint.host, endpoint.port, endpoint.certFingerprint)
     }
 
     /**
@@ -648,23 +819,23 @@ class AirbridgeService : Service() {
         connectedHost.value = null
         recordAndClearConnectedSince()
         isConnected.value = false
-        nsdDiscovery.restart()
+        discoveryScheduler.trigger(DiscoveryScheduler.Trigger.NETWORK_CHANGED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_DISCOVERY -> {
-                Log.d(TAG, "Starting NSD discovery")
-                nsdDiscovery.startDiscovery()
+                Log.d(TAG, "Discovery requested by the app")
+                discoveryScheduler.trigger(DiscoveryScheduler.Trigger.START)
             }
             ACTION_REDISCOVER -> {
                 // App came to the foreground. If we're already connected this is
-                // a no-op; otherwise kick a fresh discovery immediately instead
-                // of waiting for the next watchdog tick, so opening the app feels
-                // like it reconnects on the spot.
+                // a no-op; otherwise open a discovery window now instead of
+                // waiting out the pause, so opening the app feels like it
+                // reconnects on the spot.
                 if (!isConnected.value) {
-                    Log.d(TAG, "Foreground rediscover requested — forcing fresh discovery")
-                    forceRediscovery()
+                    Log.d(TAG, "Foreground rediscover requested — opening a discovery window")
+                    discoveryScheduler.trigger(DiscoveryScheduler.Trigger.APP_FOREGROUND)
                 }
             }
             ACTION_CONNECT -> {
@@ -827,6 +998,8 @@ class AirbridgeService : Service() {
             }
             ACTION_DISCONNECT -> {
                 Log.d(TAG, "Disconnecting and stopping service")
+                lastMacEndpoint = null
+                discoveryScheduler.stop()
                 nsdDiscovery.stopDiscovery()
                 webSocketClient.disconnect()
                 isConnected.value = false
@@ -984,7 +1157,13 @@ class AirbridgeService : Service() {
         stopRinging()
         instance = null
         networkMonitor.stop()
+        discoveryReceiver?.let { unregisterReceiver(it) }
+        discoveryReceiver = null
+        discoveryScheduler.stop()
+        pendingNotifications.clear()
+        mainScope.cancel()
         nsdDiscovery.stopDiscovery()
+        if (discoveryWakeLock.isHeld) discoveryWakeLock.release()
         webSocketClient.disconnect()
         httpFileServer.stop()
         headphoneManager.stop()
@@ -992,9 +1171,8 @@ class AirbridgeService : Service() {
             audioManager.unregisterAudioPlaybackCallback(audioPlaybackCallback)
             playbackCallbackRegistered = false
         }
-        // Kills the rediscovery-watchdog loop and any in-flight coroutines;
-        // without this each service recreation stacks another zombie watchdog
-        // that keeps forcing NSD discovery on dead instances.
+        // Kills any in-flight coroutines; without this each service recreation
+        // would leave work running against a dead instance.
         serviceScope.cancel()
     }
 
@@ -1044,9 +1222,15 @@ class AirbridgeService : Service() {
         }
 
         webSocketClient.onReconnectExhausted = {
-            Log.d(TAG, "Reconnect exhausted — restarting discovery to find peer's new address")
+            // The cached address stopped answering. Discovery windows already
+            // run while disconnected (the next one finds the new address);
+            // this only makes sure they are scheduled. Not an extra window:
+            // a probe failing over and over would otherwise loop without pause.
+            Log.d(TAG, "Reconnect exhausted — leaving the new address to discovery")
             connectedHost.value = null
-            nsdDiscovery.restart()
+            mainScope.launch {
+                discoveryScheduler.trigger(DiscoveryScheduler.Trigger.RECONNECT_EXHAUSTED)
+            }
         }
     }
 
@@ -1089,16 +1273,18 @@ class AirbridgeService : Service() {
                 pairingIssue.value = getString(com.airbridge.R.string.repair_needed_cert_changed, deviceName)
                 return@handler
             }
-            connectingFingerprint = fingerprint
             Log.d(TAG, "NSD: paired device $deviceName found at $host:$port — connecting (mirrorPort=$mirrorPort)")
-            connectedHost.value = host
-            connectedDeviceName.value = deviceName
-            Companion.httpPort.value = httpPort
-            currentMirrorPort = mirrorPort
-            Companion.mirrorPortFlow.value = mirrorPort
-            nsdDiscovery.stopDiscovery()
-            webSocketClient.shouldReconnect = true
-            webSocketClient.connect(host, port, pinned)
+            val endpoint = MacEndpoint(host, port, fingerprint, pinned, deviceName, httpPort, mirrorPort)
+            lastMacEndpoint = endpoint
+            connectToMac(endpoint)
+            // Ends the window early, which stops discovery and lets the locks
+            // go (on the main thread, in order with the window's own calls).
+            // Skipped when the socket is already gone: a network change in
+            // between cancelled it and opened a new window, which this stale
+            // find must not end.
+            mainScope.launch {
+                if (webSocketClient.hasSocket) discoveryScheduler.onPeerFound()
+            }
         }
     }
 
@@ -1464,6 +1650,7 @@ class AirbridgeService : Service() {
         }
         connectedDeviceName.value = null
         connectedHost.value = null
+        lastMacEndpoint = null
         recordAndClearConnectedSince()
         macInfo.value = null
         macWallpaper.value = null
@@ -1475,6 +1662,10 @@ class AirbridgeService : Service() {
      * us too, and drop the connection if it was to that Mac.
      */
     fun unpairMac(fingerprint: String) {
+        // Before anything flips isConnected: a discovery window must not
+        // reconnect to this Mac by its last address.
+        if (lastMacEndpoint?.fingerprint == fingerprint) lastMacEndpoint = null
+        pendingNotifications.clear()
         if (webSocketClient.isConnected && connectingFingerprint == fingerprint) {
             webSocketClient.send(Message.Unpair)
             webSocketClient.shouldReconnect = false

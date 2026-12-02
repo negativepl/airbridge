@@ -38,8 +38,10 @@ class NsdDiscovery(private val context: Context) {
     // Without a held multicast lock, Android drops inbound multicast (including
     // mDNS responses) once the app is backgrounded or the device dozes — so a
     // discovery started while the screen is off can sit forever without ever
-    // seeing the Mac. Held for the whole lifetime of an active discovery and
-    // released only on a real stop (kept across restart()).
+    // seeing the Mac. Held while a discovery runs (kept across restart()) and
+    // released as soon as a real stop is requested. The lock also makes every
+    // multicast packet on the network wake the CPU, so it must never be held
+    // for long: DiscoveryScheduler runs discovery only in short windows.
     private val multicastLock: WifiManager.MulticastLock by lazy {
         (context.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createMulticastLock("airbridge-nsd")
@@ -272,6 +274,11 @@ class NsdDiscovery(private val context: Context) {
         synchronized(this) {
             pendingStart = false
             enqueueLocked(stopLocked())
+            // Released now rather than when NsdManager confirms the stop: if
+            // that callback never arrives, the lock (and the wakeups it
+            // causes) must not outlive the discovery. A later start takes it
+            // again under this same lock, so the order of calls decides.
+            releaseMulticastLock()
         }
         drainCalls()
     }
