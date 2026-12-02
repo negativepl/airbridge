@@ -50,11 +50,12 @@ extension Font {
 
     // MARK: - Branded / display fonts
 
-    /// Serif app name on the About window (30 pt).
-    static let abAppName = Font.system(size: 30, weight: .regular, design: .serif)
+    /// App name on the About window (30 pt, system SF Pro).
+    static let abAppName = Font.system(size: 30, weight: .bold)
 
-    /// Serif hero name on the onboarding welcome page (56 pt).
-    static let abHeroName = Font.system(size: 56, weight: .regular, design: .serif)
+    /// Hero name on the onboarding welcome page (56 pt, system SF Pro, as in
+    /// the macOS Setup Assistant).
+    static let abHeroName = Font.system(size: 56, weight: .bold)
 
     /// Onboarding page titles (40 pt semibold).
     static let abPageTitle = Font.system(size: 40, weight: .semibold)

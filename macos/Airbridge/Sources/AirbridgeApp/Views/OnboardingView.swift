@@ -198,20 +198,20 @@ struct OnboardingView: View {
                 featureRow(
                     icon: "doc.on.clipboard",
                     text: isPL
-                        ? "Synchronizuj schowek między telefonem, a Makiem"
+                        ? "Synchronizuj schowek między telefonem a Makiem"
                         : "Sync the clipboard between your phone and Mac"
                 )
                 featureRow(
                     icon: "photo.on.rectangle",
                     text: isPL
                         ? "Przeglądaj i przesyłaj pliki oraz zdjęcia, bez chmury"
-                        : "Browse and transfer files and photos — no cloud"
+                        : "Browse and transfer files and photos without the cloud"
                 )
                 featureRow(
                     icon: "rectangle.on.rectangle",
                     text: isPL
-                        ? "Pokaż ekran telefonu na Macu — i odwrotnie"
-                        : "Mirror your phone screen on your Mac — and back"
+                        ? "Pokaż ekran telefonu na Macu i ekran Maca na telefonie"
+                        : "Show your phone screen on your Mac, and your Mac screen on your phone"
                 )
                 featureRow(
                     icon: "bell.badge",
@@ -267,26 +267,26 @@ struct OnboardingView: View {
                 numberedRow(
                     number: "2",
                     text: isPL
-                        ? "Mac zostaje wykryty automatycznie — bez adresów IP i konfiguracji"
-                        : "Your Mac is found automatically — no IP addresses, no setup"
+                        ? "Mac zostaje wykryty automatycznie, bez wpisywania adresów IP"
+                        : "Your Mac is found automatically, without entering IP addresses"
                 )
                 numberedRow(
                     number: "3",
                     text: isPL
-                        ? "Nie potrzebujesz internetu — wszystko działa w Twojej sieci lokalnej"
-                        : "No internet needed — everything runs over your local network"
+                        ? "Połączenie z internetem nie jest potrzebne, wszystko działa w sieci lokalnej"
+                        : "No internet connection is needed. Everything runs on your local network"
                 )
                 numberedRow(
                     number: "4",
                     text: isPL
-                        ? "Twoje dane nie opuszczają domu — nic nie trafia do chmury"
-                        : "Your data never leaves home — nothing goes to the cloud"
+                        ? "Dane nie trafiają do chmury i nie opuszczają Twojej sieci"
+                        : "Your data stays on your network and never goes to the cloud"
                 )
                 numberedRow(
                     number: "5",
                     text: isPL
-                        ? "Parujesz raz kodem QR — potem łączy się samo"
-                        : "Pair once with a QR code — after that it connects on its own"
+                        ? "Parowanie kodem QR wykonujesz raz, później urządzenia łączą się automatycznie"
+                        : "Pair once with a QR code. After that, your devices connect automatically"
                 )
             }
             .frame(maxWidth: 620, alignment: .leading)
@@ -312,8 +312,8 @@ struct OnboardingView: View {
             VStack(spacing: 14) {
                 Text(isPL ? "Uprawnienia" : "Permissions")
                     .font(.abPageTitle)
-                Text(isPL ? "Wszystkie opcjonalne poza siecią — możesz pominąć i wrócić w Ustawieniach."
-                          : "All optional except network — you can skip and return in Settings.")
+                Text(isPL ? "Wszystkie poza siecią lokalną są opcjonalne. Możesz je pominąć i włączyć później w Ustawieniach."
+                          : "All except local network are optional. You can skip them and turn them on later in Settings.")
                     .font(.ab(.title2)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }

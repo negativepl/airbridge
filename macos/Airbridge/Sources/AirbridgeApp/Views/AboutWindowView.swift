@@ -5,7 +5,7 @@ import AppKit
 ///
 /// Replaces the default macOS `orderFrontStandardAboutPanel` (old Aqua-style
 /// white panel) with a compact, native-feeling SwiftUI window: hero icon +
-/// serif name + tagline, two credit rows (author, Claude), one primary GitHub
+/// app name + tagline, two credit rows (author, Claude), one primary GitHub
 /// button, and a subtle footer with version + MIT. Sized to fit without
 /// scrolling.
 struct AboutWindowView: View {
@@ -34,8 +34,8 @@ struct AboutWindowView: View {
 
             // Tagline
             Text(L10n.isPL
-                 ? "Połącz telefon z komputerem Mac — lokalnie, bez chmury."
-                 : "Connect your phone with your Mac — locally, no cloud.")
+                 ? "Połącz telefon z komputerem Mac lokalnie, bez chmury."
+                 : "Connect your phone with your Mac locally, without the cloud.")
                 .font(.ab(.subheadline))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

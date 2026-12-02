@@ -513,7 +513,7 @@ struct FilesBrowserView: View {
 
     private func sizeText(_ entry: FileEntry) -> String {
         if entry.isDirectory {
-            guard let stats = service.folderStats[entry.relativePath] else { return "—" }
+            guard let stats = service.folderStats[entry.relativePath] else { return "--" }
             return Self.sizeFormatter.string(fromByteCount: stats.totalSize)
         }
         return Self.sizeFormatter.string(fromByteCount: entry.size)

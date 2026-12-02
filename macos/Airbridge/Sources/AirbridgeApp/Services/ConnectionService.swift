@@ -328,7 +328,7 @@ final class ConnectionService {
         log.notice("handleNetworkChange: serverStarted=\(self.serverStarted, privacy: .public) manuallyDisconnected=\(self.manuallyDisconnected, privacy: .public) isRestarting=\(self.isRestarting, privacy: .public)")
         Diag.log("Connection", "handleNetworkChange: serverStarted=\(serverStarted) manuallyDisconnected=\(manuallyDisconnected) isRestarting=\(isRestarting) wasConnected=\(isConnected)")
         guard serverStarted, !manuallyDisconnected else { return }
-        statusMessage = L10n.isPL ? "Zmiana sieci — ponowne rozgłaszanie…" : "Network changed — re-advertising…"
+        statusMessage = L10n.isPL ? "Sieć się zmieniła. Ponowne rozgłaszanie…" : "Network changed. Re-advertising…"
         phase = .starting
         if isRestarting {
             restartPending = true

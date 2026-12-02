@@ -242,7 +242,7 @@ struct MenuBarView: View {
         case .downloading, .installing:
             return L10n.isPL ? "Instalowanie aktualizacji…" : "Installing update…"
         case .failed:
-            return L10n.isPL ? "Sprawdzanie nie powiodło się — spróbuj ponownie" : "Check failed — try again"
+            return L10n.isPL ? "Sprawdzanie nie powiodło się. Spróbuj ponownie." : "Check failed. Try again."
         default:
             return L10n.isPL ? "Sprawdź aktualizacje" : "Check for updates"
         }
