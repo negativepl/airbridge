@@ -15,6 +15,9 @@ struct HomeView: View {
 
     @State private var viewModel: HomeViewModel
     @State private var showPairing = false
+    /// The window hosting this page, held weakly, so the refresh loop can ask
+    /// whether that window (not the whole app) is on screen.
+    @State private var host = HostWindow()
 
     init(
         connectionService: ConnectionService,
@@ -48,12 +51,14 @@ struct HomeView: View {
                 isPresented: $showPairing
             )
         }
+        .background(WindowAccessor { [host] window in host.window = window })
         .task {
             // Odświeżaj DeviceInfo co 10 s, by stan/czas ładowania był na żywo,
-            // ale tylko gdy okno jest widoczne: przy uśpionym ekranie albo
-            // zasłoniętym oknie każde zapytanie budziło telefon na darmo.
+            // ale tylko gdy okno z tą stroną jest na ekranie. Widoczność całej
+            // apki nie wystarcza: wyspa pod notchem jest widoczna zawsze, więc
+            // przy zamkniętym oknie każde zapytanie budziło telefon na darmo.
             while !Task.isCancelled {
-                if connectionService.isConnected, NSApp.occlusionState.contains(.visible) {
+                if connectionService.isConnected, host.isOnScreen {
                     connectionService.requestDeviceInfo()
                 }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -329,3 +334,14 @@ struct HomeView: View {
     }
 }
 
+/// Weak handle to the window hosting a view, for occlusion checks.
+@MainActor
+private final class HostWindow {
+    weak var window: NSWindow?
+
+    /// True only while the window is open and at least partly visible.
+    var isOnScreen: Bool {
+        guard let window, window.isVisible else { return false }
+        return window.occlusionState.contains(.visible)
+    }
+}
