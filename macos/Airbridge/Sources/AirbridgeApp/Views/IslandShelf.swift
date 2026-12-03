@@ -549,7 +549,8 @@ final class IslandShelfTrigger {
     /// Starts or stops everything according to the setting.
     func refresh() {
         stop()
-        guard IslandShelfSettings.isEnabled else { return }
+        // A demo run leaves the notch to the installed app.
+        guard IslandShelfSettings.isEnabled, !DemoMode.isEnabled else { return }
         rebuildSlots()
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in

@@ -21,6 +21,7 @@ final class HandoffNotifier {
     private var moveBackHandler: (() -> Void)?
 
     init() {
+        guard !DemoMode.isEnabled else { return }
         registerCategory()
     }
 

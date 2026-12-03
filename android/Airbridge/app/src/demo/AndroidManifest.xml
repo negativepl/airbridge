@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Demo build type only: the application seeds a fake connected Mac with
+     invented data (README screenshots). Installs as com.airbridge.demo. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:name="com.airbridge.demo.DemoApp"
+        tools:replace="android:name" />
+</manifest>

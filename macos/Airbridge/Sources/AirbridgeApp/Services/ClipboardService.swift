@@ -43,6 +43,8 @@ final class ClipboardService: MessageHandler {
     }
 
     func startMonitoring() {
+        // Demo mode never reads this Mac's clipboard.
+        guard !DemoMode.isEnabled else { return }
         // A history row clicked goes back on the pasteboard the ordinary way:
         // the monitor sees the change and sends it to the phone.
         ClipboardHistory.shared.writer = { payload in

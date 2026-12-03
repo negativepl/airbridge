@@ -13,7 +13,7 @@ struct SettingsView: View {
 
     @State private var viewModel: SettingsViewModel
     @State private var pairedAudio: [BluetoothAudioService.PairedAudioDevice] = []
-    @State private var accessibilityGranted: Bool = AXIsProcessTrusted()
+    @State private var accessibilityGranted: Bool = Self.accessibilityTrusted
     @State private var accessibilityAwaitingRestart = false
     @AppStorage("launchAtLogin") private var launchAtLogin = false
     @AppStorage("playSound") private var playSound = true
@@ -65,7 +65,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             pairingService.refreshPairedDevices()
-            accessibilityGranted = AXIsProcessTrusted()
+            accessibilityGranted = Self.accessibilityTrusted
             if !accessibilityGranted {
                 startAccessibilityPolling()
             }
@@ -85,7 +85,7 @@ struct SettingsView: View {
             pairingService.refreshPairedDevices()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            let granted = AXIsProcessTrusted()
+            let granted = Self.accessibilityTrusted
             accessibilityGranted = granted
             if granted {
                 accessibilityPollTimer?.invalidate()
@@ -101,10 +101,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Demo mode shows the shortcut as set up (it registers none).
+    nonisolated private static var accessibilityTrusted: Bool { DemoMode.isEnabled || AXIsProcessTrusted() }
+
     private func startAccessibilityPolling() {
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            let granted = AXIsProcessTrusted()
+            let granted = Self.accessibilityTrusted
             Task { @MainActor in
                 accessibilityGranted = granted
                 if granted {

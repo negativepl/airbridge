@@ -49,6 +49,10 @@ struct AirbridgeApp: App {
         InstanceGuard.terminateIfAlreadyRunning()
 
         UserDefaults.standard.register(defaults: ["playSound": true])
+        #if DEBUG
+        // The demo copy has its own, empty defaults: skip the onboarding.
+        if DemoMode.isEnabled { UserDefaults.standard.register(defaults: ["onboardingCompleted": true]) }
+        #endif
 
         let connection = ConnectionService()
         let clipboard = ClipboardService()
@@ -74,6 +78,7 @@ struct AirbridgeApp: App {
         TransferPopup.shared.configure(connectionService: connection, fileTransferService: fileTransfer, clipboardService: clipboard)
         #if DEBUG
         IslandDebugRecorder.simulate = { [weak fileTransfer] kind in fileTransfer?.debugSimulate(kind) }
+        DebugSnapshot.islandDemo = { [weak fileTransfer] in fileTransfer?.debugSimulate("demo") }
         #endif
         connection.registerHandlers(clipboard: clipboard, fileTransfer: fileTransfer, gallery: gallery, sms: sms, files: filesBrowser, notifications: notifications)
         connection.mirrorService = mirror
@@ -115,12 +120,14 @@ struct AirbridgeApp: App {
         _updateService = State(initialValue: update)
         _bluetoothAudioService = State(initialValue: bluetoothAudio)
 
-        Task { @MainActor in
-            // The mirror listener needs the TLS identity before it starts;
-            // ConnectionService owns the TLSIdentityManager.
-            connection.provideMirrorTLSIdentity()
-            try? await mirror.start()
-            connection.startServer()
+        if !DemoMode.isEnabled {
+            Task { @MainActor in
+                // The mirror listener needs the TLS identity before it starts;
+                // ConnectionService owns the TLSIdentityManager.
+                connection.provideMirrorTLSIdentity()
+                try? await mirror.start()
+                connection.startServer()
+            }
         }
         clipboard.startMonitoring()
         #if DEBUG
@@ -130,6 +137,9 @@ struct AirbridgeApp: App {
                                     bluetoothAudio: bluetoothAudio, fileTransferService: fileTransfer))
             }
             DebugSnapshot.start()
+            if DemoMode.isEnabled {
+                DemoPhone.shared.start(connection: connection, pairing: pairing)
+            }
         }
         #endif
         // hotkey.start() is called from body .onAppear to avoid blocking init

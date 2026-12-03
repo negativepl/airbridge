@@ -37,6 +37,8 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
         disabledApps = Set(d.stringArray(forKey: disabledKey) ?? [])
         if let dict = d.dictionary(forKey: knownKey) as? [String: String] { knownApps = dict }
 
+        // Demo mode posts nothing and asks for nothing.
+        guard !DemoMode.isEnabled else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }

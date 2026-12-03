@@ -117,6 +117,9 @@ final class ConnectionService {
 
     /// Send a message only to the active device. No-op when none is connected.
     func sendToActive(_ message: Message) async throws {
+        #if DEBUG
+        if DemoMode.isEnabled { DemoPhone.shared.respond(to: message); return }
+        #endif
         guard let id = activeDevice?.connectionId else { return }
         try await server.sendTo(message, connectionId: id)
     }
@@ -142,7 +145,8 @@ final class ConnectionService {
 
     // MARK: - Dependencies
 
-    @ObservationIgnored let keyManager = KeyManager.persistent()
+    /// Demo mode keeps its invented pairing in memory, never on disk.
+    @ObservationIgnored let keyManager = DemoMode.isEnabled ? KeyManager.ephemeral() : KeyManager.persistent()
     /// Owns the persistent self-signed TLS identity served by all listeners.
     @ObservationIgnored private let tlsIdentityManager = TLSIdentityManager()
     @ObservationIgnored private var _pairingManager: PairingManager?
@@ -242,6 +246,8 @@ final class ConnectionService {
     // MARK: - Server Lifecycle
 
     func startServer() {
+        // Demo mode has no network: its phone is DemoPhone.
+        guard !DemoMode.isEnabled else { return }
         Task { await startServerNow() }
     }
 
@@ -405,10 +411,12 @@ final class ConnectionService {
     // MARK: - Broadcasting
 
     func broadcast(_ message: Message) async throws {
+        guard !DemoMode.isEnabled else { return }
         try await server.broadcast(message)
     }
 
     func sendTo(_ message: Message, connectionId: String) async throws {
+        guard !DemoMode.isEnabled else { return }
         try await server.sendTo(message, connectionId: connectionId)
     }
 
@@ -1163,6 +1171,24 @@ final class ConnectionService {
         return address
     }
 }
+
+#if DEBUG
+// MARK: - Demo mode
+
+extension ConnectionService {
+    /// Shows the demo phone as connected, without any socket.
+    func demoConnect(connectionId: String, publicKey: String, name: String) {
+        upsertDevice(connectionId: connectionId, publicKey: publicKey, name: name, clientIP: "192.168.1.24")
+        statusMessage = L10n.isPL ? "Połączono z \(connectedDeviceName)" : "Connected to \(connectedDeviceName)"
+        phase = .connected
+    }
+
+    /// A reply from the demo phone, routed as a real phone's would be.
+    func demoDeliver(_ message: Message, from connectionId: String) {
+        routeAuthenticatedMessage(message, from: connectionId)
+    }
+}
+#endif
 
 // MARK: - AllowedSenderStore
 

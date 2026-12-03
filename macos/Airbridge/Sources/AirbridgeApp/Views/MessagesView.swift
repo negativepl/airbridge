@@ -70,6 +70,11 @@ struct MessagesView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .navigationSubtitle(subtitle)
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            if note.object as? String == "messages-open-first" { selectedId = smsService.conversations.first?.id }
+        }
+        #endif
         .onAppear {
             if connectionService.isConnected && smsService.conversations.isEmpty {
                 smsService.loadConversations()

@@ -16,6 +16,9 @@ android {
         versionCode = 30500
         versionName = "3.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Demo mode (fake Mac, in-memory data for README screenshots) exists
+        // only in the "demo" build type below.
+        buildConfigField("boolean", "DEMO", "false")
     }
     signingConfigs {
         create("release") {
@@ -30,6 +33,16 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+        // A separate app (com.airbridge.demo) next to the real one, with a fake
+        // connected Mac and invented data for screenshots. Its code lives in
+        // src/demo; nothing of it reaches debug or release builds.
+        create("demo") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+            buildConfigField("boolean", "DEMO", "true")
+            matchingFallbacks += listOf("debug")
         }
     }
     buildFeatures { compose = true; buildConfig = true }

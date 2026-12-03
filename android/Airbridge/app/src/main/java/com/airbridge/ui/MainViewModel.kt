@@ -45,6 +45,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val headphoneHandoffPhase = AirbridgeService.headphoneHandoffPhase
 
     fun startService() {
+        // The demo build shows a fake Mac and never starts discovery or networking.
+        if (com.airbridge.BuildConfig.DEMO) return
         val intent = Intent(getApplication(), AirbridgeService::class.java).apply {
             action = AirbridgeService.ACTION_START_DISCOVERY
         }
@@ -58,6 +60,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * gone stale (missed network edge). Cheaper than waiting for the watchdog.
      */
     fun rediscover() {
+        if (com.airbridge.BuildConfig.DEMO) return
         val intent = Intent(getApplication(), AirbridgeService::class.java).apply {
             action = AirbridgeService.ACTION_REDISCOVER
         }

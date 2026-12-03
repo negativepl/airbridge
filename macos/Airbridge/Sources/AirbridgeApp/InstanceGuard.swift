@@ -26,6 +26,9 @@ enum InstanceGuard {
     /// Jeśli inna instancja AirBridge już działa: aktywuje ją i kończy bieżący proces.
     /// Musi być wywołane jako pierwsza rzecz przy starcie, ZANIM wystartują serwery.
     static func terminateIfAlreadyRunning() {
+        // A demo run is a separate copy that binds no port: it may run beside
+        // the installed app.
+        guard !DemoMode.isEnabled else { return }
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let bundleId = Bundle.main.bundleIdentifier ?? "com.airbridge.macos"
         let running = NSWorkspace.shared.runningApplications.map {

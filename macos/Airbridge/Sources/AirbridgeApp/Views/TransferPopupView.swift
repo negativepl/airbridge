@@ -1464,6 +1464,8 @@ final class TransferPopup {
     private weak var connectionService: ConnectionService?
     private weak var fileTransferService: FileTransferService?
     #if DEBUG
+    /// The island's window, for DebugSnapshot.
+    var debugPanel: NSWindow? { panel }
     /// Debug hook (`island.swift send`): the shelf's send button without a click.
     func debugSendShelf() {
         guard let fileTransferService else { return }

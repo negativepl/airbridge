@@ -9,7 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class AirbridgeApp : Application() {
+/** Open for the demo build type, whose application seeds a fake Mac (src/demo). */
+open class AirbridgeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()

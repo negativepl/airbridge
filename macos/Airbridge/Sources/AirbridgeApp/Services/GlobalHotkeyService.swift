@@ -39,6 +39,8 @@ final class GlobalHotkeyService {
     /// user explicitly calls requestAccessibilityAndStart()).
     func start() {
         stop()
+        // Demo mode registers no global shortcut.
+        guard !DemoMode.isEnabled else { return }
         guard AXIsProcessTrusted() else { return }
         registerMonitors()
     }
@@ -46,6 +48,7 @@ final class GlobalHotkeyService {
     /// Explicitly request Accessibility permission and start the hotkey once granted.
     /// Shows the system TCC prompt. Intended to be called from a user action in Settings.
     func requestAccessibilityAndStart() {
+        guard !DemoMode.isEnabled else { return }
         if AXIsProcessTrusted() {
             start()
             return

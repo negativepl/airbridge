@@ -1285,6 +1285,19 @@ extension FileTransferService {
                 fileTransferProgress = 0
                 isReceivingFile = false
             }
+        case "demo":
+            // A still frame of a transfer to the phone, for demo screenshots.
+            fileTransferFileName = "Lisbon Weekend.mov"
+            fileTransferProgress = 0.64
+            transferSpeed = 42_000_000
+            transferEta = 9
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                fileTransferProgress = 0
+                transferSpeed = 0
+                transferEta = 0
+                TransferPopup.shared.hide(delay: 0)
+            }
         case "failed":
             isFailed = true
             Task { @MainActor in

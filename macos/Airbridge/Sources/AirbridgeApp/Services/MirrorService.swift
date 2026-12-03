@@ -194,6 +194,7 @@ public final class MirrorService {
     }
 
     public func start() async throws {
+        guard !DemoMode.isEnabled else { return }
         guard actualPort == nil else { return }
         guard let tlsIdentity else {
             // Programmer error: ConnectionService.provideMirrorTLSIdentity()

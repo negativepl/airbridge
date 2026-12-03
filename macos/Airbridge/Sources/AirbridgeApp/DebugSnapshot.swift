@@ -36,6 +36,29 @@ enum DebugSnapshot {
             await captureMenu()
             return
         }
+        // "island": the island under the notch with a transfer in progress.
+        if target == "island" {
+            islandDemo?()
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if let panel = TransferPopup.shared.debugPanel { await capture(panel, name: "island") }
+            return
+        }
+        // "island-clipboard": the island's clipboard history.
+        if target == "island-clipboard" {
+            TransferPopup.shared.showShelf(on: NSScreen.main, tab: .clipboard)
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if let panel = TransferPopup.shared.debugPanel { await capture(panel, name: "island-clipboard") }
+            TransferPopup.shared.closeShelf()
+            return
+        }
+        // "shot:<name>": the main window as it is, without switching tabs.
+        if target.hasPrefix("shot:") {
+            NSApp.activate(ignoringOtherApps: true)
+            mainWindow()?.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if let main = mainWindow() { await capture(main, name: String(target.dropFirst(5))) }
+            return
+        }
         // "action:gallery-open" — runs a debug action without capturing.
         if target.hasPrefix("action:") {
             NotificationCenter.default.post(name: .airbridgeDebugAction, object: String(target.dropFirst(7)))
@@ -51,6 +74,8 @@ enum DebugSnapshot {
         }
         NotificationCenter.default.post(name: .airbridgeSelectTab, object: target)
         NSApp.activate(ignoringOtherApps: true)
+        // Key, so the window is drawn active (traffic lights, sidebar tint).
+        mainWindow()?.makeKeyAndOrderFront(nil)
         try? await Task.sleep(nanoseconds: 700_000_000)
         if let main = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             await capture(main, name: target)
@@ -95,6 +120,9 @@ enum DebugSnapshot {
         }
     }
 
+    /// Puts a transfer on the island; provided by the app (it owns the services).
+    static var islandDemo: (() -> Void)?
+
     /// The menu bar extra's own view, provided by the app (it owns the services).
     static var menuContent: (() -> AnyView)?
 
@@ -134,6 +162,16 @@ enum DebugSnapshot {
 
     private static func capture(_ window: NSWindow, name: String) async {
         let url = directory.appendingPathComponent("\(name).png")
+        // The demo copy has no screen recording grant (ScreenCaptureKit
+        // would ask for one); its own windows it may read without one.
+        if DemoMode.isEnabled {
+            guard let image = ownWindowImage(window) else {
+                Diag.log("Snapshot", "own-window capture of \(name) failed")
+                return
+            }
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let scWindow = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
@@ -153,6 +191,22 @@ enum DebugSnapshot {
         }
     }
 }
+extension DebugSnapshot {
+    /// CGWindowListCreateImage, looked up at run time: the SDK no longer
+    /// exposes it, but the window server still composites an app's own
+    /// window for it (materials and all) without a screen recording grant.
+    private typealias WindowImageFunction = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+
+    static func ownWindowImage(_ window: NSWindow) -> CGImage? {
+        guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+              let symbol = dlsym(handle, "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: WindowImageFunction.self)
+        let listOption: UInt32 = 1 << 3          // kCGWindowListOptionIncludingWindow
+        let imageOptions: UInt32 = (1 << 0) | (1 << 3)   // BoundsIgnoreFraming | BestResolution
+        return create(.null, listOption, UInt32(window.windowNumber), imageOptions)?.takeRetainedValue()
+    }
+}
+
 /// Collects every frame ScreenCaptureKit delivers (only changed frames are
 /// delivered, so a gap in the numbering of times means nothing moved).
 private final class FrameRecorder: NSObject, SCStreamOutput, Sendable {

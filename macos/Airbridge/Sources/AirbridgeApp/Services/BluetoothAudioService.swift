@@ -88,7 +88,9 @@ final class BluetoothAudioService {
     /// IOBluetooth enumeration is blocking IPC; run it off the main actor so the
     /// Settings UI doesn't stall while it re-runs on section re-render.
     static func pairedAudioDevices() async -> [PairedAudioDevice] {
-        await Task.detached {
+        // Demo mode never reads this Mac's Bluetooth devices (nor asks for access).
+        guard !DemoMode.isEnabled else { return [] }
+        return await Task.detached {
             let devices = (IOBluetoothDevice.pairedDevices() ?? []).compactMap { $0 as? IOBluetoothDevice }
             var seen = Set<String>()
             var result: [PairedAudioDevice] = []
@@ -109,6 +111,7 @@ final class BluetoothAudioService {
     /// 2 s poll of isConnected() on the one selected device is simpler, cheap,
     /// and cannot leak observers. Also enforces the post-release guard.
     func startMonitoring() {
+        guard !DemoMode.isEnabled else { return }
         monitorTask?.cancel()
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {

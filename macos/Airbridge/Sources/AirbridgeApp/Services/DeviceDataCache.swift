@@ -20,6 +20,13 @@ final class DeviceDataCache: Sendable {
     private let decoder = JSONDecoder()
 
     private init() {
+        // A demo run keeps its cache apart from the installed app's.
+        if DemoMode.isEnabled {
+            root = DemoMode.scratchDirectory.appendingPathComponent("cache", isDirectory: true)
+            // Each demo run starts from what DemoPhone sends, not a past run's copy.
+            try? FileManager.default.removeItem(at: root)
+            return
+        }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         root = support.appendingPathComponent("AirBridge/cache", isDirectory: true)
     }

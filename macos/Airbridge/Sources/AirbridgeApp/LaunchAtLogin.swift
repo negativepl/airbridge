@@ -39,6 +39,8 @@ enum LaunchAtLogin {
     /// Włącza/wyłącza autostart i zapisuje intencję. Rzuca, gdy SMAppService
     /// odmówi — wywołujący MUSI obsłużyć błąd (pokazać go), a nie połykać.
     static func setEnabled(_ enabled: Bool) throws {
+        // A demo run never registers itself as a login item.
+        guard !DemoMode.isEnabled else { return }
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -71,6 +73,7 @@ enum LaunchAtLogin {
     /// Znacznik w UserDefaults gwarantuje, że robimy to raz na ścieżkę, bez
     /// churnu przy każdym logowaniu.
     static func reconcileOnLaunch() {
+        guard !DemoMode.isEnabled else { return }
         let current = status
         let bundlePath = Bundle.main.bundlePath
         let registeredPath = UserDefaults.standard.string(forKey: registeredPathKey)

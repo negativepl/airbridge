@@ -1,96 +1,179 @@
 <p align="center">
-  <img src="docs/logo.png" alt="AirBridge" width="120" height="120" style="border-radius: 24px;" />
+  <img src="docs/logo.png" alt="AirBridge" width="120" height="120" />
 </p>
 
 <h1 align="center">AirBridge</h1>
 
 <p align="center">
-  <strong>Your phone and Mac, finally on the same team.</strong>
+  <strong>An Android phone and a Mac, working together over local Wi-Fi.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-26+-black?logo=apple" />
-  <img src="https://img.shields.io/badge/Android-10+-3DDC84?logo=android&logoColor=white" />
-  <img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" />
-  <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" />
-  <img src="https://img.shields.io/badge/License-MIT-blue" />
-  <img src="https://img.shields.io/github/v/release/negativepl/airbridge" />
+  <img src="https://img.shields.io/badge/macOS-26+-black?logo=apple" alt="macOS 26+" />
+  <img src="https://img.shields.io/badge/Android-10+-3DDC84?logo=android&logoColor=white" alt="Android 10+" />
+  <img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" alt="Swift 6.2" />
+  <img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.4" />
+  <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
+  <img src="https://img.shields.io/github/v/release/negativepl/airbridge" alt="Latest release" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/negativepl/airbridge/releases/latest">Download Latest Release</a>
+  <a href="https://github.com/negativepl/airbridge/releases/latest"><strong>Download the latest release</strong></a>
 </p>
+
+<table>
+  <tr>
+    <td align="center" valign="middle"><img src="docs/screenshots/macos/home.png" alt="AirBridge on macOS: home screen with the connected phone" width="560" /></td>
+    <td align="center" valign="middle"><img src="docs/screenshots/android/home.png" alt="AirBridge on Android: home screen with the connected Mac" width="200" /></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Screenshots use generated demo data. Names, messages, files and photos are fictional.</sub></p>
 
 ---
 
-AirBridge connects an Android phone and a Mac over local Wi-Fi: notifications, clipboard, files, photos, SMS, Bluetooth headphones and screen sharing in both directions. There are no cables, accounts or cloud services, and all traffic is TLS-encrypted and stays on your network.
+AirBridge connects an Android phone and a Mac over the local network: notifications, calls, clipboard, files, photos, SMS, Bluetooth headphones and screen sharing in both directions. There are no cables, accounts or cloud services. All traffic is TLS-encrypted and stays on your network.
 
-It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, built for the Android and macOS combination. Both apps are fully native: SwiftUI on macOS and Jetpack Compose with Material 3 Expressive on Android, sharing one protocol.
+It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, built for the Android and macOS combination. Both apps are native: SwiftUI on macOS and Jetpack Compose with Material 3 Expressive on Android, sharing one protocol.
+
+## Contents
+
+- [Features](#features)
+- [Security and privacy](#security-and-privacy)
+- [Download](#download)
+- [Tested on](#tested-on)
+- [How it works](#how-it-works)
+- [Building from source](#building-from-source)
+- [Android permissions](#android-permissions)
 
 ---
 
 ## Features
 
-### Screen sharing and remote control
+### Phone overview and menu bar
 
-- **Phone on the Mac:** the Android screen appears in a Mac window for viewing.
-- **Mac on the phone:** the Mac screen streams to the phone, and you control it by touch. A tap is a click, two fingers scroll, a long press is a right-click. The phone also has a trackpad panel and a keyboard for text input.
-- **Phone as a second display:** macOS gets a virtual Retina display shaped to the phone's screen, including the Fold's cover screen.
-- **Low latency:** hardware H.264 encoding, with HEVC as an option. Each mode has its own resolution, frame rate and bitrate settings.
-- Capturing the phone screen always goes through the Android system consent prompt.
-
-### Notifications
-
-Phone notifications appear on the Mac as native macOS notifications. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
-
-### Calls
-
-When a call rings on the phone, the Mac shows the caller at the top of the screen with Answer and Decline. These press the same buttons as the phone's own call notification, so the call itself stays on the phone and is heard through its speaker, earpiece or connected headphones. The Mac does not carry call audio. If your headphones are connected to the Mac, answering there moves them to the phone so you can take the call in them. This uses notification access and needs no telephony permissions.
+<table>
+  <tr>
+    <td width="62%" valign="top">
+      <p>The Mac shows the connected phone with its wallpaper, model, Android version, battery, storage and network address. The menu bar item lists the phone, a watch connected to the phone and its battery, and gives quick access to Ring Phone, Scan Document and Take Photo.</p>
+      <p>On the phone, the home screen shows the connected Mac with its wallpaper, model, chip and live CPU, memory, disk and battery use, along with recent activity and a headphones card.</p>
+      <p>One Mac can pair with several phones and keep them connected at the same time. A device switcher chooses which phone Photos, Files, Messages and transfers apply to.</p>
+    </td>
+    <td width="38%" align="center" valign="top">
+      <img src="docs/screenshots/macos/menu.png" alt="Menu bar item with the phone, watch and quick actions" width="260" />
+    </td>
+  </tr>
+</table>
 
 ### Files
 
-- **Sending:** in both directions, and the receiver always accepts or declines first. On the Mac, a global shortcut (`⌃⌥⌘A` by default) opens a drop zone from anywhere. Transfers show their speed and remaining time, can be cancelled, and are verified with a SHA-256 checksum.
+- **Sending:** in both directions, and the receiver always accepts or declines first. Transfers show their speed and remaining time, can be cancelled, and are verified with a SHA-256 checksum.
 - **Phone storage on the Mac:** a Finder-style browser with a sortable list and an icon view, Back and Forward, Quick Look, thumbnails, downloading, and drag-and-drop upload into the open folder.
-- **Mac files on the phone:** browse the Mac's folders, download files and upload into the current folder.
+- **Mac files on the phone:** browse the Mac's folders with thumbnails, download files and upload into the current folder.
 
-### Scan and photo with the phone
+<p align="center">
+  <img src="docs/screenshots/macos/files.png" alt="Phone storage browsed on the Mac" width="620" />
+</p>
 
-Choose Scan Document with Phone or Take Photo with Phone in the AirBridge menu bar item or in the File menu. The phone opens Google's document scanner, which detects the page edges, crops and straightens the page and can scan several pages into one PDF, or the camera. The result is saved on the Mac and copied to the clipboard, ready to paste. The phone needs to be unlocked; if the scanner cannot open on its own, a notification on the phone opens it.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android/files.png" alt="Mac files on the phone" width="200" /></td>
+    <td align="center"><img src="docs/screenshots/android/files-pictures.png" alt="Mac Pictures folder with thumbnails" width="200" /></td>
+    <td align="center"><img src="docs/screenshots/android/home-transfer.png" alt="Transfer in progress on the phone" width="200" /></td>
+  </tr>
+</table>
+
+### The island under the notch
+
+On Macs with a notch, AirBridge uses the area around it as an island. Transfers show their progress there, and an incoming call appears there with Answer and Decline.
+
+- **File shelf:** clicking the left side of the notch opens a shelf for files to send to the phone. Files can be dragged onto it.
+- **Clipboard history:** clicking the right side opens recent clipboard entries from both devices, marked with where each came from.
+- **Basket:** shaking a dragged file anywhere on screen opens a small basket that holds it for the shelf.
+- **Quick Drop:** a global shortcut (`⌃⌥⌘A` by default) opens the shelf from anywhere, or a drop zone when the shelf is turned off. It needs the Accessibility permission, granted from Settings.
+
+On Macs without a notch, the island appears at the top edge of the screen. The shelf and the basket can be turned off in Settings.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/macos/island.png" alt="Island showing a file being sent to the phone" width="400" /></td>
+    <td align="center"><img src="docs/screenshots/macos/island-clipboard.png" alt="Island showing clipboard history" width="400" /></td>
+  </tr>
+</table>
 
 ### Photos
 
-Browse the phone's photo library on the Mac in a Photos-style grid. You can zoom into and rotate a photo, download the original in full resolution, or delete it from the phone.
+Browse the phone's photo library on the Mac in a Photos-style grid. Open a photo to zoom and rotate it, see its details in the Info inspector, download the original in full resolution, or delete it from the phone.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/macos/gallery.png" alt="Photo grid on the Mac" width="400" /></td>
+    <td align="center"><img src="docs/screenshots/macos/gallery-photo.png" alt="Photo viewer with the Info inspector" width="520" /></td>
+  </tr>
+</table>
 
 ### Messages
 
-Read and reply to SMS conversations on the Mac, with contact names and search. Short-code senders are read-only.
+Read and reply to SMS conversations on the Mac, with contact names and search. Short-code senders are read-only. Messages are loaded from the phone on demand and are not stored on the Mac.
 
-### Clipboard
+<p align="center">
+  <img src="docs/screenshots/macos/messages.png" alt="SMS conversations on the Mac" width="620" />
+</p>
 
-Text copied on one device can be pasted on the other, automatically and in both directions, with HTML formatting preserved. On Android, a "Send to Mac" option is also available in the text-selection menu of any app.
+### Screen sharing
+
+- **Phone screen on the Mac:** the Android screen appears in a Mac window for viewing. Capturing the phone screen always goes through the Android system consent prompt.
+- **Mac screen on the phone:** the Mac's main screen streams to the phone, where it can be zoomed and panned. The Mac is controlled from a trackpad panel (one finger clicks, two fingers right-click, a two-finger drag scrolls) and the phone's keyboard.
+- **Phone as a second display:** macOS gets a virtual Retina display shaped to the phone's screen.
+- **Low latency:** hardware H.264 encoding, with HEVC as an option. Each mode has its own resolution, frame rate and bitrate settings.
+
+<table>
+  <tr>
+    <td width="70%" align="center"><img src="docs/screenshots/macos/mirror.png" alt="Screen Sharing on the Mac with three modes" width="560" /></td>
+    <td width="30%" align="center"><img src="docs/screenshots/android/screen-sharing.png" alt="Screen sharing on the phone" width="200" /></td>
+  </tr>
+</table>
+
+### Notifications and calls
+
+Phone notifications appear on the Mac as native macOS notifications. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
+
+When a call rings on the phone, the Mac shows the caller with Answer and Decline. These press the same buttons as the phone's own call notification, so the call itself stays on the phone and is heard through its speaker, earpiece or connected headphones. The Mac does not carry call audio. If your headphones are connected to the Mac, answering there moves them to the phone so you can take the call in them.
+
+### Clipboard and links
+
+Text copied on the Mac is placed on the phone's clipboard automatically, as plain text. Android does not let background apps read the clipboard, so text goes from the phone to the Mac with Send to Mac in the text-selection menu of any app, or with the Send clipboard action in the app, widget and Quick Settings tile. The phone keeps a history of sent and received clipboard text.
 
 Links shared to AirBridge from any Android app open on the Mac straight away, in the browser you are using at that moment. Settings can pin this to the default browser or a specific one.
 
-### Headphone handoff
+<table>
+  <tr>
+    <td width="62%" valign="top">
+      <h3>Scan and photo with the phone</h3>
+      <p>Choose Scan Document with Phone or Take Photo with Phone in the menu bar item or in the File menu. The phone opens Google's document scanner, which detects the page edges, crops and straightens the page and can scan several pages into one PDF, or the camera. The result is saved on the Mac and copied to the clipboard, ready to paste. The phone needs to be unlocked; if the scanner cannot open on its own, a notification on the phone opens it.</p>
+      <h3>Headphone handoff (beta)</h3>
+      <p>Move Bluetooth headphones between the phone and the Mac with one click. Both devices coordinate the switch, so headphones that connect to one device at a time, such as Galaxy Buds, switch reliably. AirBridge can optionally offer to switch when playback starts on the other device. Nothing moves without confirmation.</p>
+      <p>Known limitation: some LE Audio headphones, such as Galaxy Buds4 Pro, may not release cleanly when moving away from the Mac, because macOS gives apps access only to the classic Bluetooth link. In that case, reconnect them manually.</p>
+    </td>
+    <td width="38%" align="center" valign="top">
+      <img src="docs/screenshots/android/home-activity.png" alt="Phone home screen with headphones and activity" width="220" />
+    </td>
+  </tr>
+</table>
 
-Move Bluetooth headphones between the phone and the Mac with one click. Both devices coordinate the switch, so headphones that connect to one device at a time, such as Galaxy Buds, switch reliably. AirBridge can optionally offer to switch when playback starts on the other device. Nothing moves without confirmation.
-
-Known limitation: some LE Audio headphones, such as Galaxy Buds4 Pro, may not release cleanly when moving away from the Mac, because macOS gives apps access only to the classic Bluetooth link. In that case, reconnect them manually.
-
-### Device overview
-
-The phone shows the connected Mac with its wallpaper, model, chip, and live CPU, memory, disk and battery use. The Mac shows each phone's model, battery, storage and memory, and can ring a misplaced phone.
-
-### Multiple devices
-
-One Mac can pair with several phones and keep them connected at the same time. A device switcher chooses which phone Photos, Files, Messages and transfers apply to.
-
-### Integration
+### Settings and integration
 
 - Devices on the same Wi-Fi find each other automatically over Bonjour.
-- **macOS:** menu bar status, Launch at Login, and settings for the shortcut, download folder and sounds.
-- **Android:** a Share sheet target, guided setup for permissions and pairing, adaptive navigation on foldables, and dynamic colour.
+- **macOS:** menu bar item, Launch at Login, and settings for the shortcut, download folder, sounds, the island and headphones.
+- **Android:** a Share sheet target, home screen widgets, Quick Settings tiles (send clipboard, file or photo, scan, Mac screen), guided setup for permissions and pairing, and dynamic colour.
 - English and Polish, following the system language.
+
+<table>
+  <tr>
+    <td width="70%" align="center"><img src="docs/screenshots/macos/settings.png" alt="Settings on the Mac" width="560" /></td>
+    <td width="30%" align="center"><img src="docs/screenshots/android/settings.png" alt="Settings on the phone" width="200" /></td>
+  </tr>
+</table>
 
 ---
 
@@ -98,14 +181,14 @@ One Mac can pair with several phones and keep them connected at the same time. A
 
 - **TLS on every channel:** control, file transfer and screen streams.
 - **Certificate pinning:** the pairing QR code carries the fingerprint of the Mac's certificate, and the phone connects to nothing else.
-- **Ed25519 authentication:** every reconnection is signed and accepted only within a 30-second window. On Android the private key is protected by the hardware-backed AndroidKeyStore.
-- **Local only:** no internet connection, telemetry, analytics or accounts.
+- **Ed25519 authentication:** every reconnection is signed and accepted only within a 30-second window. On Android the private key is stored encrypted with an AES key held in the AndroidKeyStore.
+- **Local only:** no telemetry, analytics or accounts, and the devices talk to each other only on the local network.
 
 ---
 
 ## Download
 
-The latest builds are on the [Releases](https://github.com/negativepl/airbridge/releases/latest) page.
+The latest builds are on the [Releases](https://github.com/negativepl/airbridge/releases/latest) page. The apps do not check for updates on their own; new versions are published there.
 
 | Platform | File | Requirement |
 |---|---|---|
@@ -136,7 +219,7 @@ The command prints `Success` when the app is installed. Use the same command to 
 
 ---
 
-## Tested On
+## Tested on
 
 | Device | OS |
 |---|---|
@@ -157,7 +240,7 @@ The Mac runs three TLS servers and advertises itself over Bonjour. The phone alw
 
 | Channel | Port | Purpose |
 |---|---|---|
-| Control WebSocket | 8765 | Clipboard, notifications, photos, SMS, files, device info |
+| Control WebSocket | 8765 | Clipboard, notifications, calls, photos, SMS, files, device info |
 | HTTPS | 8766 | File transfers in both directions |
 | Mirror WebSocket | 8767 | Screen video and input |
 
@@ -192,9 +275,11 @@ Each permission is explained during setup. Most are optional, and declining one 
 | All files access | Browsing and transferring files across the phone's storage |
 | Photos | Browsing the photo library from the Mac |
 | SMS and contacts | Reading and sending SMS from the Mac, with contact names |
-| Camera | Scanning the pairing QR code |
+| Phone | Telling a ringing call from an ongoing one, and answering or declining it from the Mac |
+| Display over other apps | Starting screen sharing and scans requested by the Mac while the app is in the background |
+| Camera | Scanning the pairing QR code and taking photos for the Mac |
 | Screen capture | Sharing the phone screen |
-| Bluetooth | Headphone handoff |
+| Bluetooth | Headphone handoff and showing a connected watch's battery |
 
 ---
 

@@ -17,6 +17,8 @@ enum Diag {
     private static let timestampStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     static let fileURL: URL = {
+        // A demo run never writes into the installed app's log.
+        if DemoMode.isEnabled { return DemoMode.scratchDirectory.appendingPathComponent("diagnostics.log") }
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("AirBridge")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
