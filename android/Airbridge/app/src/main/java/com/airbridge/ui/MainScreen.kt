@@ -62,6 +62,7 @@ import com.airbridge.R
 import com.airbridge.service.AirbridgeService
 import com.airbridge.util.formatTransferSpeed
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 
@@ -120,11 +121,17 @@ fun MainScreen(
     val transferTotalBytes by viewModel.transferTotalBytes.collectAsState()
     val activeDownloads by viewModel.macDownloadProgress.collectAsState()
 
-    // Live-refresh the Mac stats while connected.
-    LaunchedEffect(isConnected) {
-        while (isConnected) {
-            AirbridgeService.requestMacInfo()
-            delay(3000)
+    // Live-refresh the Mac stats while connected and only while this screen is
+    // visible. A stopped activity keeps its composition, so a plain loop kept
+    // polling every 3 s with the phone screen off and kept Wi-Fi awake all night.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(isConnected, lifecycleOwner) {
+        if (!isConnected) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                AirbridgeService.requestMacInfo()
+                delay(3000)
+            }
         }
     }
     val mac = macInfo

@@ -49,9 +49,11 @@ struct HomeView: View {
             )
         }
         .task {
-            // Odświeżaj DeviceInfo co 10 s, by stan/czas ładowania był na żywo.
+            // Odświeżaj DeviceInfo co 10 s, by stan/czas ładowania był na żywo,
+            // ale tylko gdy okno jest widoczne: przy uśpionym ekranie albo
+            // zasłoniętym oknie każde zapytanie budziło telefon na darmo.
             while !Task.isCancelled {
-                if connectionService.isConnected {
+                if connectionService.isConnected, NSApp.occlusionState.contains(.visible) {
                     connectionService.requestDeviceInfo()
                 }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
