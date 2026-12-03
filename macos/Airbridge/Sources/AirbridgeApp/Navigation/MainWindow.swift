@@ -93,6 +93,12 @@ struct MainWindow: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // The sidebar never gets narrower than its longest tab title, so a
+        // label such as "Udostępnianie ekranu" is never cut to "Udostępn…".
+        .background(WindowAccessor { window in
+            guard window.identifier?.rawValue.hasPrefix("main") == true else { return }
+            Self.fitSidebar(in: window)
+        })
         // The window keeps room for the sidebar even while it is hidden, so
         // showing it never has to grow a squeezed window in one jump. SwiftUI
         // sets the window's minimum to the detail minimum alone whenever the
@@ -184,6 +190,38 @@ struct MainWindow: View {
                 }
             }
         }
+    }
+
+    /// Raises the sidebar column's minimum width to fit the widest tab title
+    /// (icon, gaps and insets included). `TabView(.sidebarAdaptable)` exposes no
+    /// width modifier, so this sets it on the split view item AppKit uses.
+    private static func fitSidebar(in window: NSWindow) {
+        guard let contentView = window.contentView,
+              let splitView = firstSplitView(in: contentView),
+              let controller = splitView.delegate as? NSSplitViewController,
+              let sidebar = controller.splitViewItems.first,
+              sidebar.behavior == .sidebar else { return }
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widestTitle = NavigationItem.topItems
+            .map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
+            .max() ?? 0
+        // Row insets, icon column and the gap after it, measured on macOS 27.
+        let needed = (widestTitle + 76).rounded(.up)
+        if sidebar.minimumThickness < needed { sidebar.minimumThickness = needed }
+        // A width restored from an earlier launch can already be narrower; the
+        // new minimum only limits dragging, so widen an open sidebar once here.
+        if !sidebar.isCollapsed, let sidebarView = splitView.arrangedSubviews.first,
+           sidebarView.frame.width < needed {
+            splitView.setPosition(needed, ofDividerAt: 0)
+        }
+    }
+
+    private static func firstSplitView(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView { return split }
+        for sub in view.subviews {
+            if let found = firstSplitView(in: sub) { return found }
+        }
+        return nil
     }
 
     private func select(_ tab: NavigationItem) {
