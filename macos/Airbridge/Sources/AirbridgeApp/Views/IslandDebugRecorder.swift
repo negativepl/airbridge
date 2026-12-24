@@ -71,7 +71,29 @@ enum IslandDebugRecorder {
         } else if argument == "receipt" {
             TransferPopup.shared.debugReceipt()
         } else if argument.hasPrefix("state:") {
-            FileHandle.standardError.write(Data("STATE \(argument.dropFirst(6)) = \(TransferPopup.shared.debugState)\n".utf8))
+            FileHandle.standardError.write(Data("STATE \(argument.dropFirst(6)) = \(TransferPopup.shared.debugState), key: \(NSApp.keyWindow?.identifier?.rawValue ?? "other")\n".utf8))
+        } else if argument.hasPrefix("preview:") {
+            // preview:<IslandPreview>, as the Show button in Settings.
+            if let scenario = IslandPreview(rawValue: String(argument.dropFirst(8))) { TransferPopup.shared.preview(scenario) }
+        } else if argument.hasPrefix("press:") {
+            // press:<right>:<bottom>: a click on the island that many points from
+            // its corner, without moving the pointer.
+            let n = argument.split(separator: ":").dropFirst().compactMap { Double($0) }
+            guard n.count == 2, let panel = TransferPopup.shared.debugPanel else { return }
+            let point = CGPoint(x: panel.frame.width / 2 + IslandSettings.shared.width / 2 - n[0], y: panel.frame.height - n[1])
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+                panel.sendEvent(event)
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        } else if argument.hasPrefix("look:") {
+            // look:<width>:<glass|darkGlass|black>
+            let parts = argument.split(separator: ":").map(String.init)
+            guard parts.count == 3, let width = Double(parts[1]) else { return }
+            IslandSettings.shared.width = width
+            IslandSettings.shared.background = .init(rawValue: parts[2]) ?? .glass
+            TransferPopup.shared.settingsChanged(showing: .incomingFile)
         } else if argument == "clear" {
             ShelfStore.shared.clear()
         } else if argument.hasPrefix("mouse:") {

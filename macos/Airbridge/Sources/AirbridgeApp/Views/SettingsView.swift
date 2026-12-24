@@ -56,6 +56,7 @@ struct SettingsView: View {
             headphoneSection
             notificationsSection
             quickDropSection
+            IslandSettingsSection()
             fileTransferSection
             if diagnosticsUnlocked {
                 diagnosticsSection

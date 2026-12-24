@@ -59,6 +59,19 @@ enum DebugSnapshot {
             if let main = mainWindow() { await capture(main.attachedSheet ?? main, name: String(target.dropFirst(5))) }
             return
         }
+        // "scroll:<0…1>": scrolls the main window's tallest scroll view.
+        if target.hasPrefix("scroll:"), let fraction = Double(target.dropFirst(7)) {
+            func scrollViews(_ view: NSView) -> [NSScrollView] {
+                (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+            }
+            let all = mainWindow()?.contentView.map(scrollViews) ?? []
+            guard let scroll = all.max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+                  let document = scroll.documentView else { return }
+            let y = (document.frame.height - scroll.contentView.bounds.height) * fraction
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: document.isFlipped ? y : document.frame.height - y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return
+        }
         // "action:gallery-open" — runs a debug action without capturing.
         if target.hasPrefix("action:") {
             NotificationCenter.default.post(name: .airbridgeDebugAction, object: String(target.dropFirst(7)))

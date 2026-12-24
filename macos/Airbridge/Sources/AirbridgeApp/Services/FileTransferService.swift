@@ -1144,9 +1144,10 @@ final class FileTransferService: MessageHandler {
     /// A received file stays on the island for a moment, then both are cleared.
     private func showReceiveResult() async {
         // Long enough to reach the Open button; the island leaves on its own after.
-        TransferPopup.shared.hide(delay: 5.0)
+        let hold = IslandSettings.shared.displayTime
+        TransferPopup.shared.hide(delay: hold)
         let claim = islandClaim
-        try? await Task.sleep(nanoseconds: 5_500_000_000)
+        try? await Task.sleep(for: .seconds(hold + 0.5))
         clearResult(of: claim)
     }
 

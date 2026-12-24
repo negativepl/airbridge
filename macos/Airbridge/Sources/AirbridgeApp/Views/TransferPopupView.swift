@@ -35,6 +35,8 @@ final class TransferPopupPresentation {
     /// reset their state right before asking it to hide, and the content
     /// must not swap to the idle one while it goes back into the notch.
     var holdsState: Bool = false
+    /// Made-up content shown from Settings. Anything real outranks it.
+    var preview: TransferPopupState?
     #if DEBUG
     /// What the view shows, for `IslandDebugRecorder`'s `state`.
     @ObservationIgnored var debugState = ""
@@ -167,6 +169,29 @@ struct IslandShape: Shape {
                       control1: CGPoint(x: tr.x, y: tr.y + e * k), control2: CGPoint(x: tr.x + e * k, y: tr.y))
         ears.closeSubpath()
         return Path(body.cgPath.union(ears.cgPath))
+    }
+}
+
+/// The black over the island's glass, fading from the notch downwards. The
+/// fade has no edge: like the G2 corners, it leaves the solid black and
+/// reaches the bottom with no jump in slope or curvature. A plain gradient
+/// changes slope at its stops, and the eye reads that as a line.
+enum IslandVeil {
+    /// Enough straight pieces that their joints cannot be seen.
+    private static let pieces = 24
+
+    /// 0 → 1 with zero first and second derivatives at both ends.
+    static func ease(_ t: Double) -> Double {
+        let t = min(max(t, 0), 1)
+        return t * t * t * (t * (t * 6 - 15) + 10)
+    }
+
+    /// Black down to `solid`, then easing to the `bottom` opacity at the bottom edge.
+    static func stops(solid: Double, bottom: Double) -> [Gradient.Stop] {
+        [.init(color: .black, location: 0)] + (0...pieces).map { i in
+            let t = Double(i) / Double(pieces)
+            return .init(color: .black.opacity(1 - (1 - bottom) * ease(t)), location: solid + (1 - solid) * t)
+        }
     }
 }
 
@@ -324,10 +349,10 @@ struct TransferPopupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The island at its widest. Whatever reaches past the notch covers the
-    /// menu bar (the icons on one side, the app's menus on the other), so
-    /// this is as narrow as a glyph, a file name and two buttons allow, and
-    /// four thumbnails on the shelf.
-    static let fullSize = CGSize(width: 360, height: 122)
+    /// menu bar (the icons on one side, the app's menus on the other), so by
+    /// default this is as narrow as a glyph, a file name and two buttons
+    /// allow, and four thumbnails on the shelf.
+    static var fullSize: CGSize { CGSize(width: IslandSettings.shared.width, height: 122) }
 
     /// The island morphs: each state gets its own size, up to `fullSize`.
     /// Compact for a notice, full for anything with buttons or a progress
@@ -377,6 +402,14 @@ struct TransferPopupView: View {
     /// it showed when it was asked to go (see `holdsState`).
     private var state: TransferPopupState {
         presentation.holdsState ? (heldState ?? liveState) : liveState
+    }
+
+    /// What is showing is made up (see `TransferPopup.preview`).
+    private var isPreviewing: Bool { presentation.preview.map { $0 == state } ?? false }
+
+    /// A preview leaves on its own whatever it shows: nothing waits for it.
+    private func leavesOnItsOwn(_ state: TransferPopupState) -> Bool {
+        state.autoHides || presentation.preview == state
     }
 
     private var liveState: TransferPopupState {
@@ -447,6 +480,9 @@ struct TransferPopupView: View {
         if connectionService.headphonePromptVisible {
             return .headphonePrompt
         }
+        if let preview = presentation.preview {
+            return preview
+        }
         // Nothing active → idle drop zone
         return .idle(connected: connectionService.isConnected)
     }
@@ -477,27 +513,20 @@ struct TransferPopupView: View {
     private var openness: CGFloat { presentation.isPresented || reduceMotion ? 1 : 0 }
 
     /// The island's one surface, in every state: Liquid Glass under a black
-    /// veil that is opaque at the notch (so the top is one with it) and thins
-    /// out toward the bottom edge, where the desktop shows through.
+    /// veil that is opaque at the notch (so the top is one with it) and clears
+    /// in one curve toward the bottom edge, where the desktop shows through.
     private var glassShell: some View {
         GeometryReader { geo in
             let h = max(geo.size.height, 1)
-            // Opaque only as far as the notch itself; the veil has thinned
-            // by the time the pill (and its buttons) starts, 16 pt lower.
+            // Opaque only as far as the notch itself.
             let solid = min(0.8, max(notchInset, 8) / h)
-            let thinned = min(0.9, solid + Self.pillInset / h)
             let shell = IslandOutline(openness: openness, restSize: presentation.restSize)
             ZStack {
                 Color.clear
                     .glassEffect(.regular, in: shell)
                 Rectangle().fill(
                     LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: solid),
-                            .init(color: .black.opacity(0.62), location: thinned),
-                            .init(color: .black.opacity(0.18), location: 1),
-                        ],
+                        stops: IslandVeil.stops(solid: solid, bottom: IslandSettings.shared.background.bottomVeil),
                         startPoint: .top, endPoint: .bottom
                     )
                 )
@@ -691,6 +720,7 @@ struct TransferPopupView: View {
         // renderować się w ciemnym schemacie niezależnie od motywu systemu —
         // inaczej na jasnym motywie glass robi się mleczny, a tekst czarny.
         .environment(\.colorScheme, .dark)
+        .environment(\.isIslandPreview, isPreviewing)
         // Closed, the shell is black on the black notch (or has no height), so
         // only Reduce Motion fades.
         .opacity(reduceMotion && !presentation.isPresented ? 0 : 1)
@@ -723,7 +753,7 @@ struct TransferPopupView: View {
             withAnimation(reduceMotion ? IslandMotion.fade : IslandMotion.open) { presentation.isPresented = true }
             heldState = liveState
             // Idle auto-hide countdown (also for a clipboard receipt)
-            if state.autoHides {
+            if leavesOnItsOwn(state) {
                 TransferPopup.shared.resetIdleAutoHideTimer()
             } else {
                 TransferPopup.shared.cancelIdleAutoHide()
@@ -741,7 +771,7 @@ struct TransferPopupView: View {
             // Any activity (incoming offer, waiting, transferring, etc.)
             // cancels the idle auto-hide. Returning to idle, or showing a
             // clipboard receipt, (re)starts it — a receipt never holds the island.
-            if newState.autoHides {
+            if leavesOnItsOwn(newState) {
                 if isTargeted {
                     TransferPopup.shared.cancelIdleAutoHide()
                 } else {
@@ -753,13 +783,15 @@ struct TransferPopupView: View {
         }
         .onChange(of: liveState) { _, newState in
             if !presentation.holdsState { heldState = newState }
+            // Something real took over: the preview must not come back after it.
+            if let preview = presentation.preview, newState != preview { TransferPopup.shared.endPreview() }
         }
         .onChange(of: presentation.isExiting) { _, exiting in
             // Turned around on its way out: what it shows now decides again
             // whether it may leave on its own.
             guard !exiting else { return }
             heldState = liveState
-            if state.autoHides {
+            if leavesOnItsOwn(state) {
                 TransferPopup.shared.resetIdleAutoHideTimer()
             } else {
                 TransferPopup.shared.cancelIdleAutoHide()
@@ -771,7 +803,7 @@ struct TransferPopupView: View {
             // When the drag leaves, restart the countdown (if still idle).
             if targeted {
                 TransferPopup.shared.cancelIdleAutoHide()
-            } else if state.autoHides {
+            } else if leavesOnItsOwn(state) {
                 TransferPopup.shared.resetIdleAutoHideTimer()
             }
         }
@@ -941,7 +973,7 @@ struct TransferPopupView: View {
     /// "Sending" — or "Sending 2 of 3" while a batch is on the wire.
     private func transferCaption(isReceiving: Bool) -> String {
         if isReceiving { return L10n.isPL ? "Odbieram" : "Receiving" }
-        let count = fileTransferService.batchCount
+        let count = isPreviewing ? 0 : fileTransferService.batchCount
         let position = fileTransferService.batchPosition
         guard count > 1, position > 0 else { return L10n.isPL ? "Wysyłam" : "Sending" }
         return L10n.isPL ? "Wysyłam \(position) z \(count)" : "Sending \(position) of \(count)"
@@ -969,7 +1001,8 @@ struct TransferPopupView: View {
     /// the ring and the name persist; only the glyph, caption and trailing
     /// slot change.
     private func transferLane(phase: TransferPhase, name: String, progress: Double, isReceiving: Bool) -> some View {
-        let received = phase == .done && isReceiving ? fileTransferService.lastReceivedFileURL : nil
+        let received = phase == .done && isReceiving && !isPreviewing ? fileTransferService.lastReceivedFileURL : nil
+        let hasFile = received != nil || (phase == .done && isReceiving && isPreviewing)
         return islandRow {
             TransferRing(phase: phase, progress: progress, isReceiving: isReceiving)
         } texts: {
@@ -1011,7 +1044,7 @@ struct TransferPopupView: View {
                         // The ring carries the motion.
                         .transition(slot)
                 case .done:
-                    if received != nil {
+                    if hasFile {
                         // Show in Finder (selected) beside Open: opening a
                         // photo starts Preview, which is not always wanted.
                         HStack(spacing: 10) {
@@ -1038,14 +1071,14 @@ struct TransferPopupView: View {
             return L10n.isPL ? "Czekam na akceptację…" : "Waiting for acceptance…"
         case .moving:
             let base = transferCaption(isReceiving: isReceiving)
-            let eta = fileTransferService.transferEta
+            let eta = isPreviewing ? 8 : fileTransferService.transferEta
             guard eta > 0 else { return base }
             // Whole minutes, rounded up: seconds of a long wait are noise.
             let left = eta > 60 ? "\((eta + 59) / 60) min" : "\(eta) s"
             return L10n.isPL ? "\(base), zostało \(left)" : "\(base), \(left) left"
         case .done:
             if isReceiving { return L10n.isPL ? "Plik odebrany" : "File received" }
-            return fileTransferService.batchCount > 1
+            return fileTransferService.batchCount > 1 && !isPreviewing
                 ? (L10n.isPL ? "Pliki wysłane" : "Files sent")
                 : (L10n.isPL ? "Plik wysłany" : "File sent")
         }
@@ -1249,11 +1282,13 @@ struct IslandIconButton: View {
     var selected: Bool = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isIslandPreview) private var isPreview
 
     @State private var pressed = false
 
     var body: some View {
-        Button(action: action) {
+        // In a preview there is nothing to accept, answer or open.
+        Button { if isPreview { TransferPopup.shared.hide(delay: 0) } else { action() } } label: {
             Image(systemName: systemName)
                 .font(.system(size: size * 15 / 36, weight: .bold))
                 .foregroundStyle(selected ? Color.accentColor : (prominent || tint != nil ? Color.white : Color.primary))
@@ -1440,7 +1475,7 @@ final class TransferPopup {
     #endif
     private weak var clipboardService: ClipboardService?
     private var idleAutoHideTimer: Timer?
-    private let idleAutoHideDelay: TimeInterval = 5.0
+    private var previewTask: Task<Void, Never>?
     private var escapeMonitor: Any?
     /// Open or closed, and what is showing. Persists across show/hide; the
     /// motion itself runs inside the view, the window never moves.
@@ -1512,6 +1547,61 @@ final class TransferPopup {
         show(on: NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) })
     }
 
+    // MARK: Preview (Settings › Island)
+
+    /// Nothing real is on the island or about to be: a preview may show.
+    var canPreview: Bool {
+        guard let connectionService, let fileTransferService, let clipboardService else { return false }
+        let transfers = fileTransferService
+        return connectionService.incomingCall == nil && connectionService.activeCall == nil
+            && !connectionService.headphonePromptVisible && clipboardService.incomingPreview == nil
+            && !transfers.hasIncomingOffer && !transfers.isWaitingForAccept && !transfers.isAwaitingAcceptedTransfer
+            && !transfers.isRejected && !transfers.isFailed && transfers.fileTransferProgress == 0
+            && transfers.pendingCapture == nil
+    }
+
+    /// Shows a situation on the island, on the screen Settings is on. Only the
+    /// picture: no service is touched, and anything real takes over at once.
+    func preview(_ scenario: IslandPreview) {
+        guard canPreview else { return }
+        endPreview()
+        let screen = NSApp.keyWindow?.screen
+        let steps = scenario.steps()
+        guard let first = steps.first else {
+            showShelf(on: screen, tab: .files)
+            return
+        }
+        show(on: screen, preview: first.state)
+        presentation.isShelfOpen = false
+        // The same situation again is no change of state: start its time over here.
+        resetIdleAutoHideTimer()
+        previewTask = Task { [weak self] in
+            for (step, next) in zip(steps, steps.dropFirst()) {
+                try? await Task.sleep(for: .seconds(step.seconds))
+                guard let self, !Task.isCancelled, !self.presentation.holdsState else { return }
+                self.presentation.preview = next.state
+            }
+        }
+    }
+
+    func endPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        presentation.preview = nil
+    }
+
+    /// The island's settings changed: what is up takes them on, and with
+    /// nothing up the chosen situation shows what the change does.
+    func settingsChanged(showing scenario: IslandPreview) {
+        if isVisible, !presentation.isExiting, let panel, let screen = panel.screen {
+            let (x, y, width, height) = computeLayout(screen: screen)
+            panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+            restartIdleAutoHide()
+        } else {
+            preview(scenario)
+        }
+    }
+
     /// Switches the open shelf between the files and the clipboard.
     func showShelfTab(_ tab: ShelfTab) {
         guard isShelfOpen, ClipboardHistory.isEnabled || tab == .files, presentation.shelfTab != tab else { return }
@@ -1528,13 +1618,17 @@ final class TransferPopup {
     /// Show the popup. Safe to call repeatedly — while it is up this is a
     /// no-op (SwiftUI handles state transitions internally from the observed
     /// services), and while it is leaving it comes back.
-    func show(on preferredScreen: NSScreen? = nil, growingFrom origin: CGSize? = nil, asShelf: Bool = false) {
+    func show(on preferredScreen: NSScreen? = nil, growingFrom origin: CGSize? = nil, asShelf: Bool = false,
+              preview: TransferPopupState? = nil) {
         if isVisible {
-            guard presentation.holdsState else { return }
+            guard presentation.holdsState else {
+                if let preview { presentation.preview = preview }
+                return
+            }
             if let preferredScreen, preferredScreen != panel?.screen {
                 finishHiding()
             } else {
-                turnAround(asShelf: asShelf)
+                turnAround(asShelf: asShelf, preview: preview)
                 return
             }
         }
@@ -1598,10 +1692,12 @@ final class TransferPopup {
         presentation.holdsState = false
         presentation.isDropTargeted = false
         presentation.isShelfOpen = false
+        presentation.preview = preview
         window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         window.alphaValue = 1
         window.orderFrontRegardless()
-        window.makeKey()
+        // A preview leaves the keyboard to Settings (its slider takes arrows).
+        if preview == nil { window.makeKey() }
 
         self.panel = window
         watchEscape()
@@ -1629,16 +1725,17 @@ final class TransferPopup {
     }
 
     /// Asked for again while it was leaving: it opens from where it is.
-    private func turnAround(asShelf: Bool) {
+    private func turnAround(asShelf: Bool, preview: TransferPopupState?) {
         turnarounds += 1
         hideCalloffs += 1
         wasDismissed = false
         presentation.holdsState = false
         // Set once: off and on again would flash the idle state's content.
         if presentation.isShelfOpen != asShelf { presentation.isShelfOpen = asShelf }
+        if preview == nil { endPreview() } else { presentation.preview = preview }
         presentation.isDropTargeted = false
         panel?.ignoresMouseEvents = false
-        panel?.makeKey()
+        if preview == nil { panel?.makeKey() }
         watchEscape()
         resetIdleAutoHideTimer()
         guard presentation.isExiting else { return }
@@ -1656,13 +1753,14 @@ final class TransferPopup {
         panel = nil
         isVisible = false
         presentation.isShelfOpen = false
+        endPreview()
     }
 
     /// Reset the idle auto-hide countdown. Called while the popup is in the
     /// idle state; transfer states suppress auto-hide via cancelIdleAutoHide().
     func resetIdleAutoHideTimer() {
         idleAutoHideTimer?.invalidate()
-        idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: idleAutoHideDelay, repeats: false) { [weak self] _ in
+        idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: IslandSettings.shared.displayTime, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
                 // Not forced: an offer or the shelf may have just come up.
                 self?.hide(delay: 0)
