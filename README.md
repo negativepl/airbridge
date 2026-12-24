@@ -90,7 +90,7 @@ On Macs with a notch, AirBridge uses the area around it as an island. Transfers 
 - **File shelf:** clicking the left side of the notch opens a shelf for files to send to the phone. Files can be dragged onto it.
 - **Clipboard history:** clicking the right side opens recent clipboard entries from both devices, marked with where each came from.
 - **Basket:** shaking a dragged file anywhere on screen opens a small basket that holds it for the shelf.
-- **Quick Drop:** a global shortcut (`⌃⌥⌘A` by default) opens the shelf from anywhere, or a drop zone when the shelf is turned off. It needs the Accessibility permission, granted from Settings.
+- **Quick Drop:** a global shortcut (`⌃⌥⌘A` by default) opens the shelf from anywhere, or a drop zone when the shelf is turned off.
 
 On Macs without a notch, the island appears at the top edge of the screen. The shelf and the basket can be turned off in Settings.
 
@@ -224,11 +224,12 @@ The command prints `Success` when the app is installed. Use the same command to 
 | Device | OS |
 |---|---|
 | Samsung Galaxy Z Fold7 | One UI 9 (Android 17), One UI 8.5 (Android 16) |
-| Google Pixel 11 Pro | Android 17 |
+| Google Pixel 11 Pro | Android 17, Android 18 (Developer Preview) |
 | OPPO Find X9 Ultra | ColorOS 16 (Android 16) |
 | OPPO Find N6 | ColorOS 16 (Android 16) |
 | MacBook Pro 16″ (M1 Max) | macOS 26 (Tahoe), macOS 27 (beta) |
 | MacBook Pro 16″ (M4 Max) | macOS 26 (Tahoe) |
+| MacBook Pro 16″ (M5 Max) | macOS 27.3.1 |
 
 Other recent Android phones and Apple Silicon Macs should work as well.
 

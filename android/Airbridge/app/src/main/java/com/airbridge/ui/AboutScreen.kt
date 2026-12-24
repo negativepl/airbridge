@@ -154,8 +154,8 @@ private fun AboutContent(modifier: Modifier = Modifier, topInset: Dp = 0.dp) {
                 // each model listed with the job it does around here.
                 val team = listOf(
                     Triple("Claude Fable 5.2", R.string.about_role_manager, null),
-                    Triple("Claude Opus 5.5", R.string.about_role_foreman, null),
-                    Triple("Claude Sonnet 5.5", R.string.about_role_engineer, null),
+                    Triple("Claude Opus 5.6", R.string.about_role_foreman, null),
+                    Triple("Claude Sonnet 5.6", R.string.about_role_engineer, null),
                     Triple("Claude Haiku 5.5", R.string.about_role_intern, null)
                 )
                 team.forEach { (name, roleRes, noteRes) ->
