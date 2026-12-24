@@ -907,6 +907,12 @@ final class ConnectionService {
             // pairing with a fresh token.
             phase = .listening
             statusMessage = L10n.isPL ? "Parowanie odrzucone: nieprawidłowy token" : "Pairing rejected: invalid token"
+            // Without an answer the phone could only wait and guess.
+            Task {
+                try? await server.sendTo(
+                    .pairResponse(deviceName: "", publicKey: "", accepted: false, mirrorPort: nil),
+                    connectionId: connectionId)
+            }
             return
         }
 

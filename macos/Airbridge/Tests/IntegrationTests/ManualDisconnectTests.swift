@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import Networking
+import Protocol
 @testable import AirbridgeApp
 
 /// Disconnect on the Mac keeps the phone away until the user reconnects.
@@ -87,6 +88,46 @@ struct ManualDisconnectTests {
         connection.disconnect()
         #expect(connection.incomingCall == nil)
         #expect(connection.phase == .disconnected)
+    }
+
+    @Test("A code that is no longer valid is answered, not ignored")
+    func rejectedCode() async throws {
+        let connection = try await makeConnection()
+        let port = try #require(await connection.server.actualPort)
+        await connection.server.setCallbacks(
+            onMessage: { message, id in
+                guard case .pairRequest(let name, let key, let token) = message else { return }
+                Task { @MainActor in connection.handlePairRequest(deviceName: name, publicKey: key, token: token, from: id) }
+            },
+            onClientConnected: { _ in },
+            onClientDisconnected: { _ in })
+
+        let session = URLSession(configuration: .ephemeral, delegate: TrustAllDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let task = session.webSocketTask(with: try #require(URL(string: "wss://127.0.0.1:\(port)/")))
+        task.resume()
+        let request = Message.pairRequest(deviceName: "Phone", publicKey: "k", pairingToken: "stale")
+        try await task.send(.string(String(decoding: JSONEncoder().encode(request), as: UTF8.self)))
+
+        let answer = try await withThrowingTaskGroup(of: Message?.self) { group in
+            group.addTask {
+                while true {
+                    guard case .string(let text) = try await task.receive() else { continue }
+                    let message = try JSONDecoder().decode(Message.self, from: Data(text.utf8))
+                    if case .pairResponse = message { return message }
+                }
+            }
+            group.addTask { try await Task.sleep(for: .seconds(5)); return nil }
+            defer { group.cancelAll() }
+            return try await group.next() ?? nil
+        }
+        guard case .pairResponse(_, _, let accepted, _) = answer else {
+            Issue.record("no answer")
+            return
+        }
+        #expect(!accepted)
+        #expect(!connection.isConnected)
+        await connection.stopServer()
     }
 
     private func canConnect(_ port: UInt16) async -> Bool {
