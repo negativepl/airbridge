@@ -25,10 +25,12 @@ struct SettingsView: View {
     @AppStorage("downloadFolder") private var downloadFolder = FileTransferService.defaultDownloadFolder
     @State private var showPairing = false
     @State private var showNotificationApps = false
-    @State private var isRecordingShortcut = false
-    @State private var shortcutDisplay: String = GlobalHotkeyService.currentShortcutDisplay()
+    /// The shortcut being recorded, one at a time.
+    @State private var recordedShortcut: GlobalHotkeyService.Action?
     @State private var shortcutMonitor: Any?
-    @State private var shortcutRefused = false
+    @State private var refusedShortcut: GlobalHotkeyService.Action?
+    /// The shortcuts live in the defaults: this redraws their rows.
+    @State private var shortcutRevision = 0
     @State private var host = HostWindow()
     @State private var launchAtLoginError: String?
 
@@ -56,6 +58,7 @@ struct SettingsView: View {
             PhoneAccessoriesSection(connectionService: connectionService)
             headphoneSection
             notificationsSection
+            clipboardSection
             quickDropSection
             IslandSettingsSection()
             fileTransferSection
@@ -71,8 +74,7 @@ struct SettingsView: View {
         .onDisappear {
             // Leaving the view mid-recording must always remove the local
             // NSEvent monitor, or it would keep intercepting key events.
-            isRecordingShortcut = false
-            stopRecordingShortcut()
+            endRecordingShortcut()
         }
         .onChange(of: connectionService.pairingRevision) { _, _ in
             pairingService.refreshPairedDevices()
@@ -217,7 +219,6 @@ struct SettingsView: View {
                 }
             ))
             Toggle(L10n.isPL ? "Dźwięk po odebraniu" : "Sound on receive", isOn: $playSound)
-            Toggle(L10n.clipboardReceiptSetting, isOn: $clipboardReceipt)
             Picker(L10n.linkBrowserSetting, selection: $linkBrowser) {
                 Text(L10n.linkBrowserInUse).tag(BrowserPicker.inUse)
                 Text(L10n.linkBrowserSystemDefault).tag(BrowserPicker.systemDefault)
@@ -289,6 +290,53 @@ struct SettingsView: View {
         }
     }
 
+    private var clipboardSection: some View {
+        Section {
+            shortcutRow(L10n.phonePasteShortcut,
+                        caption: PermissionCenter.shared.allowsControl ? nil : L10n.phonePasteCopiesOnly,
+                        for: .phonePaste)
+            Toggle(L10n.clipboardReceiptSetting, isOn: $clipboardReceipt)
+        } header: {
+            sectionHeader(L10n.clipboardSection, L10n.clipboardSectionFooter)
+        }
+    }
+
+    /// A shortcut with its buttons, and under it why a new one was refused.
+    @ViewBuilder
+    private func shortcutRow(_ title: String, caption: String? = nil, for action: GlobalHotkeyService.Action) -> some View {
+        let isRecording = recordedShortcut == action
+        LabeledContent {
+            HStack(spacing: 10) {
+                if isRecording {
+                    Text(L10n.pressNewShortcut).foregroundStyle(.secondary)
+                } else {
+                    Text(GlobalHotkeyService.display(action)).monospaced()
+                }
+                Button(isRecording ? (L10n.isPL ? "Anuluj" : "Cancel") : L10n.change) {
+                    if isRecording { endRecordingShortcut() } else { startRecordingShortcut(action) }
+                }
+                if action.isCustom {
+                    Button(L10n.resetToDefault) {
+                        endRecordingShortcut()
+                        refusedShortcut = hotkeyService.resetToDefault(action) ? nil : action
+                        shortcutRevision += 1
+                    }
+                }
+            }
+            .id(shortcutRevision)
+        } label: {
+            Text(title)
+            if let caption { Text(caption) }
+        }
+        // Two actions on the same keys: only from a shortcut saved before the
+        // second action existed.
+        if refusedShortcut == action || GlobalHotkeyService.isTaken(action.shortcut, by: action) {
+            Text(L10n.isPL ? "Ten skrót jest już używany przez AirBridge, system lub inną aplikację. Wybierz inny."
+                           : "This shortcut is already used by AirBridge, the system or another app. Choose a different one.")
+                .foregroundStyle(.red)
+        }
+    }
+
     private var quickDropSection: some View {
         Section {
             Toggle(L10n.shelfSetting, isOn: $shelfEnabled)
@@ -318,34 +366,7 @@ struct SettingsView: View {
             .onChange(of: basketEnabled) { _, enabled in
                 if !enabled { IslandBasket.shared.hide() }
             }
-            LabeledContent(L10n.isPL ? "Skrót" : "Shortcut") {
-                HStack(spacing: 10) {
-                    if isRecordingShortcut {
-                        Text(L10n.pressNewShortcut)
-                            .foregroundStyle(.secondary)
-                            .onAppear { startRecordingShortcut() }
-                    } else {
-                        Text(shortcutDisplay).monospaced()
-                    }
-                    Button(isRecordingShortcut ? (L10n.isPL ? "Anuluj" : "Cancel") : L10n.change) {
-                        isRecordingShortcut.toggle()
-                        if !isRecordingShortcut { stopRecordingShortcut() }
-                    }
-                    if UserDefaults.standard.integer(forKey: "dropZoneShortcutModifiers") != 0 {
-                        Button(L10n.resetToDefault) {
-                            endRecordingShortcut()
-                            hotkeyService.resetToDefault()
-                            shortcutRefused = false
-                            shortcutDisplay = GlobalHotkeyService.currentShortcutDisplay()
-                        }
-                    }
-                }
-            }
-            if shortcutRefused {
-                Text(L10n.isPL ? "Ten skrót jest już używany przez system lub inną aplikację. Wybierz inny."
-                               : "This shortcut is already used by the system or another app. Choose a different one.")
-                    .foregroundStyle(.red)
-            }
+            shortcutRow(L10n.isPL ? "Skrót" : "Shortcut", for: .quickDrop)
         } header: {
             sectionHeader(L10n.quickDropShortcut, L10n.shelfSettingFooter)
         }
@@ -415,9 +436,11 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url { downloadFolder = url.path }
     }
 
-    private func startRecordingShortcut() {
-        shortcutRefused = false
-        // Otherwise pressing the current shortcut would run it.
+    private func startRecordingShortcut(_ action: GlobalHotkeyService.Action) {
+        endRecordingShortcut()
+        recordedShortcut = action
+        refusedShortcut = nil
+        // Otherwise pressing a current shortcut would run it.
         hotkeyService.stop()
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -431,25 +454,19 @@ struct SettingsView: View {
                 if modifiers.contains(.command) { endRecordingShortcut() }
                 return event
             }
-            shortcutRefused = !hotkeyService.change(keyCode: event.keyCode, modifiers: modifiers)
-            shortcutDisplay = GlobalHotkeyService.currentShortcutDisplay()
+            if !hotkeyService.change(action, keyCode: event.keyCode, modifiers: modifiers) { refusedShortcut = action }
             endRecordingShortcut()
             return nil
         }
     }
 
     private func endRecordingShortcut() {
-        isRecordingShortcut = false
-        stopRecordingShortcut()
-    }
-
-    private func stopRecordingShortcut() {
-        if let monitor = shortcutMonitor {
-            NSEvent.removeMonitor(monitor)
-            shortcutMonitor = nil
-            // The saved shortcut: the new one, or the old one after a cancel.
-            hotkeyService.start()
-        }
+        recordedShortcut = nil
+        guard let monitor = shortcutMonitor else { return }
+        NSEvent.removeMonitor(monitor)
+        shortcutMonitor = nil
+        // The saved shortcuts: the new one, or the old one after a cancel.
+        hotkeyService.start()
     }
 }
 

@@ -1354,6 +1354,8 @@ extension FileTransferService {
             batchPosition = 10
             transferEta = 95
             fileTransferProgress = 0.64
+        case _ where kind.hasPrefix("pull:"):
+            TransferPopup.shared.show(preview: .clipboardFailed(ClipboardPullFailure(status: String(kind.dropFirst(5)))))
         case "waiting":
             TransferPopup.shared.show()
             fileTransferFileName = "Lisbon Weekend Final Cut 2026.mov"

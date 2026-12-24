@@ -142,7 +142,7 @@ When a call rings on the phone, the Mac shows the caller with Answer and Decline
 
 ### Clipboard and links
 
-Text copied on the Mac is placed on the phone's clipboard automatically, as plain text. Android does not let background apps read the clipboard, so text goes from the phone to the Mac with Send to Mac in the text-selection menu of any app, or with the Send clipboard action in the app, widget and Quick Settings tile. The phone keeps a history of sent and received clipboard text.
+Text copied on the Mac is placed on the phone's clipboard automatically, as plain text. Android does not let background apps read the clipboard, so the Mac asks for it when you paste: copy a text on the phone, press `⌃⌥⌘V` on the Mac, and it appears at the cursor. The phone has to be unlocked, AirBridge needs Display over other apps on the phone, and pasting needs the Accessibility permission on the Mac; without that the text is only copied. Text can also be sent from the phone with Send to Mac in the text-selection menu, the Share sheet, or the Send clipboard action in the app, widget and Quick Settings tile. The phone keeps a history of sent and received clipboard text.
 
 Links shared to AirBridge from any Android app open on the Mac straight away, in the browser you are using at that moment. Settings can pin this to the default browser or a specific one.
 
@@ -164,7 +164,7 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
 ### Settings and integration
 
 - Devices on the same Wi-Fi find each other automatically over Bonjour.
-- **macOS:** menu bar item, Launch at Login, and settings for the shortcut, download folder, sounds, the island and headphones.
+- **macOS:** menu bar item, Launch at Login, and settings for the shortcuts, download folder, sounds, the island and headphones.
 - **Android:** a Share sheet target, home screen widgets, Quick Settings tiles (send clipboard, file or photo, scan, Mac screen), guided setup for permissions and pairing, and dynamic colour.
 - English and Polish, following the system language.
 

@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import com.airbridge.clipboard.ClipboardHistory
+import com.airbridge.clipboard.ClipboardRead
+import com.airbridge.clipboard.ClipboardReader
 import com.airbridge.clipboard.ClipboardSource
 import com.airbridge.clipboard.ClipboardSync
 import com.airbridge.discovery.NsdDiscovery
@@ -264,12 +266,7 @@ class AirbridgeService : Service() {
                 Log.d(TAG, "Sent link to open on the Mac")
                 return
             }
-            // One timestamp ties the activity row to its text, which stays in memory only.
-            val now = System.currentTimeMillis()
-            ClipboardHistory.add(data, ClipboardSource.PHONE, now)
-            addActivity(svc.applicationContext, ActivityItem("clipboard_sent", "", now))
-            svc.statsStore.recordClipboardSync()
-            Log.d(TAG, "Sent clipboard to Mac (${data.length} chars)")
+            svc.recordClipboardSent(data)
         }
 
         fun sendPing() {
@@ -429,6 +426,7 @@ class AirbridgeService : Service() {
 
     private lateinit var webSocketClient: WebSocketClient
     private lateinit var clipboardSync: ClipboardSync
+    private val clipboardReader by lazy { ClipboardReader(this) }
     private lateinit var nsdDiscovery: NsdDiscovery
     private lateinit var networkMonitor: NetworkMonitor
 
@@ -1241,6 +1239,7 @@ class AirbridgeService : Service() {
         // - Mac → Phone: WebSocket message → clipboardSync.setClipboard()
         // - Phone → Mac: "Send to Mac" text selection menu (SendToMacActivity)
         //                + "Send clipboard" button in UI (AirbridgeService.sendClipboardToMac)
+        //                + the Mac asking for it (answerClipboardRequest)
     }
 
     private fun sha256(input: String): String {
@@ -2202,6 +2201,7 @@ class AirbridgeService : Service() {
                 }
             }
             is Message.CaptureRequest -> openCapture(message.requestId, message.scan)
+            is Message.ClipboardRequest -> serviceScope.launch { answerClipboardRequest(message.requestId) }
             is Message.CallAction -> {
                 val ok = com.airbridge.notification.CallNotifications.perform(message.callId, message.answer)
                 Log.i(TAG, "Call ${if (message.answer) "answer" else "decline"} from the Mac: ok=$ok")
@@ -2764,6 +2764,25 @@ class AirbridgeService : Service() {
      * other apps" access the app already asks for; if the screen still did not
      * come up (access withdrawn, phone locked), a notification offers it instead.
      */
+    /** The Mac asks for the clipboard: what [ClipboardReader] can get, or why it cannot. */
+    private suspend fun answerClipboardRequest(requestId: String) {
+        val read = clipboardReader.read()
+        val clip = read as? ClipboardRead.Text
+        Log.i(TAG, "Clipboard asked for by the Mac: ${read.wire}")
+        webSocketClient.send(Message.ClipboardResponse(requestId, read.wire, clip?.text, clip?.sensitive == true))
+        if (clip != null) recordClipboardSent(clip.text, keepText = !clip.sensitive)
+    }
+
+    /** [keepText] false: a password counts as sent, but its text is not kept in the history. */
+    private fun recordClipboardSent(text: String, keepText: Boolean = true) {
+        // One timestamp ties the activity row to its text, which stays in memory only.
+        val now = System.currentTimeMillis()
+        if (keepText) ClipboardHistory.add(text, ClipboardSource.PHONE, now)
+        addActivity(applicationContext, ActivityItem("clipboard_sent", "", now))
+        statsStore.recordClipboardSync()
+        Log.d(TAG, "Sent clipboard to Mac (${text.length} chars)")
+    }
+
     private fun openCapture(requestId: String, scan: Boolean) {
         // Neither path can reach the user: say so at once, so the Mac stops
         // waiting instead of showing a request that never arrives. The Mac

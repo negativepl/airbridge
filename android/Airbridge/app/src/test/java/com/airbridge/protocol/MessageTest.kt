@@ -37,6 +37,21 @@ class MessageTest {
     }
 
     @Test
+    fun `clipboard request and response round trip`() {
+        val request = Message.fromJson("""{"type":"clipboard_request","request_id":"r1"}""")
+        assertEquals(Message.ClipboardRequest("r1"), request)
+
+        val text = Message.ClipboardResponse("r1", "ok", text = "Zażółć", sensitive = true)
+        assertEquals(text, Message.fromJson(text.toJson()))
+
+        // Without a text neither field is sent, so none can be read as an empty clip.
+        val locked = JSONObject(Message.ClipboardResponse("r1", "locked").toJson())
+        assertEquals("locked", locked.getString("status"))
+        assertFalse(locked.has("text"))
+        assertFalse(locked.has("sensitive"))
+    }
+
+    @Test
     fun `clipboard update carries the open flag only when set`() {
         val link = JSONObject(Message.ClipboardUpdate("s", ContentType.PLAIN_TEXT, "https://x.pl", 1L, open = true).toJson())
         assertEquals(true, link.getBoolean("open"))

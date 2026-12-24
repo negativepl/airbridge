@@ -137,6 +137,12 @@ public enum Message: Equatable, Sendable {
     case captureRequest(requestId: String, mode: String)
     /// Phone → Mac: the user closed the scanner or camera without a result.
     case captureCancelled(requestId: String)
+    /// Mac → phone: send the clipboard as it is now.
+    case clipboardRequest(requestId: String)
+    /// Phone → Mac: the clipboard asked for. `text` comes only with `status`
+    /// "ok"; the other values say why there is none (see docs/protocol.md).
+    /// `sensitive` marks a password or similar.
+    case clipboardResponse(requestId: String, status: String, text: String?, sensitive: Bool)
     /// Both directions: connection state of the selected headphones on the
     /// sending side, so each device knows where the headphones currently are.
     case headphoneState(connected: Bool, address: String, name: String, audioActive: Bool?)
@@ -578,6 +584,8 @@ extension Message: Codable {
         case callAction               = "call_action"
         case captureRequest           = "capture_request"
         case captureCancelled         = "capture_cancelled"
+        case clipboardRequest         = "clipboard_request"
+        case clipboardResponse        = "clipboard_response"
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -644,6 +652,8 @@ extension Message: Codable {
         case callActionName     = "action"
         case moveHeadphones     = "move_headphones"
         case requestId          = "request_id"
+        case status
+        case sensitive
         case captureId          = "capture_id"
         case batchId            = "batch_id"
         case files
@@ -874,6 +884,17 @@ extension Message: Codable {
         case .captureCancelled(let requestId):
             try container.encode(TypeKey.captureCancelled.rawValue, forKey: .type)
             try container.encode(requestId, forKey: .requestId)
+
+        case .clipboardRequest(let requestId):
+            try container.encode(TypeKey.clipboardRequest.rawValue, forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+
+        case .clipboardResponse(let requestId, let status, let text, let sensitive):
+            try container.encode(TypeKey.clipboardResponse.rawValue, forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(status, forKey: .status)
+            try container.encodeIfPresent(text, forKey: .text)
+            if sensitive { try container.encode(true, forKey: .sensitive) }
 
         case .fileTransferAccept(let transferId):
             try container.encode(TypeKey.fileTransferAccept.rawValue, forKey: .type)
@@ -1294,6 +1315,15 @@ extension Message: Codable {
 
         case .captureCancelled:
             self = .captureCancelled(requestId: try container.decode(String.self, forKey: .requestId))
+
+        case .clipboardRequest:
+            self = .clipboardRequest(requestId: try container.decode(String.self, forKey: .requestId))
+
+        case .clipboardResponse:
+            self = .clipboardResponse(requestId: try container.decode(String.self, forKey: .requestId),
+                                      status: try container.decode(String.self, forKey: .status),
+                                      text: try container.decodeIfPresent(String.self, forKey: .text),
+                                      sensitive: try container.decodeIfPresent(Bool.self, forKey: .sensitive) ?? false)
 
         case .fileTransferAccept:
             let transferId = try container.decode(String.self, forKey: .transferId)

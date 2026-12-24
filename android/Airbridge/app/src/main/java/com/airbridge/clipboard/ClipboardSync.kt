@@ -10,9 +10,9 @@ import android.util.Log
  *
  * There is no passive phone -> Mac path here on purpose: Android 10+ blocks
  * clipboard reads for background apps, so a PrimaryClipChangedListener would
- * only ever see empty content. Phone -> Mac sends go through the explicit
- * ACTION_PROCESS_TEXT entry (SendToMacActivity) and the "Send clipboard" button,
- * both of which read the clipboard while in the foreground.
+ * only ever see empty content. Phone -> Mac goes through the "Send to Mac" text
+ * action (SendToMacActivity), the "Send clipboard" buttons, or the Mac asking
+ * for it at the moment of pasting ([ClipboardReader]).
  */
 class ClipboardSync(private val context: Context) {
 

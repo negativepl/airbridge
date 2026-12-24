@@ -380,7 +380,7 @@ struct TransferPopupView: View {
             return CGSize(width: w, height: h * 0.90)
         case .headphonePrompt:
             return CGSize(width: w, height: h * 0.90)
-        case .clipboardReceived:
+        case .clipboardReceived, .clipboardFailed:
             return CGSize(width: w, height: h)
         case .incomingCall:
             return CGSize(width: w, height: h)
@@ -475,6 +475,9 @@ struct TransferPopupView: View {
         if let preview = clipboardService.incomingPreview {
             return .clipboardReceived(preview: preview, url: clipboardService.incomingURL)
         }
+        if let failure = clipboardService.pullFailure {
+            return .clipboardFailed(failure)
+        }
         // Ask-first headphone prompt — below every transfer state (those
         // take priority over the question) but above idle.
         if connectionService.headphonePromptVisible {
@@ -495,7 +498,7 @@ struct TransferPopupView: View {
         if case .shelf = state, ClipboardHistory.shared.copyFlash { return .success }
         switch state {
         case .complete: return .success
-        case .rejected, .failed: return .failure
+        case .rejected, .failed, .clipboardFailed: return .failure
         default: return .none
         }
     }
@@ -560,6 +563,7 @@ struct TransferPopupView: View {
         case .callInProgress: return 10
         case .captureWaiting: return 11
         case .shelf: return 12
+        case .clipboardFailed: return 13
         }
     }
 
@@ -612,6 +616,8 @@ struct TransferPopupView: View {
             headphonePromptView()
         case .clipboardReceived(let preview, let url):
             clipboardReceivedView(preview: preview, url: url)
+        case .clipboardFailed(let failure):
+            clipboardFailedView(failure)
         case .incomingCall(let caller, let canAnswer, let canDecline):
             incomingCallView(caller: caller, canAnswer: canAnswer, canDecline: canDecline)
         case .callInProgress(let caller, let startedAt, let headphonesMoved):
@@ -764,7 +770,7 @@ struct TransferPopupView: View {
         #endif
         .onChange(of: state) { _, newState in
             switch newState {
-            case .rejected, .failed:
+            case .rejected, .failed, .clipboardFailed:
                 shakeTrigger += 1
             default: break
             }
@@ -1248,6 +1254,22 @@ struct TransferPopupView: View {
         .onTapGesture { dismissClipboardReceipt() }
     }
 
+    private func clipboardFailedView(_ failure: ClipboardPullFailure) -> some View {
+        islandRow {
+            glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: failure)
+        } texts: {
+            VStack(alignment: .leading, spacing: 3) {
+                headline(L10n.clipboardPullFailed)
+                Text(failure.message).font(.ab(.subheadline)).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        } controls: {
+            IslandIconButton(systemName: "xmark", label: L10n.close) { dismissClipboardReceipt() }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { dismissClipboardReceipt() }
+    }
+
     private func dismissClipboardReceipt() {
         clipboardService.dismissIncomingPreview()
         TransferPopup.shared.hide(delay: 0)
@@ -1555,6 +1577,7 @@ final class TransferPopup {
         let transfers = fileTransferService
         return connectionService.incomingCall == nil && connectionService.activeCall == nil
             && !connectionService.headphonePromptVisible && clipboardService.incomingPreview == nil
+            && clipboardService.pullFailure == nil
             && !transfers.hasIncomingOffer && !transfers.isWaitingForAccept && !transfers.isAwaitingAcceptedTransfer
             && !transfers.isRejected && !transfers.isFailed && transfers.fileTransferProgress == 0
             && transfers.pendingCapture == nil
@@ -1778,6 +1801,12 @@ final class TransferPopup {
     func cancelIdleAutoHide() {
         idleAutoHideTimer?.invalidate()
         idleAutoHideTimer = nil
+    }
+
+    /// Puts the island away early when only a notice was on it. No countdown
+    /// means a transfer, a call or the pointer holds it.
+    func hideIfIdle() {
+        if idleAutoHideTimer != nil { hide(delay: 0) }
     }
 
     /// Something new took the island: a hide still waiting was meant for what

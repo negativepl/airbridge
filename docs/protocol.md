@@ -47,6 +47,30 @@ Sent when the clipboard contents change on either device.
 
 ---
 
+### `clipboard_request`
+
+Mac → phone. Asks for the phone's clipboard as it is now, when the user presses the paste shortcut. Android gives the clipboard only to the app in focus, so the phone takes the focus for a moment with an invisible window to read it.
+
+```json
+{ "type": "clipboard_request", "request_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
+```
+
+### `clipboard_response`
+
+Phone → Mac. The answer to `clipboard_request`, with the same `request_id`. The Mac ignores an answer it did not ask for or that comes after its timeout (4 seconds).
+
+```json
+{ "type": "clipboard_response", "request_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "status": "ok", "text": "Hello" }
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | string | `ok`, `empty`, `not_text` (an image or a file), `locked`, `no_access` (Display over other apps is off) or `unavailable` (no focus given) |
+| `text` | string | The text, only with `ok` |
+| `sensitive` | boolean | `true` when the app marked the text as sensitive, such as a password. The Mac keeps it out of its history and never shows it. Absent otherwise |
+
+---
+
 ### `file_transfer_start`
 
 Initiates a chunked file transfer.
@@ -342,11 +366,11 @@ Current version: **1**
 
 ## Complete Message Type List
 
-The sections above detail the representative messages. The full set of **52** control-channel message types is:
+The sections above detail the representative messages. The full set of **54** control-channel message types is:
 
 | Category | Types |
 |---|---|
-| Clipboard | `clipboard_update` |
+| Clipboard | `clipboard_update`, `clipboard_request`, `clipboard_response` |
 | File Transfer | `file_transfer_offer`, `file_transfer_accept`, `file_transfer_reject`, `file_transfer_start`, `file_chunk`, `file_chunk_ack`, `file_transfer_complete` |
 | Authentication | `pair_request`, `pair_response`, `auth_request`, `auth_response` |
 | Gallery | `gallery_request`, `gallery_response`, `gallery_thumbnail_request`, `gallery_thumbnail_response`, `gallery_preview_request`, `gallery_preview_response`, `gallery_download_request` |

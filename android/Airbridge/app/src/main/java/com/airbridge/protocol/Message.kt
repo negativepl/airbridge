@@ -1052,6 +1052,34 @@ sealed class Message {
         }.toString()
     }
 
+    /** Mac → phone: send the clipboard as it is now; answered with [ClipboardResponse]. */
+    data class ClipboardRequest(val requestId: String) : Message() {
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "clipboard_request")
+            put("request_id", requestId)
+        }.toString()
+    }
+
+    /**
+     * Phone → Mac: the clipboard asked for. [text] is set only with `status`
+     * "ok"; the other values say why there is none (see docs/protocol.md).
+     * [sensitive] marks a password or similar, which the Mac keeps out of its history.
+     */
+    data class ClipboardResponse(
+        val requestId: String,
+        val status: String,
+        val text: String? = null,
+        val sensitive: Boolean = false,
+    ) : Message() {
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "clipboard_response")
+            put("request_id", requestId)
+            put("status", status)
+            if (text != null) put("text", text)
+            if (sensitive) put("sensitive", true)
+        }.toString()
+    }
+
     /** Phone → Mac: the scanner or camera was closed without a result. */
     data class CaptureCancelled(val requestId: String) : Message() {
         override fun toJson(): String = JSONObject().apply {
@@ -1425,6 +1453,13 @@ sealed class Message {
                 "capture_request" -> CaptureRequest(
                     requestId = obj.getString("request_id"),
                     scan = obj.optString("mode", "scan") != "photo"
+                )
+                "clipboard_request" -> ClipboardRequest(requestId = obj.getString("request_id"))
+                "clipboard_response" -> ClipboardResponse(
+                    requestId = obj.getString("request_id"),
+                    status = obj.getString("status"),
+                    text = if (obj.has("text")) obj.getString("text") else null,
+                    sensitive = obj.optBoolean("sensitive", false)
                 )
                 "capture_cancelled" -> CaptureCancelled(requestId = obj.getString("request_id"))
                 "call_action" -> CallAction(

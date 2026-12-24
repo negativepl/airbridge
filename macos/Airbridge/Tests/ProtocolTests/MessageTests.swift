@@ -126,6 +126,18 @@ final class MessageTests: XCTestCase {
                                                  fileSize: 10, destinationDir: nil, captureId: "r1"))
     }
 
+    func testClipboardRequestAndResponse() throws {
+        let request = try encode(.clipboardRequest(requestId: "r1"))
+        XCTAssertEqual(request["type"] as? String, "clipboard_request")
+        XCTAssertEqual(request["request_id"] as? String, "r1")
+        XCTAssertEqual(
+            try decode(["type": "clipboard_response", "request_id": "r1", "status": "ok", "text": "Zażółć", "sensitive": true]),
+            .clipboardResponse(requestId: "r1", status: "ok", text: "Zażółć", sensitive: true))
+        XCTAssertEqual(
+            try decode(["type": "clipboard_response", "request_id": "r1", "status": "locked"]),
+            .clipboardResponse(requestId: "r1", status: "locked", text: nil, sensitive: false))
+    }
+
     func testDecodeCallIncoming() throws {
         let msg = try decode([
             "type": "call_incoming", "call_id": "0|com.samsung.android.incallui|1|null|10",

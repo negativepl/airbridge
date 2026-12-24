@@ -155,6 +155,12 @@ struct AirbridgeApp: App {
         if UserDefaults.standard.bool(forKey: "onboardingCompleted") { startNetwork() }
 
         // Once the app runs: the shortcut works from launch, in any window state.
+        hotkey.onPress = { [weak clipboard] action in
+            switch action {
+            case .quickDrop: TransferPopup.shared.toggle()
+            case .phonePaste: clipboard?.pullFromPhone(pasting: true)
+            }
+        }
         Task { @MainActor in hotkey.start() }
         clipboard.startMonitoring()
         #if DEBUG
@@ -282,6 +288,9 @@ struct AirbridgeApp: App {
                 // Copied text goes over by itself; this is for what was copied
                 // while the phone was away.
                 Button(L10n.sendClipboard) { clipboardService.sendCurrentClipboard() }
+                    .disabled(!connectionService.isConnected)
+                // Copies only: with a menu open there is no other app to paste into.
+                Button(L10n.fetchClipboard) { clipboardService.pullFromPhone(pasting: false) }
                     .disabled(!connectionService.isConnected)
             }
 

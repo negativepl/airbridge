@@ -77,6 +77,9 @@ final class DemoPhone {
         case .deviceInfoRequest:
             deliver(.deviceInfoResponse(info: deviceInfo))
 
+        case let .clipboardRequest(requestId):
+            deliverSoon(.clipboardResponse(requestId: requestId, status: "ok", text: "https://developer.apple.com/design", sensitive: false))
+
         case let .galleryRequest(page, pageSize):
             let all = DemoData.photos(now: now)
             let slice = Array(all.dropFirst(page * pageSize).prefix(pageSize))

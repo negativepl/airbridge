@@ -1,4 +1,5 @@
 import XCTest
+import Clipboard
 @testable import AirbridgeApp
 @testable import Protocol
 
@@ -77,7 +78,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     // MARK: - Receipt state
 
     func testIncomingLinkPublishesPreviewAndURL() {
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com/x")
         )
@@ -86,7 +87,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     }
 
     func testIncomingPlainTextPublishesPreviewWithoutURL() {
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "notatka")
         )
@@ -95,7 +96,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     }
 
     func testLongTextPreviewIsTruncated() {
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         let long = String(repeating: "a", count: 500)
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: long)
@@ -105,7 +106,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     }
 
     func testIncomingImagePublishesAnImagePreview() {
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         // 1x1 transparent PNG.
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         service.handleMessage(
@@ -124,7 +125,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
         UserDefaults.standard.set(false, forKey: "clipboardReceipt")
         defer { UserDefaults.standard.removeObject(forKey: "clipboardReceipt") }
 
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com")
         )
@@ -135,7 +136,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     func testReceiptIsOnByDefault() {
         UserDefaults.standard.removeObject(forKey: "clipboardReceipt")
 
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "cokolwiek")
         )
@@ -147,7 +148,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
         UserDefaults.standard.set(false, forKey: "clipboardReceipt")
         defer { UserDefaults.standard.removeObject(forKey: "clipboardReceipt") }
 
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "cicha synchronizacja")
         )
@@ -155,7 +156,7 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
     }
 
     func testDismissClearsReceiptState() {
-        let service = ClipboardService()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(
             .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com")
         )

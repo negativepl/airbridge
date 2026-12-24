@@ -33,8 +33,27 @@ final class ClipboardService: MessageHandler {
         UserDefaults.standard.object(forKey: "clipboardReceipt") as? Bool ?? true
     }
 
-    private let clipboardMonitor = ClipboardMonitor()
+    /// Why the phone's clipboard could not be fetched, while the island says so.
+    private(set) var pullFailure: ClipboardPullFailure? = nil
+
+    /// The request for the phone's clipboard that is waiting for its answer.
+    private struct Pull {
+        let id: String
+        /// The app to paste into; nil when the text is only to be copied.
+        let target: pid_t?
+    }
+    @ObservationIgnored private var pull: Pull?
+    var pullID: String? { pull?.id }
+    /// The phone needs at most two seconds (see ClipboardReader on Android).
+    @ObservationIgnored var pullTimeout: Duration = .seconds(4)
+    @ObservationIgnored var paster: any Pasting = SystemPaster()
+
+    private let clipboardMonitor: ClipboardMonitor
     private weak var connectionService: ConnectionService?
+
+    init(clipboardMonitor: ClipboardMonitor = ClipboardMonitor()) {
+        self.clipboardMonitor = clipboardMonitor
+    }
 
     func configure(connectionService: ConnectionService) {
         // Follows which browser is in use, so a link from the phone opens there.
@@ -90,9 +109,71 @@ final class ClipboardService: MessageHandler {
         }
     }
 
+    // MARK: - From the phone, on request
+
+    /// Asks the phone for its clipboard. With `pasting` the text also goes into
+    /// the app in front, where macOS lets AirBridge type; otherwise it is
+    /// copied and the island shows it.
+    func pullFromPhone(pasting: Bool) {
+        guard pull == nil else { return }
+        guard let connectionService, connectionService.isConnected else { return showPullFailure(.notConnected) }
+        // A second try: what went wrong the first time is no longer news.
+        if pullFailure != nil {
+            dismissIncomingPreview()
+            TransferPopup.shared.hideIfIdle()
+        }
+        let request = Pull(id: UUID().uuidString, target: pasting ? paster.target : nil)
+        pull = request
+        Task {
+            try? await connectionService.sendToActive(.clipboardRequest(requestId: request.id))
+            // Also covers a phone whose AirBridge is too old to answer.
+            try? await Task.sleep(for: pullTimeout)
+            guard pull?.id == request.id else { return }
+            pull = nil
+            showPullFailure(.noAnswer)
+        }
+    }
+
+    private func handlePulledClipboard(id: String, status: String, text: String?, sensitive: Bool) {
+        // Too late, or asked for by nobody: the pasteboard is left alone.
+        guard let request = pull, request.id == id else { return }
+        pull = nil
+        guard status == "ok", let text else {
+            Diag.log("Clipboard", "phone clipboard not available: \(status)")
+            return showPullFailure(ClipboardPullFailure(status: status))
+        }
+        let content = ClipboardContent(contentType: .plainText, textData: text, imageData: nil)
+        // A password is marked as one, so it stays out of every clipboard
+        // history, AirBridge's own included, and is never shown.
+        clipboardMonitor.setClipboard(content: content, concealed: sensitive)
+        lastSyncedText = sensitive ? "" : String(text.prefix(Self.previewLimit))
+        if !sensitive { Self.recordInHistory(content, origin: .phone) }
+
+        let receipt: @MainActor () -> Void = { [weak self] in
+            guard Self.receiptEnabled else { return }
+            self?.showReceipt(preview: sensitive ? L10n.clipboardSensitive : Self.previewText(for: text),
+                              url: sensitive ? nil : Self.detectURL(in: text))
+        }
+        guard let target = request.target else { return receipt() }
+        Task {
+            // The text turning up at the cursor is the confirmation.
+            if await !paster.paste(into: target) { receipt() }
+        }
+    }
+
+    private func showPullFailure(_ failure: ClipboardPullFailure) {
+        dismissIncomingPreview()
+        pullFailure = failure
+        TransferPopup.shared.show()
+        TransferPopup.shared.restartIdleAutoHide()
+    }
+
     // MARK: - MessageHandler
 
     func handleMessage(_ message: Message) {
+        if case .clipboardResponse(let id, let status, let text, let sensitive) = message {
+            return handlePulledClipboard(id: id, status: status, text: text, sensitive: sensitive)
+        }
         guard case .clipboardUpdate(_, let contentType, let data, let open) = message else { return }
         // A link shared to the Mac opens in the browser chosen by BrowserPicker
         // and leaves the pasteboard alone. Only a bare http(s) URL qualifies
@@ -138,6 +219,7 @@ final class ClipboardService: MessageHandler {
     func showReceipt(preview: String, url: URL?) {
         incomingPreview = preview
         incomingURL = url
+        pullFailure = nil
         // Surface the receipt in the transfer popup. The popup clears this
         // state again when it hides (see `TransferPopup.hide`), so the
         // countdown is the popup's — including the hover pause.
@@ -149,6 +231,7 @@ final class ClipboardService: MessageHandler {
     func dismissIncomingPreview() {
         incomingPreview = nil
         incomingURL = nil
+        pullFailure = nil
     }
 
     /// Open the received link in the browser in use and drop the receipt.

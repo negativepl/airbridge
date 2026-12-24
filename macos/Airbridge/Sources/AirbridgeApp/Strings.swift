@@ -112,6 +112,19 @@ enum L10n {
     static var captureScan: String { isPL ? "Zeskanuj dokument telefonem" : "Scan Document with Phone" }
     static var capturePhoto: String { isPL ? "Zrób zdjęcie telefonem" : "Take Photo with Phone" }
     static var sendClipboard: String { isPL ? "Wyślij schowek na telefon" : "Send Clipboard to Phone" }
+    static var fetchClipboard: String { isPL ? "Pobierz schowek z telefonu" : "Get Clipboard from Phone" }
+    static var clipboardSensitive: String { isPL ? "Treść ukryta" : "Hidden content" }
+    static var clipboardPullFailed: String { isPL ? "Nie pobrano schowka" : "Clipboard not fetched" }
+    static var clipboardSection: String { isPL ? "Schowek" : "Clipboard" }
+    static var clipboardSectionFooter: String {
+        isPL ? "Tekst skopiowany na Macu trafia na telefon automatycznie. Tekst z telefonu pobierzesz skrótem, gdy telefon jest odblokowany."
+             : "Text copied on the Mac goes to the phone automatically. Get text from the phone with the shortcut while the phone is unlocked."
+    }
+    static var phonePasteShortcut: String { isPL ? "Wklej z telefonu" : "Paste from Phone" }
+    static var phonePasteCopiesOnly: String {
+        isPL ? "Aby wklejać od razu, zezwól na sterowanie Makiem w sekcji Uprawnienia. Bez tego tekst trafia tylko do schowka."
+             : "To paste right away, allow controlling the Mac under Permissions. Without it the text is only copied."
+    }
     static var captureScanShort: String { isPL ? "Zeskanuj dokument" : "Scan Document" }
     static var capturePhotoShort: String { isPL ? "Zrób zdjęcie" : "Take Photo" }
     static var captureNeedsPermission: String {

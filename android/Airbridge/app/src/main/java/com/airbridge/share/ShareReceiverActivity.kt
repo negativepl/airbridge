@@ -123,15 +123,22 @@ class ShareReceiverActivity : ComponentActivity() {
 
         val pairedDevices = PairedDeviceStore(this).getAll()
 
-        // Direct Share: the Mac chosen in the share sheet's top row. When it is
-        // the connected one there is nothing left to ask, so the share goes out
-        // at once; otherwise the sheet opens with that Mac selected.
+        // Direct Share: the Mac chosen in the share sheet's top row. Text shared
+        // to the app's icon has only one place to go, the connected Mac; files
+        // are confirmed first. When the Mac is connected there is nothing left
+        // to ask, so the share goes out at once; otherwise the sheet opens.
         val shortcutMac = MacShareShortcuts.fingerprintOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))
             ?.let { fp -> pairedDevices.firstOrNull { it.publicKeyFingerprint == fp } }
-        if (savedInstanceState == null && shortcutMac != null &&
-            AirbridgeService.isConnected.value && shortcutMac.deviceName == AirbridgeService.connectedDeviceName.value
-        ) {
-            send(parsed, shortcutMac.publicKeyFingerprint)
+        val connectedMac = pairedDevices.firstOrNull {
+            AirbridgeService.isConnected.value && it.deviceName == AirbridgeService.connectedDeviceName.value
+        }
+        val target = when {
+            shortcutMac != null -> shortcutMac.takeIf { it.deviceName == connectedMac?.deviceName }
+            parsed.text != null -> connectedMac
+            else -> null
+        }
+        if (savedInstanceState == null && target != null) {
+            send(parsed, target.publicKeyFingerprint)
             finish()
             return
         }

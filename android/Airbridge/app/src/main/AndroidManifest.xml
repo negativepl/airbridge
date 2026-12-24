@@ -280,6 +280,15 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <!-- Reads the clipboard for a Mac that asks, over apps that hide overlays. -->
+        <activity
+            android:name=".clipboard.ClipboardReadActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Airbridge.WidgetAction"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="" />
+
         <activity
             android:name=".ui.GalleryDeleteActivity"
             android:exported="false"

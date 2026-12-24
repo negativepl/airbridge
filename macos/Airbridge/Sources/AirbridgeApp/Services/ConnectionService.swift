@@ -1002,7 +1002,7 @@ final class ConnectionService {
 
     private func routeAuthenticatedMessage(_ message: Message, from connectionId: String) {
         switch message {
-        case .clipboardUpdate:
+        case .clipboardUpdate, .clipboardResponse:
             clipboardHandler?.handleMessage(message)
         case .fileTransferAccept, .fileTransferReject, .fileTransferOffer, .fileTransferCancel, .captureCancelled:
             fileTransferHandler?.handleMessage(message, from: connectionId)

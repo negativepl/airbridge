@@ -52,6 +52,24 @@ final class ClipboardMonitorTests: XCTestCase {
         XCTAssertEqual(callCount, 1, "onChange should fire only once for duplicate content")
     }
 
+    // MARK: - testCopyAfterSetClipboardIsNotLost
+
+    func testCopyAfterSetClipboardIsNotLost() {
+        let mock = MockPasteboard()
+        let monitor = ClipboardMonitor(pasteboard: mock, pollInterval: 0.05)
+        var received: [String?] = []
+        monitor.onChange = { received.append($0.textData) }
+
+        monitor.start()
+        monitor.setClipboard(content: ClipboardContent(contentType: .plainText, textData: "from the phone", imageData: nil))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        mock.simulateChange(string: "next copy")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        monitor.stop()
+
+        XCTAssertEqual(received, ["next copy"])
+    }
+
     // MARK: - testSetClipboardDoesNotTriggerCallback
 
     func testSetClipboardDoesNotTriggerCallback() {
