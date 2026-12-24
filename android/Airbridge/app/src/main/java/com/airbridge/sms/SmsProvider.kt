@@ -1,7 +1,9 @@
 package com.airbridge.sms
 
+import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
@@ -115,6 +117,8 @@ class SmsProvider(private val context: Context) {
 
     private fun getContactName(phoneNumber: String): String? {
         if (phoneNumber.isBlank()) return null
+        // Contacts are optional: without them the list shows the numbers.
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
         val uri = Uri.withAppendedPath(
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
             Uri.encode(phoneNumber)

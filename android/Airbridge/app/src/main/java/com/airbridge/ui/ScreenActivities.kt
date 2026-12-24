@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
-import androidx.core.content.edit
 import com.airbridge.pairing.QrScannerScreen
 
 /*
@@ -59,10 +58,10 @@ class PermissionsActivity : ScreenActivity() {
 }
 
 /**
- * Pairing by QR code. A good scan pairs, marks onboarding done and leaves the
- * user on Home with the success screen over it, whichever screen the scanner
- * was opened from (onboarding, Home or Settings): MainActivity is brought back
- * with everything above it cleared.
+ * Pairing by QR code. A good scan starts pairing and puts the pairing screen
+ * over MainActivity, whichever screen the scanner was opened from (onboarding,
+ * Home or Settings): MainActivity is brought back with everything above it
+ * cleared. Onboarding counts as done once the Mac has accepted the phone.
  */
 class QrScannerActivity : ScreenActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -72,12 +71,11 @@ class QrScannerActivity : ScreenActivity() {
         QrScannerScreen(
             onScanned = { payload ->
                 viewModel.handlePairingPayload(payload)
-                prefs.edit { putBoolean(PREF_ONBOARDING_DONE, true) }
                 startActivities(
                     arrayOf(
                         Intent(this, MainActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                        Intent(this, PairingSuccessActivity::class.java),
+                        Intent(this, PairingActivity::class.java),
                     )
                 )
                 finish()
@@ -87,9 +85,15 @@ class QrScannerActivity : ScreenActivity() {
     }
 }
 
-class PairingSuccessActivity : ScreenActivity() {
+class PairingActivity : ScreenActivity() {
     @Composable
-    override fun Screen() = PairingSuccessScreen(deviceName = "Mac", onContinue = ::finish)
+    override fun Screen() = PairingScreen(
+        onScanAgain = {
+            startScreen<QrScannerActivity>()
+            finish()
+        },
+        onClose = ::finish,
+    )
 }
 
 const val PREF_ONBOARDING_DONE = "onboarding_completed"

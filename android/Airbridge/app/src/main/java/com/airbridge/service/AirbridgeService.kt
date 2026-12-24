@@ -22,13 +22,17 @@ import com.airbridge.discovery.NsdDiscovery
 import com.airbridge.files.FilesProvider
 import com.airbridge.network.NetworkMonitor
 import com.airbridge.gallery.GalleryProvider
+import com.airbridge.pairing.PairingFailure
+import com.airbridge.pairing.PairingState
 import com.airbridge.protocol.ContentType
 import com.airbridge.protocol.Message
 import com.airbridge.sms.SmsProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -36,8 +40,10 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -342,7 +348,12 @@ class AirbridgeService : Service() {
         }
 
         @Volatile
-        var pendingPairRequest: PendingPairRequest? = null
+        var scannedPairRequest: PendingPairRequest? = null
+
+        val pairingState = MutableStateFlow<PairingState>(PairingState.Idle)
+
+        /** How long the Mac may take to answer a scanned code before pairing is given up. */
+        private const val PAIRING_TIMEOUT_MS = 25_000L
 
         /** TLS pin of the live connection — for external call sites (UI/
          *  Activities, e.g. screen share) that launch their own pinned clients
@@ -404,8 +415,9 @@ class AirbridgeService : Service() {
                 service.serviceScope.launch {
                     val copy = java.io.File(service.cacheDir, "preview-save-${System.nanoTime()}")
                     file.copyTo(copy, overwrite = true)
-                    service.finalizeReceivedFile(preview.name, copy)
-                    macDownloadedNames.update { it + preview.name }
+                    if (service.finalizeReceivedFile(preview.name, copy)) {
+                        macDownloadedNames.update { it + preview.name }
+                    }
                 }
             }
         }
@@ -457,6 +469,8 @@ class AirbridgeService : Service() {
         val mirrorPort: Int?,
     )
 
+    private data class PairingTarget(val host: String, val port: Int, val certFingerprint: String)
+
     @Volatile
     private var lastMacEndpoint: MacEndpoint? = null
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -467,7 +481,7 @@ class AirbridgeService : Service() {
     private val httpFileDownloader = HttpFileDownloader()
     private val httpFileServer = HttpFileServer()
     private lateinit var galleryProvider: GalleryProvider
-    private val filesProvider by lazy { FilesProvider(contentResolver) }
+    private val filesProvider by lazy { FilesProvider(applicationContext) }
     private val statsStore by lazy { com.airbridge.stats.StatsStore(applicationContext) }
     private lateinit var smsProvider: SmsProvider
     private lateinit var keyManager: com.airbridge.security.KeyManager
@@ -534,22 +548,29 @@ class AirbridgeService : Service() {
         headphonePrefs().getBoolean("headphone_handoff_enabled", false)
 
     /**
-     * The Mac's public key from the scanned QR code, set when a PairRequest is
-     * sent and verified against the key carried by the PairResponse. A mismatch
-     * means an active MITM substituted its own key during pairing.
+     * The pair request sent on this connection and not answered yet. It holds
+     * what the PairResponse is checked against (the Mac's key from the QR code;
+     * a mismatch means an active MITM substituted its own) and what is stored
+     * with the Mac once it accepts.
      */
     @Volatile
-    private var expectedMacPublicKey: String? = null
-    /** Fingerprint of the paired Mac the current connection attempt targets. */
-    private var connectingFingerprint: String? = null
+    private var sentPairRequest: PendingPairRequest? = null
 
     /**
-     * The Mac's TLS cert fingerprint from the scanned QR code, held between
-     * sending the PairRequest and the accepted PairResponse so the stored
-     * PairedDevice can carry the pin. Lifecycle mirrors [expectedMacPublicKey].
+     * Goes out when the next socket opens. Taken over from [scannedPairRequest]
+     * only once the previous socket is gone: a reconnect opening just then
+     * would send the one-time token over a connection about to be dropped.
      */
     @Volatile
-    private var pendingPairCertFingerprint: String? = null
+    private var pendingPairRequest: PendingPairRequest? = null
+
+    /** The address in the scanned code. Main thread only. */
+    private var pairingTarget: PairingTarget? = null
+    private var pairingTimeoutJob: Job? = null
+
+    /** Fingerprint of the paired Mac the current connection attempt targets. */
+    @Volatile
+    private var connectingFingerprint: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -754,7 +775,7 @@ class AirbridgeService : Service() {
 
     private fun probeLastMacEndpoint() {
         val endpoint = lastMacEndpoint ?: return
-        if (pendingPairRequest != null || webSocketClient.hasSocket) return
+        if (isPairing || webSocketClient.hasSocket) return
         // False only after a deliberate disconnect or a rejected auth: then
         // only a fresh mDNS find (or the user) brings the connection back.
         if (!webSocketClient.shouldReconnect) return
@@ -765,6 +786,45 @@ class AirbridgeService : Service() {
         }
         Log.d(TAG, "Discovery window: trying ${endpoint.deviceName} at its last address ${endpoint.host}:${endpoint.port}")
         connectToMac(endpoint)
+    }
+
+    private val isPairing: Boolean get() = pairingState.value is PairingState.InProgress
+
+    /** Main thread. Clears the way for a pair request and limits how long it may take. */
+    private fun beginPairingAttempt(target: PairingTarget, request: PendingPairRequest) {
+        pairingTimeoutJob?.cancel()
+        // A session with the same Mac would make connect() a no-op, and the
+        // request, which goes out when a socket opens, would never leave.
+        pendingPairRequest = null
+        webSocketClient.forgetHost()
+        sentPairRequest = null
+        clearSessionState()
+        connectedDeviceName.value = null
+        // Another Mac's: "not paired" from this one must not remove that one.
+        connectingFingerprint = null
+        pairingTarget = target
+        pairingState.value = PairingState.InProgress
+        pendingPairRequest = request
+        pairingTimeoutJob = mainScope.launch {
+            delay(PAIRING_TIMEOUT_MS)
+            // Reached but silent: Mac apps up to 3.7.0 do not answer a code they reject.
+            failPairing(if (sentPairRequest != null) PairingFailure.REJECTED else PairingFailure.UNREACHABLE)
+        }
+    }
+
+    /** Ends the pairing in progress, if any, and goes back to looking for Macs paired earlier. */
+    private fun failPairing(reason: PairingFailure) {
+        if (!pairingState.compareAndSet(PairingState.InProgress, PairingState.Failed(reason))) return
+        Log.w(TAG, "Pairing failed: $reason")
+        pairingTimeoutJob?.cancel()
+        pendingPairRequest = null
+        sentPairRequest = null
+        webSocketClient.forgetHost()
+        clearSessionState()
+        connectedHost.value = null
+        connectedDeviceName.value = null
+        // Finds made while pairing were ignored: the discovery starts afresh.
+        mainScope.launch { discoveryScheduler.trigger(DiscoveryScheduler.Trigger.NETWORK_CHANGED) }
     }
 
     private fun connectToMac(endpoint: MacEndpoint) {
@@ -814,11 +874,25 @@ class AirbridgeService : Service() {
      */
     private fun onNetworkChanged() {
         Log.d(TAG, "Network changed — forgetting stale host and restarting discovery")
+        // The code may already be used up: only a new scan can help.
+        if (sentPairRequest != null) failPairing(PairingFailure.UNREACHABLE)
         webSocketClient.forgetHost()
         connectedHost.value = null
         recordAndClearConnectedSince()
         isConnected.value = false
+        val target = pairingTarget
+        if (isPairing && target != null) {
+            // Discovery leaves a pairing alone, so nothing else would try the
+            // scanned address again on the new network.
+            connectToPairingTarget(target)
+        }
         discoveryScheduler.trigger(DiscoveryScheduler.Trigger.NETWORK_CHANGED)
+    }
+
+    private fun connectToPairingTarget(target: PairingTarget) {
+        connectedHost.value = target.host
+        webSocketClient.shouldReconnect = true
+        webSocketClient.connect(target.host, target.port, target.certFingerprint)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -843,6 +917,12 @@ class AirbridgeService : Service() {
                 val certFingerprint = intent.getStringExtra(EXTRA_CERT_FINGERPRINT) ?: ""
                 if (host != null && port != 0) {
                     Log.d(TAG, "Connecting directly to $host:$port")
+                    // Not decided by pairingState: an earlier attempt may have
+                    // timed out since the scan and marked this one as failed.
+                    scannedPairRequest?.let { scanned ->
+                        scannedPairRequest = null
+                        beginPairingAttempt(PairingTarget(host, port, certFingerprint), scanned)
+                    }
                     connectedHost.value = host
                     webSocketClient.shouldReconnect = true
                     webSocketClient.connect(host, port, certFingerprint)
@@ -1165,6 +1245,8 @@ class AirbridgeService : Service() {
         nsdDiscovery.stopDiscovery()
         if (discoveryWakeLock.isHeld) discoveryWakeLock.release()
         webSocketClient.disconnect()
+        pairingState.compareAndSet(PairingState.InProgress, PairingState.Failed(PairingFailure.UNREACHABLE))
+        pendingPairRequest = null
         httpFileServer.stop()
         headphoneManager.stop()
         if (playbackCallbackRegistered) {
@@ -1186,8 +1268,7 @@ class AirbridgeService : Service() {
             val pending = pendingPairRequest
             if (pending != null) {
                 pendingPairRequest = null
-                expectedMacPublicKey = pending.expectedMacPublicKeyBase64
-                pendingPairCertFingerprint = pending.certFingerprint
+                sentPairRequest = pending
                 sendPairRequest(pending.deviceName, pending.phonePublicKeyBase64, pending.pairingToken)
             } else {
                 // Normal reconnect — send auth handshake
@@ -1206,15 +1287,13 @@ class AirbridgeService : Service() {
 
         webSocketClient.onDisconnected = {
             Log.d(TAG, "WebSocket disconnected")
-            expectedMacPublicKey = null
-            pendingPairCertFingerprint = null
-            isConnected.value = false
-            recordAndClearConnectedSince()
-            macInfo.value = null
-            macWallpaper.value = null
-            clearHeadphoneHandoffState()
+            clearSessionState()
             // Keep connectedHost — WebSocket auto-reconnects to same host
             // status tracked via StateFlow, no notification update needed
+
+            // Closed before the Mac answered. A request that has not gone out
+            // yet waits for the next attempt.
+            if (sentPairRequest != null) failPairing(PairingFailure.UNREACHABLE)
         }
 
         webSocketClient.onMessage = { message ->
@@ -1228,10 +1307,20 @@ class AirbridgeService : Service() {
             // a probe failing over and over would otherwise loop without pause.
             Log.d(TAG, "Reconnect exhausted — leaving the new address to discovery")
             connectedHost.value = null
+            failPairing(PairingFailure.UNREACHABLE)
             mainScope.launch {
                 discoveryScheduler.trigger(DiscoveryScheduler.Trigger.RECONNECT_EXHAUSTED)
             }
         }
+    }
+
+    /** What describes the session with the Mac goes away with it. */
+    private fun clearSessionState() {
+        isConnected.value = false
+        recordAndClearConnectedSince()
+        macInfo.value = null
+        macWallpaper.value = null
+        clearHeadphoneHandoffState()
     }
 
     private var lastRemoteClipHash: String? = null
@@ -1254,6 +1343,12 @@ class AirbridgeService : Service() {
         nsdDiscovery.onServiceFound = handler@{ host, port, deviceName, httpPort, fingerprint, nsdCertFingerprint, mirrorPort ->
             if (fingerprint.isEmpty()) {
                 Log.d(TAG, "NSD: $deviceName has no fingerprint — skipping")
+                return@handler
+            }
+            // Another Mac found now would take over the connection, and the
+            // pair request with it.
+            if (isPairing) {
+                Log.d(TAG, "NSD: $deviceName found while pairing — skipping")
                 return@handler
             }
             val device = pairedDeviceStore.findByFingerprint(fingerprint)
@@ -1426,7 +1521,7 @@ class AirbridgeService : Service() {
             updateTransferProgress(filename, bytesReceived.toLong(), totalBytes.toLong())
         }
         httpFileServer.onFileReceived = { filename, _, tempFile ->
-            finalizeReceivedFile(filename, tempFile)
+            serviceScope.launch { finalizeReceivedFile(filename, tempFile) }
         }
         // Only the currently connected Mac may POST files; with no Mac
         // connected, everything in the LAN gets rejected.
@@ -1482,73 +1577,90 @@ class AirbridgeService : Service() {
     /// Shared finalization: moves the temp file into the user's Downloads
     /// folder, clears transfer state, fires the "file received" notification.
     /// Called by both the legacy inbound-POST path and the new GET path.
-    private fun finalizeReceivedFile(filename: String, tempFile: File) {
+    /// Returns false when the file could not be saved (a notification says so).
+    private suspend fun finalizeReceivedFile(filename: String, tempFile: File): Boolean = withContext(Dispatchers.IO) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(4)
-        serviceScope.launch {
-            try {
-                val prefs = getSharedPreferences("airbridge_prefs", MODE_PRIVATE)
-                val folder = prefs.getString("download_folder", null)
-                    ?: android.os.Environment.getExternalStoragePublicDirectory(
-                        android.os.Environment.DIRECTORY_DOWNLOADS
-                    ).absolutePath + "/AirBridge"
-                val dir = File(folder)
-                if (!dir.exists()) dir.mkdirs()
-                // Filename comes from the network — sanitize against traversal.
-                val file = com.airbridge.files.SafeFileName.resolveIn(dir, filename)
-                if (file == null) {
-                    Log.w(TAG, "Rejected unsafe received filename")
-                    tempFile.delete()
-                    transferProgress.value = null
-                    transferFileName.value = null
-                    return@launch
+        try {
+            val receivedBytes = tempFile.length()
+            // Filename comes from the network — sanitize against traversal.
+            val name = com.airbridge.files.SafeFileName.sanitize(filename) ?: throw IOException("Unsafe file name")
+            val saved = if (com.airbridge.files.StorageAccess.canSaveByPath(this@AirbridgeService)) {
+                try {
+                    saveToDownloadFolder(name, tempFile)
+                } catch (e: IOException) {
+                    // A folder picked in Settings that cannot be written to.
+                    Log.w(TAG, "Saving to the chosen folder failed, using Download/AirBridge", e)
+                    null
                 }
-                tempFile.copyTo(file, overwrite = true)
-                val receivedBytes = file.length()
-                tempFile.delete()
-                // Index the finished file so the phone's gallery (and the
-                // Mac's) sees it with its size, dimensions and date.
-                android.media.MediaScannerConnection.scanFile(
-                    applicationContext, arrayOf(file.absolutePath), null, null
+            } else null
+            val openIntent = if (saved != null) {
+                Log.d(TAG, "File received: ${saved.absolutePath}")
+                buildOpenFileIntent(saved)
+            } else {
+                val mimeType = mimeTypeOf(name)
+                val uri = com.airbridge.files.StorageAccess.saveToDownloads(
+                    contentResolver, tempFile, name, mimeType ?: "application/octet-stream"
                 )
-                Log.d(TAG, "File received: ${file.absolutePath}")
-                addActivity(applicationContext, ActivityItem("file_received", filename, System.currentTimeMillis()))
-                statsStore.recordFileReceived(receivedBytes)
-                transferProgress.value = null
-                transferFileName.value = null
-
-                // Tapping the "File received" notification should hand the
-                // file off to whatever app the user has registered for that
-                // MIME type (image viewer, PDF reader, etc.) — NOT drag them
-                // into AirBridge which has no per-file viewer. Build a
-                // content:// URI via FileProvider, attach it to an
-                // ACTION_VIEW intent with the MIME type inferred from the
-                // file extension, and grant the receiver one-shot read
-                // permission. Fall back to opening AirBridge if FileProvider
-                // fails for any reason (unusual download folder, etc.).
-                val openIntent = buildOpenFileIntent(file)
-                val contentIntent = openIntent?.let {
-                    android.app.PendingIntent.getActivity(
-                        this@AirbridgeService, file.absolutePath.hashCode(), it,
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-                    )
-                } ?: openAppPendingIntent()
-
-                val notif = Notification.Builder(this@AirbridgeService, CHANNEL_FILES_ID)
-                    .setContentTitle(getString(com.airbridge.R.string.notification_title_file_received))
-                    .setContentText(filename)
-                    .setSmallIcon(com.airbridge.R.drawable.ic_notification)
-                    .setContentIntent(contentIntent)
-                    .setAutoCancel(true)
-                    .build()
-                manager.notify(3, notif)
-            } catch (e: Exception) {
-                Log.e(TAG, "File save failed", e)
-                transferProgress.value = null
-                transferFileName.value = null
+                Log.d(TAG, "File received: $uri")
+                openFileIntent(uri, mimeType)
             }
+            addActivity(applicationContext, ActivityItem("file_received", filename, System.currentTimeMillis()))
+            statsStore.recordFileReceived(receivedBytes)
+
+            // Tapping the "File received" notification should hand the
+            // file off to whatever app the user has registered for that
+            // MIME type (image viewer, PDF reader, etc.) — NOT drag them
+            // into AirBridge which has no per-file viewer. Fall back to
+            // opening AirBridge if FileProvider fails for any reason
+            // (unusual download folder, etc.).
+            val contentIntent = openIntent?.let {
+                android.app.PendingIntent.getActivity(
+                    this@AirbridgeService, it.data.hashCode(), it,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+            } ?: openAppPendingIntent()
+            manager.notify(3, fileNotification(com.airbridge.R.string.notification_title_file_received, filename, contentIntent))
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "File save failed", e)
+            manager.notify(3, fileNotification(com.airbridge.R.string.notification_title_receive_error, filename, openAppPendingIntent()))
+            false
+        } finally {
+            tempFile.delete()
+            transferProgress.value = null
+            transferFileName.value = null
         }
     }
+
+    private fun saveToDownloadFolder(name: String, tempFile: File): File {
+        val folder = getSharedPreferences("airbridge_prefs", MODE_PRIVATE).getString("download_folder", null)
+            ?: android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            ).absolutePath + "/AirBridge"
+        val dir = File(folder)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("No folder $folder")
+        val file = com.airbridge.files.SafeFileName.resolveIn(dir, name) ?: throw IOException("Unsafe file name")
+        try {
+            tempFile.copyTo(file, overwrite = true)
+        } catch (e: IOException) {
+            file.delete() // cut short, e.g. by a full memory card
+            throw e
+        }
+        // Index the finished file so the phone's gallery (and the Mac's) sees
+        // it with its size, dimensions and date.
+        android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(file.absolutePath), null, null)
+        return file
+    }
+
+    private fun fileNotification(title: Int, text: String, onTap: android.app.PendingIntent): Notification =
+        Notification.Builder(this, CHANNEL_FILES_ID)
+            .setContentTitle(getString(title))
+            .setContentText(text)
+            .setSmallIcon(com.airbridge.R.drawable.ic_notification)
+            .setContentIntent(onTap)
+            .setAutoCancel(true)
+            .build()
 
     /// Files-browser upload variant: writes the received temp file into a
     /// SAF-granted folder on the phone (chosen on Mac via destinationDir)
@@ -1611,6 +1723,18 @@ class AirbridgeService : Service() {
         }
     }
 
+    private fun mimeTypeOf(name: String): String? = android.webkit.MimeTypeMap.getSingleton()
+        .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+
+    private fun openFileIntent(uri: Uri, mimeType: String?) = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mimeType ?: "*/*")
+        addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
+    }
+
     /// Build an ACTION_VIEW intent that asks the system to open the given
     /// file with whatever app the user has set for that MIME type. Returns
     /// null if the URI / MIME type can't be resolved, in which case the
@@ -1619,17 +1743,7 @@ class AirbridgeService : Service() {
         return try {
             val authority = "$packageName.fileprovider"
             val uri = androidx.core.content.FileProvider.getUriForFile(this, authority, file)
-            val extension = file.extension.lowercase()
-            val mimeType = android.webkit.MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(extension) ?: "*/*"
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType)
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                )
-            }
+            openFileIntent(uri, mimeTypeOf(file.name))
         } catch (e: Exception) {
             Log.w(TAG, "buildOpenFileIntent failed for ${file.absolutePath}", e)
             null
@@ -1892,6 +2006,7 @@ class AirbridgeService : Service() {
                         "we speak ${Message.PROTOCOL_VERSION}")
                 }
                 if (message.accepted) {
+                    webSocketClient.onSessionAccepted()
                     Log.d(TAG, "Auth accepted — connection authenticated (mirrorPort=${message.mirrorPort})")
                     // Refresh the mirror port from the application channel on every
                     // (re)connect. The NSD/Bonjour record is one-shot and lost on process
@@ -1918,37 +2033,47 @@ class AirbridgeService : Service() {
                 }
             }
             is Message.PairResponse -> {
-                val expectedKey = expectedMacPublicKey
-                expectedMacPublicKey = null
-                val pairCertFingerprint = pendingPairCertFingerprint
-                pendingPairCertFingerprint = null
+                val request = sentPairRequest
+                sentPairRequest = null
                 if (message.accepted) {
                     // Verify the key in the PairResponse against the key scanned
                     // from the Mac's QR code. A mismatch (or a PairResponse with
                     // no pairing in progress) means an active MITM may be
                     // substituting its own key — reject and disconnect.
-                    if (expectedKey == null || expectedKey != message.publicKey) {
+                    if (request == null || request.expectedMacPublicKeyBase64 != message.publicKey) {
                         Log.e(TAG, "PairResponse public key does not match the QR-scanned key — rejecting pairing (possible MITM)")
-                        // Drop the entry stored optimistically at QR-scan time;
-                        // pairing did not complete, leave no trusted key behind.
-                        expectedKey?.let { pairedDeviceStore.remove(com.airbridge.security.KeyManager.fingerprintOf(it)) }
                         connectedDeviceName.value = null
                         webSocketClient.shouldReconnect = false
                         webSocketClient.disconnect()
                         isConnected.value = false
+                        failPairing(PairingFailure.NOT_VERIFIED)
                         return
                     }
+                    // Whom this session is with. Set nowhere else for a pairing,
+                    // so removing this Mac, or a drop right after pairing, acted
+                    // on the Mac connected before.
+                    val macFingerprint = com.airbridge.security.KeyManager.fingerprintOf(message.publicKey)
+                    // Given up on (timed out) in the meantime.
+                    if (!pairingState.compareAndSet(PairingState.InProgress, PairingState.Paired(message.deviceName))) return
+                    pairingTimeoutJob?.cancel()
+                    webSocketClient.onSessionAccepted()
+                    connectingFingerprint = macFingerprint
+                    if (lastMacEndpoint?.fingerprint != macFingerprint) lastMacEndpoint = null
                     connectedDeviceName.value = message.deviceName
-                    // Update stored device name with Mac's actual name
                     pairedDeviceStore.add(
                         com.airbridge.security.PairedDevice(
                             deviceName = message.deviceName,
                             publicKeyBase64 = message.publicKey,
-                            publicKeyFingerprint = com.airbridge.security.KeyManager.fingerprintOf(message.publicKey),
+                            publicKeyFingerprint = macFingerprint,
                             pairedAt = System.currentTimeMillis(),
-                            certFingerprint = pairCertFingerprint ?: ""
+                            certFingerprint = request.certFingerprint
                         )
                     )
+                    getSharedPreferences("airbridge_prefs", MODE_PRIVATE).edit {
+                        // Lets the phone start screen sharing on its own later.
+                        putString("mirror_token", request.pairingToken)
+                        putBoolean(com.airbridge.ui.PREF_ONBOARDING_DONE, true)
+                    }
                     // The pairing connection skips NSD and the auth handshake,
                     // the two places the mirror port otherwise comes from.
                     // Without it screen sharing stayed on "connect to your Mac"
@@ -1964,9 +2089,7 @@ class AirbridgeService : Service() {
                     // wallpaper must be pulled now, not on the next reconnect.
                     onSessionEstablished()
                 } else {
-                    connectedDeviceName.value = null
-                    isConnected.value = false
-                    // pair rejection tracked via StateFlow
+                    failPairing(PairingFailure.REJECTED)
                 }
                 Log.d(TAG, "PairResponse from ${message.deviceName}: accepted=${message.accepted}")
             }
@@ -2037,8 +2160,6 @@ class AirbridgeService : Service() {
                 }
             }
             is Message.GalleryDeleteRequest -> {
-                // Deleting from the shared library needs the user's consent:
-                // hand it to an invisible activity that shows the system sheet.
                 // createDeleteRequest rejects the legacy "external" URI; it wants
                 // the volume-specific one ("external_primary").
                 val uri = message.photoId.toLongOrNull()?.let { id ->
@@ -2049,11 +2170,7 @@ class AirbridgeService : Service() {
                 if (uri == null) {
                     webSocketClient.send(Message.GalleryDeleteResponse(message.photoId, false, "not_found"))
                 } else {
-                    startActivity(Intent(this, com.airbridge.ui.GalleryDeleteActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        putExtra(com.airbridge.ui.GalleryDeleteActivity.EXTRA_PHOTO_ID, message.photoId)
-                        putExtra(com.airbridge.ui.GalleryDeleteActivity.EXTRA_URI, uri)
-                    })
+                    serviceScope.launch { deletePhoto(message.photoId, uri) }
                 }
             }
             is Message.GalleryDownloadRequest -> {
@@ -2443,8 +2560,11 @@ class AirbridgeService : Service() {
                         }
                         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(notifId)
                         if (tempFile != null) {
-                            finalizeReceivedFile(name, tempFile)
-                            macDownloadedNames.update { it + name }
+                            if (finalizeReceivedFile(name, tempFile)) {
+                                macDownloadedNames.update { it + name }
+                            } else {
+                                macDownloadFailedNames.update { it + name }
+                            }
                         } else {
                             Log.e(TAG, "MacFileDownloadReady: download failed for $name")
                             macDownloadFailedNames.update { it + name }
@@ -2783,6 +2903,33 @@ class AirbridgeService : Service() {
         addActivity(applicationContext, ActivityItem("clipboard_sent", "", now))
         statsStore.recordClipboardSync()
         Log.d(TAG, "Sent clipboard to Mac (${text.length} chars)")
+    }
+
+    /**
+     * With access to all files the photo goes without asking, as Android's own
+     * sheet would not appear either. Otherwise an invisible activity shows that
+     * sheet, which Android only lets through while the app is on screen or may
+     * display over other apps.
+     */
+    private fun deletePhoto(photoId: String, uri: Uri) {
+        if (com.airbridge.files.StorageAccess.hasAllFiles(this)) {
+            try {
+                val deleted = contentResolver.delete(uri, null, null) > 0
+                reportGalleryDelete(photoId, deleted, if (deleted) null else "delete_failed")
+                return
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Deleting $uri needs the user's consent", e)
+            } catch (e: Exception) {
+                Log.w(TAG, "Deleting $uri failed", e)
+                reportGalleryDelete(photoId, false, "delete_failed")
+                return
+            }
+        }
+        startActivity(Intent(this, com.airbridge.ui.GalleryDeleteActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(com.airbridge.ui.GalleryDeleteActivity.EXTRA_PHOTO_ID, photoId)
+            putExtra(com.airbridge.ui.GalleryDeleteActivity.EXTRA_URI, uri)
+        })
     }
 
     private fun openCapture(requestId: String, scan: Boolean) {

@@ -57,6 +57,54 @@ class WebSocketClientTest {
         }
     }
 
+    /** Opens and drops every socket at once, as a Mac that never lets the phone sign in. */
+    private fun droppingServer(sockets: Int): MockWebServer = tlsServer().apply {
+        repeat(sockets) {
+            enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.close(1000, null)
+                }
+            }))
+        }
+        start()
+    }
+
+    private fun quickRetries() = ReconnectPolicy(maxAttempts = 3, baseDelayMs = 10L, maxDelayMs = 10L)
+
+    @Test
+    fun `sockets that open and drop before the sign-in are given up on`() {
+        val server = droppingServer(sockets = 6)
+        val client = WebSocketClient(quickRetries())
+        val exhausted = CountDownLatch(1)
+        client.onReconnectExhausted = { exhausted.countDown() }
+        try {
+            client.connect(server.hostName, server.port, pin)
+            assertTrue("should stop retrying", exhausted.await(5, TimeUnit.SECONDS))
+            assertEquals(3, server.requestCount)
+        } finally {
+            runCatching { client.disconnect() }
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun `an accepted session starts the retries afresh`() {
+        val server = droppingServer(sockets = 6)
+        val client = WebSocketClient(quickRetries())
+        val exhausted = CountDownLatch(1)
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        client.onConnected = { if (opened.incrementAndGet() == 2) client.onSessionAccepted() }
+        client.onReconnectExhausted = { exhausted.countDown() }
+        try {
+            client.connect(server.hostName, server.port, pin)
+            assertTrue("should stop retrying", exhausted.await(5, TimeUnit.SECONDS))
+            assertEquals(4, server.requestCount)
+        } finally {
+            runCatching { client.disconnect() }
+            runCatching { server.shutdown() }
+        }
+    }
+
     @Test
     fun `connect to a different host cancels the previous socket`() {
         // Dwa serwery = dwa różne host:port, jak po zmianie sieci.

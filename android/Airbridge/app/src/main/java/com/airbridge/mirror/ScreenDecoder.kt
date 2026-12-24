@@ -1,6 +1,7 @@
 package com.airbridge.mirror
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
@@ -76,7 +77,6 @@ class ScreenDecoder(
         // The HEVC format states a default size, from which the decoder would
         // derive input buffers too small for a key frame of the real picture.
         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_BYTES)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
     }
 
     /** Reports once, and not for a decoder that is being stopped. */
@@ -95,6 +95,14 @@ class ScreenDecoder(
             MediaCodec.createDecoderByType(mime)
         } catch (e: Exception) {
             return fail("no decoder", e)
+        }
+        // Older decoders without the feature refuse the whole format because of the key.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val lowLatency = runCatching {
+                c.codecInfo.getCapabilitiesForType(mime).isFeatureSupported(CodecCapabilities.FEATURE_LowLatency)
+            }.getOrDefault(false)
+            Log.i(TAG, "decoder ${c.name}, low latency: $lowLatency")
+            if (lowLatency) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         }
         c.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {

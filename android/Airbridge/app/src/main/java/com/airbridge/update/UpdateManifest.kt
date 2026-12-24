@@ -1,9 +1,7 @@
 package com.airbridge.update
 
+import com.airbridge.security.Ed25519
 import org.json.JSONObject
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 /**
@@ -23,11 +21,6 @@ data class UpdateManifest(
     fun isNewerThan(installedVersionCode: Int): Boolean = versionCode > installedVersionCode
 
     companion object {
-        // Ed25519 X.509 DER prefix — same trick KeyCrypto uses for pairing keys.
-        private val ED25519_X509_PREFIX = byteArrayOf(
-            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
-        )
-
         fun parse(json: String): UpdateManifest {
             val o = JSONObject(json)
             val a = o.getJSONObject("android")
@@ -51,14 +44,8 @@ data class UpdateManifest(
             signatureBase64: String,
             publicKeyRawBase64: String
         ): Boolean = try {
-            val raw = Base64.getDecoder().decode(publicKeyRawBase64)
-            val keySpec = X509EncodedKeySpec(ED25519_X509_PREFIX + raw)
-            val publicKey = KeyFactory.getInstance("Ed25519").generatePublic(keySpec)
-            Signature.getInstance("Ed25519").run {
-                initVerify(publicKey)
-                update(manifestBytes)
-                verify(Base64.getDecoder().decode(signatureBase64))
-            }
+            val decoder = Base64.getDecoder()
+            Ed25519.verify(decoder.decode(publicKeyRawBase64), manifestBytes, decoder.decode(signatureBase64))
         } catch (_: Exception) {
             false
         }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 
 class NsdDiscovery(private val context: Context) {
@@ -11,6 +13,8 @@ class NsdDiscovery(private val context: Context) {
     companion object {
         private const val TAG = "NsdDiscovery"
         private const val SERVICE_TYPE = "_airbridge._tcp."
+        private const val RESOLVE_RETRY_MS = 500L
+        private const val MAX_RESOLVE_ATTEMPTS = 10
     }
 
     var onServiceFound: ((host: String, port: Int, deviceName: String, httpPort: Int, fingerprint: String, certFingerprint: String, mirrorPort: Int?) -> Unit)? = null
@@ -30,6 +34,8 @@ class NsdDiscovery(private val context: Context) {
     // stays "active" until its stop actually completes, so late callbacks from
     // an already-replaced listener can be recognized and ignored.
     private var activeListener: NsdManager.DiscoveryListener? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val nsdManager: NsdManager by lazy {
         context.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -110,7 +116,7 @@ class NsdDiscovery(private val context: Context) {
                 }
             }
             Log.d(TAG, "Service found: ${serviceInfo.serviceName}")
-            nsdManager.resolveService(serviceInfo, createResolveListener(this))
+            resolve(serviceInfo, this)
         }
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
@@ -122,13 +128,25 @@ class NsdDiscovery(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION") // see createDiscoveryListener
+    private fun resolve(serviceInfo: NsdServiceInfo, owner: NsdManager.DiscoveryListener, attempt: Int = 1) {
+        nsdManager.resolveService(serviceInfo, createResolveListener(owner, attempt))
+    }
+
     // NsdServiceInfo.host is deprecated in API 34 in favour of getHostAddresses(), which
     // does not exist below API 34. With minSdk 29 the deprecated accessor is the only one
     // available across all supported versions.
     @Suppress("DEPRECATION")
-    private fun createResolveListener(owner: NsdManager.DiscoveryListener) = object : NsdManager.ResolveListener {
+    private fun createResolveListener(owner: NsdManager.DiscoveryListener, attempt: Int) = object : NsdManager.ResolveListener {
         override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-            Log.e(TAG, "Resolve failed for ${serviceInfo.serviceName}: error $errorCode")
+            Log.e(TAG, "Resolve failed for ${serviceInfo.serviceName}: error $errorCode (attempt $attempt)")
+            // Older Android resolves one service at a time. With two Macs on the
+            // network the second find was refused, and a find comes only once.
+            if (errorCode != NsdManager.FAILURE_ALREADY_ACTIVE || attempt >= MAX_RESOLVE_ATTEMPTS) return
+            mainHandler.postDelayed({
+                val current = synchronized(this@NsdDiscovery) { owner === activeListener && !isStopping }
+                if (current) resolve(serviceInfo, owner, attempt + 1)
+            }, RESOLVE_RETRY_MS)
         }
 
         override fun onServiceResolved(serviceInfo: NsdServiceInfo) {

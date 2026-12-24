@@ -91,6 +91,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.airbridge.R
+import com.airbridge.files.StorageAccess
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -434,9 +435,13 @@ private fun SettingsContent(
                     ActivityResultContracts.OpenDocumentTree()
                 ) { uri ->
                     if (uri != null) {
-                        val path = uri.path?.replace("/tree/primary:", "/storage/emulated/0/") ?: return@rememberLauncherForActivityResult
-                        downloadFolder = path
-                        prefs.edit { putString("download_folder", path) }
+                        val path = StorageAccess.folderPath(uri)
+                        if (path == null) {
+                            Toast.makeText(context, R.string.settings_download_folder_unsupported, Toast.LENGTH_LONG).show()
+                        } else {
+                            downloadFolder = path
+                            prefs.edit { putString("download_folder", path) }
+                        }
                     }
                 }
                 PageCard(

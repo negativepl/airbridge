@@ -187,6 +187,7 @@
     <string name="channel_headphone_desc">Powiadomienia o automatycznym przełączaniu słuchawek</string>
     <string name="settings_download_folder">Folder pobierania</string>
     <string name="settings_download_folder_desc">Odebrane pliki będą zapisywane tutaj</string>
+    <string name="settings_download_folder_unsupported">Nie można użyć tego folderu. Wybierz folder w pamięci telefonu lub na karcie pamięci.</string>
 
     <!-- About -->
     <string name="about_description">Połącz telefon z komputerem Mac. Synchronizuj schowek i przesyłaj pliki lokalnie, bez chmury.</string>
@@ -226,6 +227,14 @@
     <string name="notification_ring_stop">Zatrzymaj</string>
     <string name="pairing_success_desc">Połączono z %s</string>
     <string name="pairing_success_continue">Dalej</string>
+    <string name="pairing_failed_title">Nie udało się sparować</string>
+    <string name="pairing_scan_again">Zeskanuj ponownie</string>
+    <string name="pairing_close">Zamknij</string>
+    <string name="pairing_failed_mac_outdated">Ten kod QR pochodzi ze starszej wersji AirBridge. Zaktualizuj AirBridge na Macu, a następnie zeskanuj nowy kod.</string>
+    <string name="pairing_failed_no_key">Nie udało się utworzyć klucza zabezpieczeń tego telefonu. Uruchom telefon ponownie i spróbuj jeszcze raz.</string>
+    <string name="pairing_failed_unreachable">Nie udało się połączyć z Makiem. Sprawdź, czy oba urządzenia są w tej samej sieci Wi-Fi i czy AirBridge jest otwarty na Macu.</string>
+    <string name="pairing_failed_rejected">Mac nie przyjął tego kodu QR. Wyświetl na Macu nowy kod i zeskanuj go.</string>
+    <string name="pairing_failed_not_verified">Nie udało się potwierdzić tożsamości Maca, dlatego parowanie zostało przerwane. Wyświetl na Macu nowy kod i zeskanuj go.</string>
     <string name="screen_sharing_show_mac">Pokaż ekran Maca</string>
     <string name="screen_sharing_show_mac_desc">Podgląd i sterowanie głównym ekranem Maca.</string>
     <string name="screen_sharing_second_display">Telefon jako drugi monitor</string>

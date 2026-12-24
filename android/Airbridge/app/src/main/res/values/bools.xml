@@ -3,4 +3,9 @@
     <!-- Quick Settings tiles: from Android 14 (values-v34), where a tile opens an
          activity through a PendingIntent. -->
     <bool name="quick_settings_tiles">false</bool>
+    <!-- Only Android 10 needs file paths outside scoped storage (see StorageAccess).
+         Newer versions ignore the wish, but take the photo permission away from
+         everyone whose installed version did not have it yet, so it is off
+         there (values-v30). -->
+    <bool name="request_legacy_storage">true</bool>
 </resources>

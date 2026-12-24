@@ -3,8 +3,11 @@ package com.airbridge.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.edit
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import com.airbridge.pairing.PairingFailure
+import com.airbridge.pairing.PairingPayload
+import com.airbridge.pairing.PairingState
 import com.airbridge.protocol.ContentType
 import com.airbridge.service.ActivityItem
 import com.airbridge.service.AirbridgeService
@@ -144,53 +147,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().startService(intent)
     }
 
-    fun handlePairingPayload(payload: com.airbridge.pairing.PairingPayload) {
+    /**
+     * Pairs with the Mac whose QR code was scanned. How it goes is reported
+     * through [AirbridgeService.pairingState]. The Mac is stored only once it
+     * has accepted this phone (AirbridgeService, PairResponse).
+     */
+    fun handlePairingPayload(payload: PairingPayload) {
         val context = getApplication<Application>()
 
         // A QR with no TLS fingerprint comes from a pre-TLS Mac app. Both apps
         // ship together — refuse instead of pairing without a pin.
         if (payload.certFingerprint.isBlank()) {
-            android.util.Log.e(
-                "MainViewModel",
-                "Pairing QR has no cert_fingerprint — Mac app is outdated, refusing to pair"
-            )
+            Log.e("MainViewModel", "Pairing QR has no cert_fingerprint — Mac app is outdated, refusing to pair")
+            AirbridgeService.pairingState.value = PairingState.Failed(PairingFailure.MAC_OUTDATED)
             return
         }
 
-        val keyManager = com.airbridge.security.KeyManager(context)
-        val pairedDeviceStore = com.airbridge.security.PairedDeviceStore(context)
+        val phonePublicKey = try {
+            com.airbridge.security.KeyManager(context).getRawPublicKeyBase64()
+        } catch (e: Exception) {
+            Log.e("MainViewModel", "This phone's pairing key is unavailable", e)
+            AirbridgeService.pairingState.value = PairingState.Failed(PairingFailure.NO_KEY)
+            return
+        }
 
-        // Compute fingerprint of Mac's public key (raw key from QR)
-        val fingerprint = com.airbridge.security.KeyManager.fingerprintOf(payload.publicKey)
-
-        // Store paired device
-        pairedDeviceStore.add(
-            com.airbridge.security.PairedDevice(
-                deviceName = "Mac",
-                publicKeyBase64 = payload.publicKey,
-                publicKeyFingerprint = fingerprint,
-                pairedAt = System.currentTimeMillis(),
-                certFingerprint = payload.certFingerprint
-            )
-        )
-
-        // Persist the mirror/pairing token so the phone can initiate screen
-        // sharing (reverse mirror) on its own later.
-        context.getSharedPreferences("airbridge_prefs", android.content.Context.MODE_PRIVATE)
-            .edit { putString("mirror_token", payload.pairingToken) }
-
-        // Set pending pair request for when WebSocket connects. The Mac's key
-        // from the QR is carried along so the service can verify that the
-        // PairResponse presents the same key (MITM protection during pairing).
-        AirbridgeService.pendingPairRequest = AirbridgeService.PendingPairRequest(
+        // Sent once the WebSocket connects. The Mac's key from the QR is
+        // carried along so the service can verify that the PairResponse
+        // presents the same key (MITM protection during pairing).
+        AirbridgeService.pairingState.value = PairingState.InProgress
+        AirbridgeService.scannedPairRequest = AirbridgeService.PendingPairRequest(
             deviceName = android.os.Build.MODEL,
-            phonePublicKeyBase64 = keyManager.getRawPublicKeyBase64(),
+            phonePublicKeyBase64 = phonePublicKey,
             pairingToken = payload.pairingToken,
             expectedMacPublicKeyBase64 = payload.publicKey,
             certFingerprint = payload.certFingerprint
         )
 
-        // Connect to Mac
         val intent = Intent(context, AirbridgeService::class.java).apply {
             action = AirbridgeService.ACTION_CONNECT
             putExtra(AirbridgeService.EXTRA_HOST, payload.host)

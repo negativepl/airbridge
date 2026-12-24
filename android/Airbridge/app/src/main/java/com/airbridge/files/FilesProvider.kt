@@ -1,11 +1,10 @@
 package com.airbridge.files
 
-import android.content.ContentResolver
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.util.Base64
 import android.util.Log
@@ -66,19 +65,13 @@ internal fun dedupedName(name: String, exists: (String) -> Boolean): String {
 
 /**
  * Provides browsing/download/upload over the whole external storage (/sdcard)
- * via plain java.io.File. Requires MANAGE_EXTERNAL_STORAGE (All Files Access).
+ * via plain java.io.File. Requires the access described in [StorageAccess].
  * Relative paths use "/" as separator; root ("") = /sdcard.
  */
-class FilesProvider(
-    private val contentResolver: ContentResolver
-) {
+class FilesProvider(private val context: Context) {
     private val root: File = Environment.getExternalStorageDirectory()
 
-    // "All files access" (MANAGE_EXTERNAL_STORAGE) only exists from API 30 (R).
-    // On API 29 the method is absent — calling it would crash — and the grant is
-    // unobtainable anyway, so the feature is simply unavailable there.
-    fun hasGrant(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+    fun hasGrant(): Boolean = StorageAccess.hasAllFiles(context)
 
     /** Listing katalogu (relPath="" = korzeń /sdcard). Zwraca (entries, totalCount). */
     fun listDir(

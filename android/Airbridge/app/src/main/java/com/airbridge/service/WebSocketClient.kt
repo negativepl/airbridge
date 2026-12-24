@@ -16,7 +16,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import java.util.concurrent.TimeUnit
 
-class WebSocketClient {
+class WebSocketClient(private val reconnectPolicy: ReconnectPolicy = ReconnectPolicy()) {
 
     companion object {
         private const val TAG = "WebSocketClient"
@@ -43,8 +43,6 @@ class WebSocketClient {
      * The service should re-run discovery to find the peer's new address.
      */
     var onReconnectExhausted: (() -> Unit)? = null
-
-    private val reconnectPolicy = ReconnectPolicy()
 
     // All of the fields below are written from OkHttp WebSocket callback
     // threads / IO coroutines and read from other threads (main thread,
@@ -91,7 +89,6 @@ class WebSocketClient {
             if (!isCurrent(webSocket)) return
             Log.d(TAG, "WebSocket connected")
             isConnected = true
-            reconnectPolicy.onSuccess()
             onConnected?.invoke()
         }
 
@@ -208,6 +205,13 @@ class WebSocketClient {
         }
         webSocket = client.newWebSocket(request, listener)
     }
+
+    /**
+     * The Mac accepted this phone, so the connection works. An open socket
+     * alone does not count: one that opens and drops before the sign-in would
+     * otherwise be retried every two seconds for ever.
+     */
+    fun onSessionAccepted() = reconnectPolicy.onSuccess()
 
     fun disconnect() {
         shouldReconnect = false

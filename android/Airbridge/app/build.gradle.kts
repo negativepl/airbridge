@@ -13,8 +13,8 @@ android {
         applicationId = "com.airbridge"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30700
-        versionName = "3.7.0"
+        versionCode = 30701
+        versionName = "3.7.1-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Demo mode (fake Mac, in-memory data for README screenshots) exists
         // only in the "demo" build type below.
@@ -102,6 +102,10 @@ dependencies {
     // app crashed at start-up. A current WorkManager brings Room with rules
     // that keep it.
     implementation("androidx.work:work-runtime:2.12.0")
+    // Ed25519 pairing keys. Android's own providers have no usable Ed25519 before
+    // API 37 unless a Google Play system update brought it, so the app carries
+    // the implementation. Only the lightweight API is used; R8 drops the rest.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // Window metrics without the deprecated Display APIs (mirror stream sizing).
     implementation("androidx.window:window:1.5.1")
     // Testing

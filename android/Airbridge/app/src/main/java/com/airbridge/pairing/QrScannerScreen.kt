@@ -36,19 +36,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.airbridge.R
-import org.json.JSONObject
 import java.util.concurrent.Executors
-
-data class PairingPayload(
-    val host: String,
-    val port: Int,
-    val publicKey: String,
-    val pairingToken: String,
-    val protocolVersion: Int,
-    /** SHA-256 hex of the Mac's TLS certificate DER. Empty = Mac app too old
-     *  (no TLS support) — pairing is refused; both apps must ship together. */
-    val certFingerprint: String
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 // imageProxy.image is opt-in (ExperimentalGetImage); we read it only to hand the frame
@@ -135,22 +123,11 @@ fun QrScannerScreen(
                                             for (barcode in barcodes) {
                                                 if (barcode.format == Barcode.FORMAT_QR_CODE) {
                                                     val raw = barcode.rawValue ?: continue
-                                                    try {
-                                                        val json = JSONObject(raw)
-                                                        val payload = PairingPayload(
-                                                            host = json.getString("host"),
-                                                            port = json.getInt("port"),
-                                                            publicKey = json.getString("public_key"),
-                                                            pairingToken = json.getString("pairing_token"),
-                                                            protocolVersion = json.getInt("protocol_version"),
-                                                            certFingerprint = json.optString("cert_fingerprint", "")
-                                                        )
-                                                        if (!scanned.value) {
-                                                            scanned.value = true
-                                                            onScanned(payload)
-                                                        }
-                                                    } catch (_: Exception) {
-                                                        // Not a valid pairing QR, ignore
+                                                    // Any other QR code in view is passed over.
+                                                    val payload = PairingPayload.parse(raw) ?: continue
+                                                    if (!scanned.value) {
+                                                        scanned.value = true
+                                                        onScanned(payload)
                                                     }
                                                 }
                                             }

@@ -6,12 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
-import java.security.KeyPairGenerator
-import java.security.KeyFactory
 import java.security.KeyStore
-import java.security.Signature
-import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -19,6 +14,9 @@ import javax.crypto.SecretKey
 class KeyManager(context: Context) {
 
     companion object {
+        /** Several KeyManagers exist at once (service, pairing, screen sharing); one key pair. */
+        private val keyLock = Any()
+
         private const val MASTER_KEY_ALIAS = "airbridge_master_key"
         private const val PREF_ENC = "private_key_enc"
         private const val PREF_PLAINTEXT = "private_key_base64" // legacy
@@ -42,19 +40,12 @@ class KeyManager(context: Context) {
         return newId
     }
 
-    fun getOrCreatePublicKey(): String {
-        val existing = prefs.getString("public_key_base64", null)
-        if (existing != null) return existing
-        generateKeyPair()
-        return prefs.getString("public_key_base64", null)!!
+    fun getOrCreatePublicKey(): String = synchronized(keyLock) {
+        prefs.getString("public_key_base64", null) ?: generateKeyPair()
     }
 
-    fun getRawPublicKeyBytes(): ByteArray {
-        val pubKeyBase64 = getOrCreatePublicKey()
-        val x509Bytes = Base64.decode(pubKeyBase64, Base64.NO_WRAP)
-        // Ed25519 X.509 encoding: 12-byte ASN.1 prefix + 32-byte raw key
-        return x509Bytes.copyOfRange(12, 44)
-    }
+    fun getRawPublicKeyBytes(): ByteArray =
+        Ed25519.rawPublicKey(Base64.decode(getOrCreatePublicKey(), Base64.NO_WRAP))
 
     fun getRawPublicKeyBase64(): String {
         return Base64.encodeToString(getRawPublicKeyBytes(), Base64.NO_WRAP)
@@ -63,29 +54,8 @@ class KeyManager(context: Context) {
     fun getPublicKeyFingerprint(): String = fingerprintOf(getRawPublicKeyBase64())
 
     fun sign(data: ByteArray): String {
-        val privKeyBytes = loadPrivateKeyBytes()
-        val keySpec = PKCS8EncodedKeySpec(privKeyBytes)
-        val keyFactory = KeyFactory.getInstance("Ed25519")
-        val privateKey = keyFactory.generatePrivate(keySpec)
-        val signature = Signature.getInstance("Ed25519")
-        signature.initSign(privateKey)
-        signature.update(data)
-        return Base64.encodeToString(signature.sign(), Base64.NO_WRAP)
-    }
-
-    fun verify(publicKeyBase64: String, data: ByteArray, signatureBase64: String): Boolean {
-        return try {
-            val pubKeyBytes = Base64.decode(publicKeyBase64, Base64.NO_WRAP)
-            val keySpec = X509EncodedKeySpec(pubKeyBytes)
-            val keyFactory = KeyFactory.getInstance("Ed25519")
-            val publicKey = keyFactory.generatePublic(keySpec)
-            val sig = Signature.getInstance("Ed25519")
-            sig.initVerify(publicKey)
-            sig.update(data)
-            sig.verify(Base64.decode(signatureBase64, Base64.NO_WRAP))
-        } catch (e: Exception) {
-            false
-        }
+        val seed = Ed25519.seedFromPkcs8(loadPrivateKeyBytes())
+        return Base64.encodeToString(Ed25519.sign(seed, data), Base64.NO_WRAP)
     }
 
     private fun masterKey(): SecretKey {
@@ -126,14 +96,15 @@ class KeyManager(context: Context) {
         }
     }
 
-    private fun generateKeyPair() {
-        val kpg = KeyPairGenerator.getInstance("Ed25519")
-        val keyPair = kpg.generateKeyPair()
-        val pubBase64 = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
-        val privBlob = KeyCrypto.encrypt(masterKey(), keyPair.private.encoded)
+    /** Creates and stores the key pair; returns the public key as stored (X.509, base64). */
+    private fun generateKeyPair(): String {
+        val seed = Ed25519.generateSeed()
+        val pubBase64 = Base64.encodeToString(Ed25519.x509(Ed25519.publicKeyOf(seed)), Base64.NO_WRAP)
+        val privBlob = KeyCrypto.encrypt(masterKey(), Ed25519.pkcs8(seed))
         prefs.edit {
             putString("public_key_base64", pubBase64)
             putString(PREF_ENC, Base64.encodeToString(privBlob, Base64.NO_WRAP))
         }
+        return pubBase64
     }
 }

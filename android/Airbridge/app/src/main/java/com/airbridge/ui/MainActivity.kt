@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Whether onboarding is done, kept current: the QR scanner, an activity of its own, sets it. */
+/** Whether onboarding is done, kept current: pairing by QR code, which runs outside this activity, sets it. */
 @Composable
 private fun rememberOnboardingDone(prefs: SharedPreferences): Boolean {
     var done by remember { mutableStateOf(prefs.getBoolean(PREF_ONBOARDING_DONE, false)) }

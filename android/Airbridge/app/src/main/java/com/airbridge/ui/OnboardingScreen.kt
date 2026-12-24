@@ -83,16 +83,10 @@ import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
 import com.airbridge.R
+import com.airbridge.files.StorageAccess
 import kotlinx.coroutines.launch
-
-// "All files access" (MANAGE_EXTERNAL_STORAGE) only exists from API 30 (R). On API 29
-// the method is absent — calling it would crash — and the grant is unobtainable, so the
-// files feature is simply reported as ungranted there.
-private fun isAllFilesAccessGranted(): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -368,10 +362,6 @@ private fun HowItWorksPage() {
     }
 }
 
-// InlinedApi: POST_NOTIFICATIONS/READ_MEDIA_IMAGES (API 33) and
-// ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION (API 30) are compile-time inlined
-// string constants, safe to reference on minSdk 29; runtime use is guarded by the
-// SDK_INT >= TIRAMISU check in checkPerm()/the launchers below.
 /** Every permission AirBridge asks for, with live state; shared by onboarding and the Permissions page. */
 internal class PermissionLists(
     val essential: List<PermissionEntry>,
@@ -379,37 +369,36 @@ internal class PermissionLists(
     val allGranted: Boolean,
 )
 
-@android.annotation.SuppressLint("InlinedApi")
 @Composable
 internal fun rememberPermissionLists(): PermissionLists {
     val context = LocalContext.current
 
-    // Permission states
-    fun checkPerm(perm: String): Boolean {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            context.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else true
-    }
+    fun checkPerm(perm: String): Boolean =
+        context.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    var notificationsGranted by remember { mutableStateOf(checkPerm(android.Manifest.permission.POST_NOTIFICATIONS)) }
+    var notificationsGranted by remember { mutableStateOf(notificationsAllowed(context)) }
     var smsGranted by remember { mutableStateOf(checkPerm(android.Manifest.permission.READ_SMS)) }
-    var photosGranted by remember { mutableStateOf(checkPerm(android.Manifest.permission.READ_MEDIA_IMAGES)) }
+    var photosGranted by remember { mutableStateOf(StorageAccess.canReadPhotos(context)) }
     var contactsGranted by remember { mutableStateOf(checkPerm(android.Manifest.permission.READ_CONTACTS)) }
-    var hasFilesGrant by remember { mutableStateOf(isAllFilesAccessGranted()) }
+    var hasFilesGrant by remember { mutableStateOf(StorageAccess.hasAllFiles(context)) }
 
     // Once Android stops showing its dialog (denied twice), a tap opens the
     // app's system settings instead of doing nothing.
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationsGranted = it
-        if (!it) openAppSettingsIfBlocked(context, android.Manifest.permission.POST_NOTIFICATIONS)
+        if (!it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            openAppSettingsIfBlocked(context, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         smsGranted = results[android.Manifest.permission.READ_SMS] == true
         if (!smsGranted) openAppSettingsIfBlocked(context, android.Manifest.permission.READ_SMS)
     }
-    val photosLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        photosGranted = it
-        if (!it) openAppSettingsIfBlocked(context, android.Manifest.permission.READ_MEDIA_IMAGES)
+    // On Android 10 the files row asks for the same permissions.
+    val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        photosGranted = StorageAccess.canReadPhotos(context)
+        hasFilesGrant = StorageAccess.hasAllFiles(context)
+        if (!photosGranted) openAppSettingsIfBlocked(context, *StorageAccess.photoPermissions)
     }
     val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         contactsGranted = it
@@ -418,7 +407,7 @@ internal fun rememberPermissionLists(): PermissionLists {
     val filesLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        hasFilesGrant = isAllFilesAccessGranted()
+        hasFilesGrant = StorageAccess.hasAllFiles(context)
     }
     // Optional (mirror only): lets the Mac start screen mirroring while the app
     // is in the background. Not part of `allGranted` so it never blocks onboarding.
@@ -449,11 +438,11 @@ internal fun rememberPermissionLists(): PermissionLists {
     // Granted or revoked in the system settings while away: read everything
     // again on return, whichever screen the grant was made on.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        notificationsGranted = checkPerm(android.Manifest.permission.POST_NOTIFICATIONS)
+        notificationsGranted = notificationsAllowed(context)
         smsGranted = checkPerm(android.Manifest.permission.READ_SMS)
-        photosGranted = checkPerm(android.Manifest.permission.READ_MEDIA_IMAGES)
+        photosGranted = StorageAccess.canReadPhotos(context)
         contactsGranted = checkPerm(android.Manifest.permission.READ_CONTACTS)
-        hasFilesGrant = isAllFilesAccessGranted()
+        hasFilesGrant = StorageAccess.hasAllFiles(context)
         overlayGranted = Settings.canDrawOverlays(context)
         notifListenerGranted = isNotificationListenerEnabled(context)
         callsGranted = callPermissionsGranted(context)
@@ -467,8 +456,14 @@ internal fun rememberPermissionLists(): PermissionLists {
             why = stringResource(R.string.onboarding_perm_notifications_why),
             granted = notificationsGranted,
             onRequest = {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    // Allowed from the start there; only the settings can turn them back on.
+                    context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    )
                 }
             }
         ),
@@ -489,11 +484,7 @@ internal fun rememberPermissionLists(): PermissionLists {
             title = stringResource(R.string.onboarding_perm_photos_desc),
             why = stringResource(R.string.onboarding_perm_photos_why),
             granted = photosGranted,
-            onRequest = {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    photosLauncher.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
-                }
-            }
+            onRequest = { storageLauncher.launch(StorageAccess.photoPermissions) }
         ),
         PermissionEntry(
             icon = Icons.Rounded.Contacts,
@@ -508,10 +499,21 @@ internal fun rememberPermissionLists(): PermissionLists {
             why = stringResource(R.string.onboarding_perm_files_why),
             granted = hasFilesGrant,
             onRequest = {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        filesLauncher.launch(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.fromParts("package", context.packageName, null)
+                            )
+                        )
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        // No page per app on this phone: the list of all apps.
+                        filesLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                } else {
+                    storageLauncher.launch(StorageAccess.photoPermissions)
                 }
-                filesLauncher.launch(intent)
             }
         ),
     )
@@ -551,6 +553,10 @@ internal fun rememberPermissionLists(): PermissionLists {
 
     return PermissionLists(essential, optional, allGranted)
 }
+
+/** Notifications became a permission in Android 13; before that they are a switch in the settings. */
+private fun notificationsAllowed(context: android.content.Context): Boolean =
+    androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
 
 /** How many of the essential permissions are still missing (0 when all are granted). */
 @Composable

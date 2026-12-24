@@ -35,8 +35,7 @@ class UpdateManifestTest {
     }
 
     @Test fun `verifySignature accepts valid and rejects tampered`() {
-        // JVM unit test: java.security has Ed25519 on JDK 15+; on-device Conscrypt
-        // provides it (pairing already relies on this).
+        // Signed by the JDK, verified by the app's own Ed25519.
         val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val bytes = sample.toByteArray()
         val sig = Signature.getInstance("Ed25519").apply { initSign(kp.private); update(bytes) }.sign()

@@ -27,10 +27,11 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
      * date, although the file on disk is complete. Pending rows are visible
      * only to their owner, so the gallery listed them with empty metadata.
      * Publishing a row makes MediaProvider scan the file and fill it in; a row
-     * whose file is missing or empty is removed.
+     * whose file is missing or empty is removed. Not on Android 10: it does not
+     * know QUERY_ARG_MATCH_PENDING and would answer with the whole gallery.
      */
     private fun repairOwnPendingRows() {
-        if (repairedPending) return
+        if (repairedPending || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         repairedPending = true
         val query = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
@@ -89,13 +90,17 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
         val totalCount = countCursor?.count ?: 0
         countCursor?.close()
 
-        // Get page using Bundle for API 30+ compatibility
+        // Android 10 ignores the limit and offset and returns every photo, so
+        // the page is cut out of the cursor there.
         val offset = page * pageSize
+        val pagedByProvider = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         val queryBundle = Bundle().apply {
             putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_TAKEN))
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
-            putInt(ContentResolver.QUERY_ARG_LIMIT, pageSize)
-            putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+            if (pagedByProvider) {
+                putInt(ContentResolver.QUERY_ARG_LIMIT, pageSize)
+                putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+            }
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_EXCLUDE)
         }
         val cursor = contentResolver.query(
@@ -115,7 +120,9 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
             val sizeCol = it.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
             val mimeCol = it.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
 
-            while (it.moveToNext()) {
+            // A fresh cursor sits before the first row, where page 0 starts.
+            if (!pagedByProvider && offset > 0 && !it.moveToPosition(offset - 1)) return@use
+            while (photos.size < pageSize && it.moveToNext()) {
                 // DATE_TAKEN is millis, DATE_MODIFIED is seconds — normalize to millis
                 val dateTaken = it.getLong(dateTakenCol)
                 val dateMod = it.getLong(dateModCol) * 1000
