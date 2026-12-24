@@ -38,9 +38,8 @@ final class PermissionCenter {
     private(set) var control = Control.unknown
     private(set) var notifications = Notifications.unknown
 
-    /// Asked for since launch: the rows then explain what to do in Settings.
-    private(set) var askedScreenRecording = false
-    private(set) var askedControl = false
+    /// Asked for since launch. macOS shows its prompt only once.
+    @ObservationIgnored private var askedScreenRecording = false
 
     @ObservationIgnored private let system: any PermissionSystem
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -55,13 +54,12 @@ final class PermissionCenter {
         if DemoMode.isEnabled {
             screenRecording = .granted
             control = .granted
-            notifications = .notAsked
+            notifications = .granted
             // `-AirbridgeDemoNoAccess YES`: how it looks before anything is allowed.
             if UserDefaults.standard.bool(forKey: "AirbridgeDemoNoAccess") {
                 screenRecording = .missing
                 control = .missing
-                askedScreenRecording = true
-                askedControl = true
+                notifications = .notAsked
             }
         }
     }
@@ -198,7 +196,6 @@ final class PermissionCenter {
 
     func requestControl() {
         guard !DemoMode.isEnabled else { return }
-        askedControl = true
         if #available(macOS 27.3, *) {
             // Shows nothing itself, but offers AirBridge under "Recently
             // Requested" when the user clicks + in System Settings.

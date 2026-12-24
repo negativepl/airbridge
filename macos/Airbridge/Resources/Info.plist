@@ -27,8 +27,6 @@
 	<string>3.6.0</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
-	<key>LSUIElement</key>
-	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>AirBridge uses Bluetooth to move your headphones between this Mac and your phone with one click.</string>
 	<key>NSBonjourServices</key>

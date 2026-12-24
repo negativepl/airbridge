@@ -33,4 +33,22 @@ final class TLSIdentityManagerTests: XCTestCase {
             guard case TLSIdentityError.importFailed = error else { return XCTFail("expected importFailed, got \(error)") }
         }
     }
+
+    /// Pairing on a fresh install asks for the identity twice from the main
+    /// thread. While the first call creates it, nothing else may run there: the
+    /// second one would wait for a lock its own thread holds, forever.
+    /// Not `async`: such a test occupies the main queue, which hides the problem.
+    @MainActor
+    func testNothingElseRunsOnTheMainThreadWhileTheIdentityIsCreated() throws {
+        let manager = TLSIdentityManager(storage: InMemoryStorage())
+        let ran = expectation(description: "the other work")
+        var ranMeanwhile = false
+        Task { @MainActor in
+            ranMeanwhile = true
+            ran.fulfill()
+        }
+        _ = try manager.identity()
+        XCTAssertFalse(ranMeanwhile)
+        wait(for: [ran], timeout: 5)
+    }
 }

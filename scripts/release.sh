@@ -126,47 +126,9 @@ rm -rf "$INSTALLED_APP"   # ditto merges into an existing tree; replace instead
 ditto "$APP_BUNDLE" "$INSTALLED_APP"
 echo "  Installed: $INSTALLED_APP"
 
-# Create DMG with Applications symlink and compact window
+# Disk image with a shortcut to Applications
 DMG_PATH="$ROOT/AirBridge.dmg"
-DMG_STAGE="$ROOT/.dmg-stage"
-rm -rf "$DMG_STAGE" "$DMG_PATH"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP_BUNDLE" "$DMG_STAGE/AirBridge.app"
-ln -s /Applications "$DMG_STAGE/Applications"
-
-# Set Finder window size and icon layout via .DS_Store
-# Create a temporary read-write DMG first to set view options
-DMG_RW="$ROOT/.dmg-rw.dmg"
-rm -f "$DMG_RW"
-hdiutil create -volname "AirBridge" -srcfolder "$DMG_STAGE" -ov -format UDRW "$DMG_RW" > /dev/null 2>&1
-MOUNT_DIR=$(hdiutil attach "$DMG_RW" -readwrite -noverify -noautoopen 2>/dev/null | grep "/Volumes/AirBridge" | tail -1 | awk '{print $NF}')
-
-if [ -n "$MOUNT_DIR" ]; then
-    # Use AppleScript to set Finder view options
-    osascript <<APPLESCRIPT
-tell application "Finder"
-    tell disk "AirBridge"
-        open
-        set current view of container window to icon view
-        set toolbar visible of container window to false
-        set statusbar visible of container window to false
-        set bounds of container window to {300, 200, 750, 470}
-        set theViewOptions to icon view options of container window
-        set arrangement of theViewOptions to not arranged
-        set icon size of theViewOptions to 128
-        set position of item "AirBridge.app" of container window to {110, 120}
-        set position of item "Applications" of container window to {340, 120}
-        close
-    end tell
-end tell
-APPLESCRIPT
-    sync
-    hdiutil detach "$MOUNT_DIR" > /dev/null 2>&1
-fi
-
-hdiutil convert "$DMG_RW" -format UDZO -o "$DMG_PATH" > /dev/null 2>&1
-rm -f "$DMG_RW"
-rm -rf "$DMG_STAGE"
+"$ROOT/scripts/make-dmg.sh" "$APP_BUNDLE" "$DMG_PATH"
 echo "  DMG: $DMG_PATH"
 
 # Zip the staged bundle for the in-app updater (macOS side downloads this,

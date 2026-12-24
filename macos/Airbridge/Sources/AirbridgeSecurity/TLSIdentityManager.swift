@@ -101,8 +101,13 @@ public final class TLSIdentityManager: @unchecked Sendable {
         // Discard stdout: an unread Pipe() would deadlock the process once its
         // buffer (~64 KB) fills up.
         process.standardOutput = FileHandle.nullDevice
+        // Not `waitUntilExit()`: on the main thread it runs the run loop, which
+        // lets other work in. Anything there that asks for the identity too then
+        // waits for `lock`, held by this very thread, and the app hangs.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
-        process.waitUntilExit()
+        exited.wait()
         guard process.terminationStatus == 0 else {
             let msg = String(data: stderr.fileHandleForReading.readDataToEndOfFile(),
                              encoding: .utf8) ?? "unknown"

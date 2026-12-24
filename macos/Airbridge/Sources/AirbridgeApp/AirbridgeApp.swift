@@ -8,8 +8,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let showInDock = UserDefaults.standard.bool(forKey: "showInDock")
-        NSApp.setActivationPolicy(showInDock ? .regular : .accessory)
+        // An ordinary app, which macOS itself brings to the front when the user
+        // opens it, and not when it starts at login. Hiding the Dock icon gives
+        // that up, so it is taken back if macOS had granted it.
+        if !UserDefaults.standard.bool(forKey: "showInDock") {
+            let openedByUser = NSApp.isActive
+            NSApp.setActivationPolicy(.accessory)
+            if openedByUser { NSApp.activate(ignoringOtherApps: true) }
+        }
 
         // Uzgodnij autostart z realnym stanem systemu: self-signed cdhash zmienia
         // się co build, więc rejestracja login itemu gubi się przy podmianie
@@ -23,17 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         PermissionCenter.shared.start()
-
-        // A menu bar app starts in the background. The onboarding has to be
-        // seen, also when macOS reopens the app in the middle of it.
-        if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
-            NSApp.activate()
-        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // "Quit & Reopen" does not always reopen a menu bar app.
-        if AppRelauncher.isQuitFromSystemSettings { AppRelauncher.openAgainAfterExit() }
+        // System Settings reopens an app from the Dock itself. A second open from
+        // here would leave its own, seconds later, to cover what the user is
+        // doing by then. A menu bar app is not always reopened, though.
+        if NSApp.activationPolicy() == .accessory, AppRelauncher.isQuitFromSystemSettings {
+            AppRelauncher.openAgainAfterExit()
+        }
         return .terminateNow
     }
 }
@@ -62,7 +66,7 @@ struct AirbridgeApp: App {
         // poleci `NWError 48 Address already in use`.
         InstanceGuard.terminateIfAlreadyRunning()
 
-        UserDefaults.standard.register(defaults: ["playSound": true])
+        UserDefaults.standard.register(defaults: ["playSound": true, "showInDock": true])
         #if DEBUG
         // The demo copy has its own, empty defaults: skip the onboarding.
         if DemoMode.isEnabled { UserDefaults.standard.register(defaults: ["onboardingCompleted": true]) }
@@ -213,10 +217,35 @@ struct AirbridgeApp: App {
 
     private static let mainWindowSize = CGSize(width: 920, height: 680)
 
+    /// On the way from the onboarding to the main window: neither is shown.
+    @State private var isGrowing = false
+
+    /// Leads from the onboarding to the main window: the page fades out
+    /// while the window grows, and the main window fades in at its final size.
+    /// Growing with the main window inside would lay it out on every frame.
+    private func finishOnboarding() async {
+        // The pairing sheet closes first; it would slide along otherwise.
+        for _ in 0..<20 where Self.mainNSWindow?.attachedSheet != nil { try? await Task.sleep(for: .milliseconds(50)) }
+        guard !isGrowing, !onboardingCompleted else { return }
+        isGrowing = true
+        await Self.growMainWindow()
+        onboardingCompleted = true
+        // Built unseen first, which takes a moment, so the fade does not skip.
+        try? await Task.sleep(for: .milliseconds(20))
+        isGrowing = false
+        // Only once the onboarding is gone: forgetting the page while it is
+        // still up shows the first one again.
+        UserDefaults.standard.removeObject(forKey: OnboardingView.pageKey)
+    }
+
+    private static var mainNSWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
     /// Gives the main window its default size, around its current centre and
     /// within the screen.
-    private static func growMainWindow() {
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { return }
+    private static func growMainWindow() async {
+        guard let window = mainNSWindow else { return }
         let old = window.frame
         var frame = CGRect(x: old.midX - mainWindowSize.width / 2, y: old.midY - mainWindowSize.height / 2,
                            width: mainWindowSize.width, height: mainWindowSize.height)
@@ -226,7 +255,15 @@ struct AirbridgeApp: App {
             frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
             frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
         }
-        window.setFrame(frame, display: true)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(frame, display: true)
+            return
+        }
+        await NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().setFrame(frame, display: true)
+        }
     }
 
     var body: some Scene {
@@ -247,6 +284,8 @@ struct AirbridgeApp: App {
                         bluetoothAudioService: bluetoothAudioService
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(isGrowing ? 0 : 1)
+                    .animation(.easeOut(duration: 0.2), value: isGrowing)
                 } else {
                     OnboardingView(
                         pairingService: pairingService,
@@ -254,15 +293,14 @@ struct AirbridgeApp: App {
                         startNetwork: startNetwork,
                         onComplete: {
                             startNetwork()
-                            onboardingCompleted = true
+                            Task { await finishOnboarding() }
                         }
                     )
+                    .opacity(isGrowing ? 0 : 1)
+                    .animation(.easeOut(duration: 0.25), value: isGrowing)
+                    .allowsHitTesting(!isGrowing)
+                    .frame(maxWidth: isGrowing ? .infinity : nil, maxHeight: isGrowing ? .infinity : nil)
                 }
-            }
-            // The onboarding is smaller than the main window, which would
-            // otherwise open squeezed to its minimum size right after it.
-            .onChange(of: onboardingCompleted) { _, completed in
-                if completed { Task { @MainActor in Self.growMainWindow() } }
             }
         }
         // Sidebar plus the width of a grouped form: the Home and Settings pages

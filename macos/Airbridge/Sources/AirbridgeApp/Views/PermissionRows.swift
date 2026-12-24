@@ -38,12 +38,15 @@ struct PermissionRows: View {
     private var screenRecordingRow: some View {
         row(icon: "record.circle",
             title: isPL ? "Nagrywanie ekranu" : "Screen Recording",
-            why: isPL ? "Wyświetlanie ekranu Maca na telefonie" : "Showing your Mac screen on your phone",
-            hint: screenRecordingHint) {
+            why: center.screenRecording == .needsRelaunch
+                ? (isPL ? "Przyznano. Uruchom AirBridge ponownie." : "Granted. Relaunch AirBridge.")
+                : (isPL ? "Wyświetlanie ekranu Maca na telefonie" : "Showing your Mac screen on your phone")) {
             switch center.screenRecording {
             case .unknown: EmptyView()
             case .granted: grantedMark
-            case .missing: Button(center.askedScreenRecording ? openSettingsTitle : (isPL ? "Przyznaj…" : "Grant…")) { center.requestScreenRecording() }
+            case .missing:
+                PermissionHelp(text: screenRecordingHelp)
+                Button(isPL ? "Przyznaj…" : "Grant…") { center.requestScreenRecording() }
             case .needsRelaunch: Button(isPL ? "Uruchom ponownie" : "Relaunch") { AppRelauncher.relaunch() }
             }
         }
@@ -52,47 +55,36 @@ struct PermissionRows: View {
     private var controlRow: some View {
         row(icon: "cursorarrow.click",
             title: isPL ? "Sterowanie Makiem" : "Mac Control",
-            why: isPL ? "Mysz i klawiatura Maca z telefonu" : "Your Mac's mouse and keyboard from the phone",
-            hint: controlHint) {
+            why: center.control == .limited
+                ? (isPL ? "Dostęp tylko do wybranych aplikacji" : "Access to chosen apps only")
+                : (isPL ? "Mysz i klawiatura Maca z telefonu" : "Your Mac's mouse and keyboard from the phone")) {
             switch center.control {
             case .unknown: EmptyView()
             case .granted: grantedMark
-            case .missing: Button(center.askedControl ? openSettingsTitle : (isPL ? "Przyznaj…" : "Grant…")) { center.requestControl() }
-            case .limited: Button(openSettingsTitle) { center.requestControl() }
+            case .missing, .limited:
+                PermissionHelp(text: controlHelp)
+                Button(isPL ? "Przyznaj…" : "Grant…") { center.requestControl() }
             }
         }
     }
 
     // MARK: - What to do in System Settings
 
-    private var screenRecordingHint: String? {
-        switch center.screenRecording {
-        case .needsRelaunch:
-            return isPL ? "Uprawnienie jest przyznane. Uruchom AirBridge ponownie, aby zaczęło działać."
-                        : "Access is granted. Relaunch AirBridge for it to take effect."
-        case .missing where center.askedScreenRecording:
-            return isPL ? "Włącz AirBridge na górnej liście w Ustawieniach systemowych. Jeśli go tam nie ma, kliknij + i wybierz AirBridge z folderu Aplikacje."
-                        : "Turn on AirBridge in the upper list in System Settings. If it is not there, click + and choose AirBridge from Applications."
-        default:
-            return nil
-        }
+    // Behind a help button: System Settings covers the window right after the
+    // click, so text in the row would only push the others down unread.
+
+    private var screenRecordingHelp: String {
+        isPL ? "Włącz AirBridge na górnej liście w Ustawieniach systemowych. Jeśli go tam nie ma, kliknij + i wybierz AirBridge z folderu Aplikacje."
+             : "Turn on AirBridge in the upper list in System Settings. If it is not there, click + and choose AirBridge from Applications."
     }
 
-    private var controlHint: String? {
-        switch center.control {
-        case .limited:
-            return isPL ? "AirBridge ma dostęp tylko do wybranych aplikacji. Sterowanie z telefonu wymaga dostępu do wszystkich."
-                        : "AirBridge can control chosen apps only. Control from the phone needs access to all of them."
-        case .missing where center.askedControl:
-            if #available(macOS 27.3, *) {
-                return isPL ? "W Ustawieniach systemowych kliknij +, wybierz AirBridge, a następnie „Obejście ochrony systemowej”. Daje to aplikacji kontrolę nad całym Makiem. Wyświetlanie ekranu działa bez tej zgody."
-                            : "In System Settings, click +, choose AirBridge, then “Override System Protections”. This gives the app control of your whole Mac. Viewing the screen works without it."
-            }
-            return isPL ? "Włącz AirBridge na liście w Ustawieniach systemowych. Wyświetlanie ekranu działa bez tej zgody."
-                        : "Turn on AirBridge in the list in System Settings. Viewing the screen works without it."
-        default:
-            return nil
+    private var controlHelp: String {
+        if #available(macOS 27.3, *) {
+            return isPL ? "W Ustawieniach systemowych kliknij +, wybierz AirBridge, a następnie „Obejście ochrony systemowej”. Daje to aplikacji kontrolę nad całym Makiem. Wyświetlanie ekranu działa bez tej zgody."
+                        : "In System Settings, click +, choose AirBridge, then “Override System Protections”. This gives the app control of your whole Mac. Viewing the screen works without it."
         }
+        return isPL ? "Włącz AirBridge na liście w Ustawieniach systemowych. Wyświetlanie ekranu działa bez tej zgody."
+                    : "Turn on AirBridge in the list in System Settings. Viewing the screen works without it."
     }
 
     // MARK: - Pieces
@@ -105,20 +97,36 @@ struct PermissionRows: View {
             .accessibilityLabel(isPL ? "Przyznano" : "Granted")
     }
 
-    private func row<Trailing: View>(icon: String, title: String, why: String, hint: String? = nil,
+    private func row<Trailing: View>(icon: String, title: String, why: String,
                                      @ViewBuilder trailing: () -> Trailing) -> some View {
         LabeledContent {
-            trailing()
+            HStack { trailing() }
         } label: {
             Label {
                 Text(title)
                 Text(why)
-                if let hint {
-                    Text(hint).fixedSize(horizontal: false, vertical: true)
-                }
             } icon: {
                 Image(systemName: icon).foregroundStyle(.tint)
             }
         }
+    }
+}
+
+/// The system help button, with the steps in a popover.
+private struct PermissionHelp: View {
+    let text: String
+    @State private var isShown = false
+
+    var body: some View {
+        HelpLink { isShown = true }
+            .popover(isPresented: $isShown, arrowEdge: .bottom) {
+                // The row's value style would otherwise carry over: grey, to the right.
+                Text(text)
+                    .foregroundStyle(Color.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 280, alignment: .leading)
+                    .padding()
+            }
     }
 }

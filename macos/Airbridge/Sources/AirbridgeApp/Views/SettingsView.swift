@@ -20,7 +20,7 @@ struct SettingsView: View {
     @AppStorage(ClipboardHistory.enabledKey) private var clipboardHistoryEnabled = true
     @AppStorage(IslandBasket.enabledKey) private var basketEnabled = true
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
-    @AppStorage("showInDock") private var showInDock = false
+    @AppStorage("showInDock") private var showInDock = true
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
     @AppStorage("downloadFolder") private var downloadFolder = FileTransferService.defaultDownloadFolder
     @State private var showPairing = false

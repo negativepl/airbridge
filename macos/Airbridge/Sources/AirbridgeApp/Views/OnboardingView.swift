@@ -63,7 +63,7 @@ struct OnboardingView: View {
             .onChange(of: connectionService.isConnected) { _, connected in
                 if connected {
                     showPairing = false
-                    finish()
+                    onComplete()
                 }
             }
         }
@@ -88,7 +88,7 @@ struct OnboardingView: View {
             }
             Spacer()
             if page == .connect {
-                Button(isPL ? "Skonfiguruj później" : "Set Up Later", action: finish)
+                Button(isPL ? "Skonfiguruj później" : "Set Up Later", action: onComplete)
                 Button(isPL ? "Sparuj urządzenie…" : "Pair Device…") {
                     // The page has explained it by now, so macOS may ask.
                     startNetwork()
@@ -101,11 +101,6 @@ struct OnboardingView: View {
             }
         }
         .padding(20)
-    }
-
-    private func finish() {
-        UserDefaults.standard.removeObject(forKey: Self.pageKey)
-        onComplete()
     }
 
     private func move(by step: Int) {
