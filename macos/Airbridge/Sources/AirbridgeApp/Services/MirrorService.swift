@@ -16,9 +16,10 @@ public struct MirrorQuality: Sendable, Equatable {
     public var bitrateAuto: Bool
     /// Only meaningful for the forward (phone -> Mac) mode.
     public var resolutionScale: Double
-    /// H.265/HEVC instead of H.264 — better quality per bit, lower latency.
+    /// H.265/HEVC instead of H.264: a better picture at the same bitrate. A
+    /// phone without a hardware HEVC encoder sends H.264 all the same.
     public var useHEVC: Bool
-    public init(fps: Int, bitrateBps: Int, bitrateAuto: Bool, resolutionScale: Double, useHEVC: Bool = false) {
+    public init(fps: Int, bitrateBps: Int, bitrateAuto: Bool, resolutionScale: Double, useHEVC: Bool = true) {
         self.fps = fps; self.bitrateBps = bitrateBps
         self.bitrateAuto = bitrateAuto; self.resolutionScale = resolutionScale
         self.useHEVC = useHEVC
@@ -83,7 +84,7 @@ public final class MirrorService {
         d.set(q.bitrateBps, forKey: p + "bitrate")
         d.set(q.bitrateAuto, forKey: p + "auto")
         d.set(q.resolutionScale, forKey: p + "scale")
-        d.set(q.useHEVC, forKey: p + "hevc")
+        d.set(q.useHEVC, forKey: p + "useHEVC")
     }
     private static func load(_ slot: MirrorSlot, from d: UserDefaults) -> MirrorQuality? {
         let p = "mirrorQ.\(slot.rawValue)."
@@ -93,7 +94,9 @@ public final class MirrorService {
             bitrateBps: d.integer(forKey: p + "bitrate"),
             bitrateAuto: d.bool(forKey: p + "auto"),
             resolutionScale: d.double(forKey: p + "scale"),
-            useHEVC: d.bool(forKey: p + "hevc")
+            // Not the "hevc" key of 3.6.0 and older: H.264 was the default
+            // there, and "false" was saved with a change of any other setting.
+            useHEVC: d.object(forKey: p + "useHEVC") as? Bool ?? defaultQuality.useHEVC
         )
     }
 

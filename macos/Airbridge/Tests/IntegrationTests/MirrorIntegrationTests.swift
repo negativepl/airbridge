@@ -54,7 +54,7 @@ struct MirrorIntegrationTests {
             }
         }
         let decoded = try MirrorMessage.decode(ackBytes)
-        guard case let .helloAck(bitrate, fps, kf, w, h, _) = decoded else {
+        guard case let .helloAck(bitrate, fps, kf, w, h, codec) = decoded else {
             Issue.record("Expected HELLO_ACK, got \(decoded)")
             return
         }
@@ -68,6 +68,7 @@ struct MirrorIntegrationTests {
         // Auto bitrate: 1080 * 2376 * 60 fps * 0.07 bits/pixel/frame,
         // clamped to [6 Mbps, 35 Mbps].
         #expect(bitrate == 10_777_536)
+        #expect(codec == 1)   // HEVC
 
         task.cancel(with: .normalClosure, reason: nil)
         session.invalidateAndCancel()

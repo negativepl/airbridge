@@ -393,7 +393,7 @@ The screen-mirror channel does **not** use JSON. It is a binary WebSocket (port 
 | Byte | Frame | Direction | Purpose |
 |---|---|---|---|
 | `0x01` | `HELLO` | Phone → Mac | Opens the channel; payload begins with the 16-byte pairing token |
-| `0x02` | `HELLO_ACK` | Mac → Phone | Token accepted, channel ready |
+| `0x02` | `HELLO_ACK` | Mac → Phone | Token accepted, channel ready; carries the bitrate, frame rate, size and codec the Mac asks for (0 = H.264, 1 = HEVC). A phone without a hardware HEVC encoder answers with H.264 (since 3.7.0) |
 | `0x10` | `VIDEO_CONFIG` | Phone → Mac | H.264 codec config (SPS/PPS) |
 | `0x12` | `VIDEO_CONFIG_HEVC` | Phone → Mac | HEVC codec config (VPS/SPS/PPS) |
 | `0x11` | `VIDEO_FRAME` | Phone → Mac | Encoded video frame |

@@ -66,7 +66,7 @@ class MirrorService : Service() {
                     fps = ack.fps.toInt(),
                     bitrateBps = ack.targetBitrateBps.toInt(),
                     keyframeIntervalSeconds = ack.keyframeIntervalSeconds.toInt(),
-                    useHEVC = ack.codec.toInt() == 1
+                    preferHEVC = ack.codec.toInt() == 1
                 ) { msg -> client?.send(msg) }
                 enc.start()
                 encoder = enc

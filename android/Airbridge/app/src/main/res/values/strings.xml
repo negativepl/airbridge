@@ -274,6 +274,8 @@
     <string name="quick_mac_screen">Mac screen</string>
     <string name="mac_screen_needs_permission">Allow Screen Recording in AirBridge on your Mac</string>
     <string name="mac_screen_needs_relaunch">Relaunch AirBridge on your Mac to show its screen</string>
+    <string name="mac_screen_hevc_unsupported">This phone cannot play the picture in HEVC. Turn HEVC off for this mode in AirBridge on your Mac.</string>
+    <string name="mac_screen_video_unsupported">This phone cannot play the picture from the Mac</string>
     <string name="clipboard_copied">Copied to clipboard</string>
     <string name="home_section_headphones">Headphones</string>
     <string name="headphones_on_mac">Playing on the Mac</string>

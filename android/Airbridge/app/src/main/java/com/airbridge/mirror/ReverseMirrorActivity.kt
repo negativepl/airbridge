@@ -27,6 +27,7 @@ import android.view.animation.Interpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.OverScroller
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.airbridge.R
 import com.airbridge.ui.AirbridgeTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -426,7 +428,8 @@ class ReverseMirrorActivity : ComponentActivity(), SurfaceHolder.Callback {
                         fadeOverlay.animate().alpha(0f).setStartDelay(90).setDuration(280).start()
                     }
                 }
-            }
+            },
+            onFailure = { hevc -> runOnUiThread { onDecoderFailed(gen, hevc) } }
         )
         decoder = dec
         val (sw, sh) = realDisplaySize()
@@ -457,6 +460,14 @@ class ReverseMirrorActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
     private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
     private var pendingRotationFade = false
+
+    /** The phone cannot show this stream: say so instead of loading forever. */
+    private fun onDecoderFailed(gen: Int, hevc: Boolean) {
+        if (gen != streamGen || isFinishing) return
+        val text = if (hevc) R.string.mac_screen_hevc_unsupported else R.string.mac_screen_video_unsupported
+        Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+        finish()
+    }
 
     private fun onClientGone(gen: Int) {
         if (gen != streamGen) return            // superseded client (rotation restart) — ignore

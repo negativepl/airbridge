@@ -4,6 +4,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.os.Build
@@ -20,9 +21,17 @@ class ScreenEncoder(
     private val fps: Int,
     private val bitrateBps: Int,
     private val keyframeIntervalSeconds: Int,
-    private val useHEVC: Boolean = false,
+    preferHEVC: Boolean = false,
     private val onMessage: (MirrorMessage) -> Unit
 ) {
+    /**
+     * The Mac asks for HEVC by default, but Android does not require phones to
+     * encode it. Without a hardware encoder for this size the stream is H.264;
+     * the Mac picks its decoder by the config message, not by what it asked for.
+     */
+    private val useHEVC = preferHEVC && hasHardwareHevcEncoder(width, height).also {
+        if (!it) Log.w(TAG, "no hardware HEVC encoder for ${width}x$height, using H.264")
+    }
     private val mime = if (useHEVC) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
     private var encoder: MediaCodec? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -199,7 +208,18 @@ class ScreenEncoder(
 
     private fun ByteBuffer.toBytes(): ByteArray = ByteArray(remaining()).also { get(it) }
 
-    companion object { private const val TAG = "ScreenEncoder" }
+    companion object {
+        private const val TAG = "ScreenEncoder"
+
+        private fun hasHardwareHevcEncoder(width: Int, height: Int): Boolean = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                info.isEncoder && info.isHardwareAccelerated &&
+                    info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) } &&
+                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                        .videoCapabilities?.isSizeSupported(width, height) == true
+            }
+        }.getOrDefault(false)
+    }
 }
 
 internal object NALUSplitter {

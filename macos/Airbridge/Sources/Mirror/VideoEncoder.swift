@@ -8,8 +8,9 @@ public enum VideoEncoderError: Error, Sendable {
     case sessionCreateFailed(OSStatus)
 }
 
-/// Hardware H.264 encoder (VideoToolbox) for the reverse mirror: Mac screen ->
-/// phone. Mirror of `VideoDecoder`. Emits raw SPS/PPS (on each keyframe) and
+/// Hardware HEVC or H.264 encoder (VideoToolbox) for the reverse mirror: Mac
+/// screen -> phone. Mirror of `VideoDecoder`. Emits the raw parameter sets
+/// (VPS for HEVC, SPS and PPS; on each keyframe) and
 /// Annex-B frame data, matching the wire format the phone decoder expects.
 /// VideoToolbox calls back on its own thread, so the class crosses isolation
 /// boundaries. Mutable state (latency statistics, failure count) sits behind

@@ -64,7 +64,7 @@ public enum NALUParser {
         return out
     }
 
-    /// Convert an H.264 access unit to AVCC.
+    /// Convert an H.264 or HEVC access unit to length-prefixed (AVCC) form.
     ///
     /// Accepts either:
     /// - Annex-B data containing one or more NALUs with start codes, or
