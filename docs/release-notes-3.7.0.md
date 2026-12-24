@@ -46,6 +46,7 @@ AirBridge 3.7.0 focuses on the Mac app. The first setup is simpler, the island u
 - **Several files received at once.** The speed and remaining time of the next file were calculated from the start of the previous one. Each received file now has its own measurement.
 - **Interrupted transfers.** In some cases, for example when the phone disconnected, an unfinished file stayed on the island as being received, and a damaged one was shown as received. The island now closes instead.
 - Headphone handoff is no longer marked as beta.
+- **Picture after a reconnect.** After a brief loss of Wi-Fi, the old connection closed up to 30 seconds late and ended the new screen sharing session. Now each connection ends only its own.
 
 ## Updating
 

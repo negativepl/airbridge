@@ -46,6 +46,7 @@ AirBridge 3.7.0 skupia się na aplikacji na Maca. Pierwsza konfiguracja jest pro
 - **Kilka plików odbieranych naraz.** Prędkość i pozostały czas następnego pliku były liczone od początku poprzedniego. Teraz każdy odbierany plik ma własny pomiar.
 - **Przerwane przesyłanie.** W niektórych sytuacjach, na przykład po rozłączeniu telefonu, niedokończony plik zostawał na wyspie jako odbierany, a uszkodzony był pokazywany jako odebrany. Teraz wyspa się wtedy zamyka.
 - Przełączanie słuchawek nie jest już oznaczone jako beta.
+- **Obraz po ponownym połączeniu.** Po chwilowej utracie Wi-Fi stare połączenie zamykało się z opóźnieniem do 30 sekund i kończyło nowe udostępnianie ekranu. Teraz każde połączenie kończy tylko własne udostępnianie.
 
 ## Aktualizacja
 
