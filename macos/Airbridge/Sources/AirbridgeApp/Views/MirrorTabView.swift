@@ -151,9 +151,15 @@ struct MirrorTabView: View {
                     Text(subtitle).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(L10n.isPL ? "Rozpocznij" : "Start", action: action)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(needsScreenRecording && missingPermissions.contains(.screenRecording))
+                if mirrorService.reverseSlot == slot {
+                    Button(L10n.isPL ? "Zakończ" : "Stop") { mirrorService.endReverseMirror() }
+                        .help(L10n.isPL ? "Zakończ udostępnianie" : "Stop sharing")
+                } else {
+                    Button(L10n.isPL ? "Rozpocznij" : "Start", action: action)
+                        .buttonStyle(.borderedProminent)
+                        // The phone shows one of the Mac's two modes at a time.
+                        .disabled(needsScreenRecording && (missingPermissions.contains(.screenRecording) || mirrorService.isReverseStreaming))
+                }
             }
             .padding(.vertical, 4)
             settings()

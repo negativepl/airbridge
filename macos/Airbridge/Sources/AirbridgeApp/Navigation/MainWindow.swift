@@ -199,9 +199,9 @@ struct MainWindow: View {
                     Button(role: .destructive) {
                         Task { try? await connectionService.broadcast(.mirrorStop) }
                     } label: {
-                        Label(L10n.isPL ? "Zatrzymaj" : "Stop", systemImage: "stop.fill")
+                        Label(L10n.isPL ? "Zakończ" : "Stop", systemImage: "stop.fill")
                     }
-                    .help(L10n.isPL ? "Zatrzymaj udostępnianie" : "Stop sharing")
+                    .help(L10n.isPL ? "Zakończ udostępnianie" : "Stop sharing")
                 }
             }
         }

@@ -44,10 +44,15 @@ public final class MirrorService {
     static let defaultQuality = MirrorQuality(fps: 60, bitrateBps: 20_000_000, bitrateAuto: true, resolutionScale: 1.0)
 
     public private(set) var isStreaming: Bool = false
+    /// The mode in which this Mac's screen is on the phone now, nil when it is not.
+    public private(set) var reverseSlot: MirrorSlot?
     /// True while we're sending OUR screen to the phone (reverse mirror).
-    public private(set) var isReverseStreaming: Bool = false
+    public var isReverseStreaming: Bool { reverseSlot != nil }
     /// The phone asked for the Mac's screen and Screen Recording is not allowed.
     @ObservationIgnored var onScreenRecordingMissing: (() -> Void)?
+    /// Replaced in tests, which must neither ask macOS nor capture the screen.
+    @ObservationIgnored var canRecordScreen: @MainActor () async -> Bool = { await PermissionCenter.shared.canRecordScreen() }
+    @ObservationIgnored var startCapture: @MainActor (ReverseMirrorPipeline) async throws -> Void = { try await $0.start() }
     /// Tells a late callback of an earlier session from the current one.
     @ObservationIgnored private var reverseSession = 0
     /// True while the standalone Mirror window is showing the stream. The tab
@@ -162,6 +167,8 @@ public final class MirrorService {
     private var decoder: VideoDecoder?
     // Reverse mirror (Mac -> phone)
     private var reversePipeline: ReverseMirrorPipeline?
+    /// The connection the Mac's screen goes to.
+    private var reverseConnectionId: String?
     private var reverseSendCont: AsyncStream<Data>.Continuation?
     /// The display the active reverse stream is capturing — maps reverse input.
     private var reverseDisplayID: CGDirectDisplayID?
@@ -374,7 +381,7 @@ public final class MirrorService {
                 Task {
                     // Checked before touching ScreenCaptureKit: a request from
                     // the phone must not bring up a system prompt on the Mac.
-                    guard await PermissionCenter.shared.canRecordScreen() else {
+                    guard await canRecordScreen() else {
                         Diag.log("Mirror", "reverse mirror refused: no Screen Recording permission")
                         onScreenRecordingMissing?()
                         // Closing leaves the phone's viewer instead of a black screen.
@@ -474,11 +481,12 @@ public final class MirrorService {
             }
         )
         reversePipeline = pipeline
-        isReverseStreaming = true
+        reverseSlot = slot
+        reverseConnectionId = connectionId
         Diag.log("Mirror", "reverse mirror starting slot=\(slot.rawValue) fps=\(q.fps) bitrate=\(bitrate) hevc=\(q.useHEVC)")
         Task {
             do {
-                try await pipeline.start()
+                try await self.startCapture(pipeline)
             } catch {
                 Diag.log("Mirror", "reverse mirror start failed: \(error)")
                 // Only tear down if this pipeline is still the current one: a
@@ -497,7 +505,25 @@ public final class MirrorService {
         guard session == reverseSession, reversePipeline != nil else { return }
         stopReverseMirror()
         await server.disconnectClient(connectionId)
-        if await !PermissionCenter.shared.canRecordScreen() { onScreenRecordingMissing?() }
+        if await !canRecordScreen() { onScreenRecordingMissing?() }
+    }
+
+    /// Takes this Mac's screen off the phone. Closing the connection is what
+    /// closes the viewer there, in every version of the phone app.
+    public func endReverseMirror() {
+        guard let connectionId = reverseConnectionId else { return }
+        stopReverseMirror()
+        authenticatedMirrorConnections.remove(connectionId)
+        Task { await server.disconnectClient(connectionId) }
+    }
+
+    /// Ends sharing in both directions. Without the main connection neither
+    /// side has a button left to do it.
+    func endAllSharing() {
+        endReverseMirror()
+        // The server reports no disconnect for a connection the Mac closed.
+        for connectionId in authenticatedMirrorConnections { handleDisconnect(connectionId) }
+        Task { await server.disconnectAllClients() }
     }
 
     private func stopReverseMirror() {
@@ -507,7 +533,8 @@ public final class MirrorService {
         let pipeline = reversePipeline
         reversePipeline = nil
         reverseDisplayID = nil
-        isReverseStreaming = false
+        reverseSlot = nil
+        reverseConnectionId = nil
         Task { await pipeline?.stop() }
         Diag.log("Mirror", "reverse mirror stopped")
     }

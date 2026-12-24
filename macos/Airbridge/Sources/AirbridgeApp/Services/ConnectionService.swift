@@ -397,6 +397,7 @@ final class ConnectionService {
 
     func disconnect() {
         manuallyDisconnected = true
+        mirrorService?.endAllSharing()
         Task {
             await server.disconnectAllClients()
         }
