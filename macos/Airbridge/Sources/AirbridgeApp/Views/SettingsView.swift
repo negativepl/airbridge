@@ -22,7 +22,7 @@ struct SettingsView: View {
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
     @AppStorage("showInDock") private var showInDock = false
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
-    @AppStorage("downloadFolder") private var downloadFolder = "~/Downloads/AirBridge"
+    @AppStorage("downloadFolder") private var downloadFolder = FileTransferService.defaultDownloadFolder
     @State private var showPairing = false
     @State private var showNotificationApps = false
     @State private var isRecordingShortcut = false
@@ -275,7 +275,7 @@ struct SettingsView: View {
                 ))
             }
         } header: {
-            sectionHeader(L10n.isPL ? "Słuchawki (beta)" : "Headphones (beta)",
+            sectionHeader(L10n.isPL ? "Słuchawki" : "Headphones",
                           bluetoothAudio.enabled
                               ? (L10n.isPL ? "Słuchawki muszą być sparowane z tym Makiem i z telefonem. Proponowanie przełączania pyta przed przeniesieniem słuchawek na urządzenie, które zaczyna odtwarzać."
                                      : "The headphones must be paired with this Mac and the phone. Suggest switching asks before moving them to the device that starts playing.")

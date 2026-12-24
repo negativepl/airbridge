@@ -151,7 +151,7 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
     <td width="62%" valign="top">
       <h3>Scan and photo with the phone</h3>
       <p>Choose Scan Document with Phone or Take Photo with Phone in the menu bar item or in the File menu. The phone opens Google's document scanner, which detects the page edges, crops and straightens the page and can scan several pages into one PDF, or the camera. The result is saved on the Mac and copied to the clipboard, ready to paste. The phone needs to be unlocked; if the scanner cannot open on its own, a notification on the phone opens it.</p>
-      <h3>Headphone handoff (beta)</h3>
+      <h3>Headphone handoff</h3>
       <p>Move Bluetooth headphones between the phone and the Mac with one click. Both devices coordinate the switch, so headphones that connect to one device at a time, such as Galaxy Buds, switch reliably. AirBridge can optionally offer to switch when playback starts on the other device. Nothing moves without confirmation.</p>
       <p>Known limitation: some LE Audio headphones, such as Galaxy Buds4 Pro, may not release cleanly when moving away from the Mac, because macOS gives apps access only to the classic Bluetooth link. In that case, reconnect them manually.</p>
     </td>

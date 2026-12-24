@@ -1,20 +1,33 @@
+import BatteryWidgetUI
 import SwiftUI
 import Protocol
+import UniformTypeIdentifiers
 
-/// Home: the connected phone, laid out like a device page in System Settings —
-/// a grouped `Form` with the device at the top, its details as labeled rows and
-/// the connection action under the group. With several phones connected the
+/// Home: what is new on the connected phone and what can be done with it: its
+/// newest photos, its batteries and storage, and the actions that need it.
+/// What is rarely looked up (model, address, disconnecting) waits behind the
+/// info button, as for a device in System Settings. With several phones connected the
 /// page is the active one, the phone the toolbar switcher names, and the rest
-/// are rows underneath. Only system components: no custom cards, bars or
-/// indicators.
+/// are rows underneath. Only system components in a grouped `Form`: no custom
+/// cards, bars or indicators.
 struct HomeView: View {
     let connectionService: ConnectionService
     let fileTransferService: FileTransferService
     let pairingService: PairingService
     let bluetoothAudio: BluetoothAudioService
+    let galleryService: GalleryService
+    /// Shows the gallery, with this photo open unless it is nil.
+    let openGallery: (String?) -> Void
 
     @State private var viewModel: HomeViewModel
+    @State private var sender: TransferViewModel
+    @State private var isDropTargeted = false
     @State private var showPairing = false
+    @State private var showInfo = false
+    /// This tab is the one shown; a hidden one must not keep asking the phone.
+    @State private var isShown = false
+    /// How many photos fit in the row.
+    @State private var photoCount = 6
     /// The window hosting this page, held weakly, so the refresh loop can ask
     /// whether that window (not the whole app) is on screen.
     @State private var host = HostWindow()
@@ -23,16 +36,21 @@ struct HomeView: View {
         connectionService: ConnectionService,
         fileTransferService: FileTransferService,
         pairingService: PairingService,
-        bluetoothAudio: BluetoothAudioService
+        bluetoothAudio: BluetoothAudioService,
+        galleryService: GalleryService,
+        openGallery: @escaping (String?) -> Void
     ) {
         self.connectionService = connectionService
         self.fileTransferService = fileTransferService
         self.pairingService = pairingService
         self.bluetoothAudio = bluetoothAudio
+        self.galleryService = galleryService
+        self.openGallery = openGallery
         self._viewModel = State(initialValue: HomeViewModel(
             connectionService: connectionService,
             fileTransferService: fileTransferService
         ))
+        self._sender = State(initialValue: TransferViewModel(fileTransferService: fileTransferService))
     }
 
     var body: some View {
@@ -57,12 +75,44 @@ struct HomeView: View {
             // ale tylko gdy okno z tą stroną jest na ekranie. Widoczność całej
             // apki nie wystarcza: wyspa pod notchem jest widoczna zawsze, więc
             // przy zamkniętym oknie każde zapytanie budziło telefon na darmo.
+            // Zdjęcia co 30 s: telefon sam nie zgłasza nowych.
+            var round = 0
             while !Task.isCancelled {
-                if connectionService.isConnected, host.isOnScreen {
+                if connectionService.isConnected, isShown, host.isOnScreen {
                     connectionService.requestDeviceInfo()
+                    if round % 3 == 0 { galleryService.refreshNewest() }
+                    round += 1
                 }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }
+        }
+        .onAppear {
+            isShown = true
+            galleryService.refreshNewest()
+        }
+        .onDisappear {
+            isShown = false
+            showInfo = false
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            switch note.object as? String {
+            case "home-drop": isDropTargeted.toggle()
+            case "home-info": showInfo = true
+            case "home-info-off": showInfo = false
+            case "home-all": openGallery(nil)
+            case "home-photo": openGallery(galleryService.photos.dropFirst(1).first?.id)
+            case "home-ring": connectionService.isRinging ? connectionService.stopRingPhone() : connectionService.ringPhone()
+            case let action? where action.hasPrefix("home-photo-"):
+                if let n = Int(action.dropFirst("home-photo-".count)) { openGallery(galleryService.photos.dropFirst(n).first?.id) }
+            default: break
+            }
+        }
+        #endif
+        // Another phone, or the first one: its photos right away.
+        .onChange(of: connectionService.activeDeviceId) { _, id in
+            showInfo = false
+            if id != nil, isShown { galleryService.refreshNewest() }
         }
     }
 
@@ -78,9 +128,50 @@ struct HomeView: View {
             if let active {
                 Section {
                     deviceHeader(active)
+                } footer: {
+                    actions
                 }
+            }
+
+            if vm.isTransferring {
+                Section(L10n.fileTransfer) {
+                    transferRow(vm)
+                }
+            }
+
+            if showsPhotos {
                 Section {
-                    deviceDetails(active)
+                    photoRow
+                } header: {
+                    HStack {
+                        Text(L10n.isPL ? "Ostatnie zdjęcia" : "Recent Photos")
+                        Spacer()
+                        Button(L10n.isPL ? "Pokaż wszystkie" : "Show All") { openGallery(nil) }
+                            .buttonStyle(.link)
+                            .font(.callout)
+                    }
+                }
+            }
+
+            if let info = active?.deviceInfo {
+                Section(L10n.isPL ? "Baterie" : "Batteries") {
+                    batteries(info)
+                }
+                if info.totalStorageBytes > 0 {
+                    Section { storageRow(info) }
+                }
+            }
+
+            if bluetoothAudio.enabled, headphonesVisible {
+                Section {
+                    headphonesRow
+                } footer: {
+                    if connectionService.headphoneHandoffPhase == .failed {
+                        Text(L10n.isPL
+                            ? "Przeniesienie słuchawek nie powiodło się. Upewnij się, że słuchawki są włączone i sparowane z oboma urządzeniami."
+                            : "Headphone handoff failed. Make sure the headphones are on and paired with both devices.")
+                            .foregroundStyle(.red)
+                    }
                 }
             }
 
@@ -104,37 +195,24 @@ struct HomeView: View {
                         : "Gallery, Files, Messages and sending files use the selected phone.")
                 }
             }
-
-            if vm.isTransferring {
-                Section(L10n.fileTransfer) {
-                    transferRow(vm)
-                }
-            }
-
-            if bluetoothAudio.enabled, headphonesVisible {
-                Section {
-                    headphonesRow
-                } footer: {
-                    if connectionService.headphoneHandoffPhase == .failed {
-                        Text(L10n.isPL
-                            ? "Przeniesienie słuchawek nie powiodło się. Upewnij się, że słuchawki są włączone i sparowane z oboma urządzeniami."
-                            : "Headphone handoff failed. Make sure the headphones are on and paired with both devices.")
-                            .foregroundStyle(.red)
-                    }
-                }
-            }
-
-            Section {
-                if let ip = active?.clientIP {
-                    LabeledContent(L10n.isPL ? "Adres IP" : "IP Address", value: ip)
-                }
-                LabeledContent(L10n.isPL ? "Połączenie" : "Connection") {
-                    Button(L10n.disconnect) { vm.disconnect() }
-                }
-            }
         }
         .formStyle(.grouped)
         .animation(.default, value: active?.connectionId)
+        .animation(.default, value: vm.isTransferring)
+        // The whole page takes files for the phone. The accent outline is the
+        // Finder's, around a folder window about to take a drop.
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.tint, lineWidth: 3)
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            sender.sendDropped(providers)
+            return true
+        }
     }
 
     /// The phone itself, laid out like the account row at the top of System
@@ -148,11 +226,19 @@ struct HomeView: View {
                 Text(displayName(device))
                     .font(.title2.weight(.semibold))
                 if let info = device.deviceInfo {
-                    Text("\(Self.brand(info.manufacturer)) \(info.model), Android \(info.androidVersion)")
+                    Text(L10n.isPL ? "Android \(info.androidVersion), połączono" : "Android \(info.androidVersion), connected")
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
+            Button { showInfo = true } label: {
+                Label(L10n.isPL ? "Informacje o telefonie" : "Phone Info", systemImage: "info.circle")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+            }
+            .buttonStyle(.borderless)
+            .help(L10n.isPL ? "Pokaż informacje o telefonie" : "Show phone info")
+            .popover(isPresented: $showInfo, arrowEdge: .bottom) { phoneInfo(device) }
         }
         .padding(.vertical, 4)
         // A different phone is a different header: it cross-fades as a whole
@@ -161,35 +247,137 @@ struct HomeView: View {
         .transition(.opacity)
     }
 
-    /// Battery and storage as capacity bars, the way System Settings shows
-    /// storage: the value in the row, the bar under it.
-    @ViewBuilder
-    private func deviceDetails(_ device: ConnectedDevice) -> some View {
-        if let info = device.deviceInfo {
-            capacityRow(L10n.isPL ? "Bateria" : "Battery",
-                        value: batteryText(info),
-                        fraction: Double(info.batteryPercent) / 100,
-                        tint: info.batteryPercent <= 20 && !info.batteryCharging ? .red : nil)
-            if info.totalStorageBytes > 0 {
-                let used = Double(info.totalStorageBytes - info.freeStorageBytes) / Double(info.totalStorageBytes)
-                capacityRow(L10n.isPL ? "Pamięć" : "Storage",
-                            value: L10n.isPL
-                                ? "\(Self.bytes(info.freeStorageBytes)) wolne z \(Self.bytes(info.totalStorageBytes))"
-                                : "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))",
-                            fraction: used,
-                            tint: nil)
+    /// What the info button shows.
+    private func phoneInfo(_ device: ConnectedDevice) -> some View {
+        Form {
+            Section {
+                if let info = device.deviceInfo {
+                    LabeledContent("Model", value: "\(Self.brand(info.manufacturer)) \(info.model)")
+                    LabeledContent("Android", value: info.androidVersion)
+                }
+                if let ip = device.clientIP {
+                    LabeledContent(L10n.isPL ? "Adres IP" : "IP Address", value: ip)
+                }
+                LabeledContent(L10n.isPL ? "Połączenie" : "Connection") {
+                    Button(L10n.disconnect) {
+                        showInfo = false
+                        viewModel.disconnect()
+                    }
+                }
             }
         }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func capacityRow(_ title: String, value: String, fraction: Double, tint: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(title) {
-                Text(value).contentTransition(.numericText())
+    // MARK: - Actions
+
+    private var actions: some View {
+        let ringing = connectionService.isRinging
+        let canCapture = connectionService.phoneCanCapture
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ActionButton(title: L10n.isPL ? "Wyślij plik…" : "Send File…", symbol: "paperplane") {
+                    sender.chooseFiles()
+                }
+                .help(L10n.isPL ? "Wybierz pliki albo przeciągnij je na tę stronę" : "Choose files, or drag them onto this page")
+                ActionButton(title: ringing ? (L10n.isPL ? "Zatrzymaj" : "Stop Ringing")
+                                            : (L10n.isPL ? "Zadzwoń na telefon" : "Ring Phone"),
+                             symbol: ringing ? "bell.slash" : "bell.and.waves.left.and.right") {
+                    if ringing { connectionService.stopRingPhone() } else { connectionService.ringPhone() }
+                }
+                ActionButton(title: L10n.capturePhotoShort, symbol: "camera") {
+                    fileTransferService.requestCapture(.photo)
+                }
+                .disabled(!canCapture)
+                ActionButton(title: L10n.captureScanShort, symbol: "doc.viewfinder") {
+                    fileTransferService.requestCapture(.scan)
+                }
+                .disabled(!canCapture)
             }
-            ProgressView(value: min(max(fraction, 0), 1))
+            if !canCapture {
+                Text(L10n.captureNeedsPermission)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: - Photos
+
+    /// Hidden once the phone has said it has none, or gave no answer.
+    private var showsPhotos: Bool {
+        !galleryService.photos.isEmpty || !(galleryService.isCurrent || galleryService.loadFailed)
+    }
+
+    /// One row of the newest photos, as many as the window has room for.
+    private var photoRow: some View {
+        let photos = Array(galleryService.photos.prefix(photoCount))
+        return HStack(spacing: 6) {
+            ForEach(photos) { photo in
+                PhotoTile(photo: photo, galleryService: galleryService) { openGallery(photo.id) }
+            }
+            // Keeps the size of the tiles while the photos load, or with only a few of them.
+            ForEach(photos.count..<max(photoCount, photos.count), id: \.self) { _ in
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .background(.quaternary.opacity(photos.isEmpty ? 1 : 0), in: .rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 2)
+        .onGeometryChange(for: Int.self) { min(max(Int(($0.size.width + 6) / 100), 4), 12) } action: { photoCount = $0 }
+    }
+
+    // MARK: - Batteries and storage
+
+    /// The phone and what is connected to it, with the rings of the widget.
+    private func batteries(_ info: DeviceInfo) -> some View {
+        let phone = BatteryDevice(id: "phone", name: info.name, kind: .phone,
+                                  percent: info.batteryPercent, isCharging: info.batteryCharging)
+        let devices = [phone] + PhoneAccessories.shared.visible(of: info)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading),
+                                        count: min(devices.count, 3)),
+                         alignment: .leading, spacing: 14) {
+            ForEach(devices) { device in
+                HStack(spacing: 10) {
+                    BatteryRing(device: device, size: 44)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: "\(device.percent)%")
+                            .font(.title3.weight(.medium))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text(device.name)
+                            .foregroundStyle(.secondary)
+                        if device.isCharging {
+                            Text(chargingText(info))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(device.name)
+                .accessibilityValue("\(device.percent)%" + (device.isCharging ? ", \(chargingText(info))" : ""))
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Storage as a capacity bar, the way System Settings shows it: the value
+    /// in the row, the bar under it.
+    private func storageRow(_ info: DeviceInfo) -> some View {
+        let used = Double(info.totalStorageBytes - info.freeStorageBytes) / Double(info.totalStorageBytes)
+        return VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(L10n.isPL ? "Pamięć" : "Storage") {
+                Text(L10n.isPL
+                     ? "\(Self.bytes(info.freeStorageBytes)) wolne z \(Self.bytes(info.totalStorageBytes))"
+                     : "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))")
+                    .contentTransition(.numericText())
+            }
+            ProgressView(value: min(max(used, 0), 1))
                 .progressViewStyle(.linear)
-                .tint(tint)
         }
     }
 
@@ -295,21 +483,17 @@ struct HomeView: View {
         return "\(connected), \(info.batteryPercent)%"
     }
 
-    /// "78%", "78%, ładowanie" or "78%, do pełna za 33 min".
-    private func batteryText(_ info: DeviceInfo) -> String {
-        guard info.batteryCharging else {
-            return "\(info.batteryPercent)%"
-        }
-        var state = L10n.isPL ? "ładowanie" : "charging"
+    /// "Ładowanie" or "Do pełna za 33 min".
+    private func chargingText(_ info: DeviceInfo) -> String {
         if info.chargeTimeRemainingMs > 0 {
             let f = DateComponentsFormatter()
             f.unitsStyle = .short
             f.allowedUnits = [.hour, .minute]
             if let left = f.string(from: Double(info.chargeTimeRemainingMs) / 1000) {
-                state = L10n.isPL ? "do pełna za \(left)" : "full in \(left)"
+                return L10n.isPL ? "Do pełna za \(left)" : "Full in \(left)"
             }
         }
-        return "\(info.batteryPercent)%, \(state)"
+        return L10n.isPL ? "Ładowanie" : "Charging"
     }
 
     /// "samsung" → "Samsung": manufacturers report their name in any case.
@@ -331,5 +515,61 @@ struct HomeView: View {
         f.unitsStyle = .short
         f.allowedUnits = [.minute, .second]
         return f.string(from: Double(eta)) ?? ""
+    }
+}
+
+/// A symbol over its title, one of a row of equally wide buttons.
+private struct ActionButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .frame(height: 20)
+                Text(title)
+                    .font(.callout)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle)
+    }
+}
+
+/// A square photo that opens in the gallery.
+private struct PhotoTile: View {
+    let photo: GalleryPhotoMeta
+    let galleryService: GalleryService
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let image = galleryService.thumbnail(for: photo.id).image {
+                        Image(nsImage: image).resizable().scaledToFill()
+                    } else {
+                        Rectangle().fill(.quaternary)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 8))
+                .contentShape(.rect(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .onAppear { galleryService.requestThumbnail(photoId: photo.id) }
+        // The pointer is there a moment before the click: the large image is
+        // then usually here when the photo opens.
+        .onHover { if $0 { galleryService.requestPreview(photoId: photo.id) } }
+        .accessibilityLabel(photo.takenDate.map {
+            (L10n.isPL ? "Zdjęcie, " : "Photo, ") + $0.formatted(date: .long, time: .shortened)
+        } ?? photo.filename)
+        .help(photo.takenDate?.formatted(date: .long, time: .shortened) ?? photo.filename)
     }
 }

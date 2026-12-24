@@ -444,7 +444,7 @@ Android (Sender)                 Mac (Receiver)
    |--- file_transfer_offer ------>|  [Mac shows accept/reject popup]
    |<-- (accept) ------------------|  [user accepts on Mac]
    |=== POST /upload + X-Checksum >|  [upload over HTTP, port 8766]
-   |                               |  [Mac verifies SHA-256, saves to Downloads/Airbridge]
+   |                               |  [Mac verifies SHA-256, saves to ~/AirBridge]
 ```
 
 ### File Transfer Flow (Legacy WebSocket chunks)

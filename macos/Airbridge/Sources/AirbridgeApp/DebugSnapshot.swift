@@ -59,6 +59,24 @@ enum DebugSnapshot {
             if let main = mainWindow() { await capture(main.attachedSheet ?? main, name: String(target.dropFirst(5))) }
             return
         }
+        // "popover:<name>": the popover open over the main window.
+        if target.hasPrefix("popover:") {
+            if let popover = mainWindow()?.childWindows?.last(where: \.isVisible) {
+                await capture(popover, name: String(target.dropFirst(8)))
+            }
+            return
+        }
+        // "appearance:dark" or "appearance:light".
+        if target.hasPrefix("appearance:") {
+            NSApp.appearance = NSAppearance(named: target.hasSuffix("dark") ? .darkAqua : .aqua)
+            return
+        }
+        // "size:<width>x<height>": resizes the main window.
+        if target.hasPrefix("size:") {
+            let size = target.dropFirst(5).split(separator: "x").compactMap { Double($0) }
+            if size.count == 2 { mainWindow()?.setContentSize(NSSize(width: size[0], height: size[1])) }
+            return
+        }
         // "scroll:<0…1>": scrolls the main window's tallest scroll view.
         if target.hasPrefix("scroll:"), let fraction = Double(target.dropFirst(7)) {
             func scrollViews(_ view: NSView) -> [NSScrollView] {

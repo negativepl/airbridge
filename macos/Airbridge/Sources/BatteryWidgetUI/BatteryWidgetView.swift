@@ -104,13 +104,19 @@ public struct BatteryWidgetView: View {
 
 /// The system's circular gauge, with the device in the middle and a bolt at
 /// the top while it charges.
-struct BatteryRing: View {
+public struct BatteryRing: View {
     let device: BatteryDevice
     let size: CGFloat
+
+    public init(device: BatteryDevice, size: CGFloat) {
+        self.device = device
+        self.size = size
+    }
+
     /// The gauge style draws at one size only.
     private static let natural: CGFloat = 58
 
-    var body: some View {
+    public var body: some View {
         Gauge(value: Double(device.percent), in: 0...100) {
             EmptyView()
         } currentValueLabel: {

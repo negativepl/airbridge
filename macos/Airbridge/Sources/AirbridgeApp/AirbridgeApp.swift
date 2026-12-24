@@ -229,7 +229,6 @@ struct AirbridgeApp: App {
                 if onboardingCompleted {
                     MainWindow(
                         connectionService: connectionService,
-                        clipboardService: clipboardService,
                         fileTransferService: fileTransferService,
                         pairingService: pairingService,
                         galleryService: galleryService,
@@ -279,6 +278,11 @@ struct AirbridgeApp: App {
                     .disabled(!connectionService.isConnected || !connectionService.phoneCanCapture)
                 Button(L10n.capturePhoto) { fileTransferService.requestCapture(.photo) }
                     .disabled(!connectionService.isConnected || !connectionService.phoneCanCapture)
+                Divider()
+                // Copied text goes over by itself; this is for what was copied
+                // while the phone was away.
+                Button(L10n.sendClipboard) { clipboardService.sendCurrentClipboard() }
+                    .disabled(!connectionService.isConnected)
             }
 
             // Replace Apple menu → About with our custom SwiftUI About window

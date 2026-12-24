@@ -19,6 +19,9 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
     /// The last listing request received no response within `requestTimeout`.
     /// Views show a retryable failure state instead of spinning forever.
     private(set) var loadFailed: Bool = false
+    /// The connected phone has answered with this listing; until then what is
+    /// shown came from the cache and may be out of date.
+    private(set) var isCurrent = false
 
     private var requestedThumbnails: Set<String> = []
     /// Previews asked for and not yet arrived, with when: a request in flight
@@ -26,6 +29,8 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
     /// than 5 s is (nothing arrived, e.g. the phone app restarted).
     private var requestedPreviews: [String: Date] = [:]
     private let pageSize = 50
+    /// The first page asked for only updates the top of the listing.
+    @ObservationIgnored private var updatesTop = false
     private weak var connectionService: ConnectionService?
     /// How long a listing request may wait for the phone's response before it
     /// counts as lost (frozen phone app, reply dropped on a live socket).
@@ -75,6 +80,28 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         startLoadWatchdog()
     }
 
+    /// Asks for the newest photos and keeps the pages already loaded, so the
+    /// gallery stays where the user left it. A repeat of a request the phone
+    /// did not answer still counts as unanswered until it does.
+    func refreshNewest() {
+        guard !isLoading else { return }
+        updatesTop = isCurrent && !photos.isEmpty
+        let failed = loadFailed
+        loadPhotos()
+        loadFailed = failed
+    }
+
+    /// The first page with what the listing holds after it; the first page
+    /// alone when the two no longer meet, or when together they hold more than
+    /// the phone has (a later photo was deleted there).
+    static func listing(_ listed: [GalleryPhotoMeta], updatedWith first: [GalleryPhotoMeta],
+                        total: Int) -> [GalleryPhotoMeta] {
+        guard let last = first.last, let end = listed.firstIndex(where: { $0.id == last.id }) else { return first }
+        let fresh = Set(first.map(\.id))
+        let merged = first + listed[(end + 1)...].filter { !fresh.contains($0.id) }
+        return merged.count > total ? first : merged
+    }
+
     /// Fails the in-flight listing request when no response arrives in time —
     /// the WebSocket itself still looks healthy in that case, so without this
     /// the view would spin forever.
@@ -98,6 +125,8 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         requestedPreviews = [:]
         isLoading = false
         loadFailed = false
+        isCurrent = false
+        updatesTop = false
         currentPage = 0
         totalCount = 0
         loadPhotos()
@@ -184,6 +213,8 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         loadWatchdogTask?.cancel()
         isLoading = false
         loadFailed = false
+        isCurrent = false
+        updatesTop = false
         photos = []
         clearThumbnails()
         previewImages = [:]
@@ -202,12 +233,20 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
             loadWatchdogTask?.cancel()
             loadFailed = false
             if page == 0 {
-                photos = newPhotos
+                let updated = updatesTop ? Self.listing(photos, updatedWith: newPhotos, total: total) : newPhotos
+                // Whole pages only: a part of one is asked for again.
+                currentPage = max(0, updated.count / pageSize - 1)
+                if photos != updated { photos = updated }
+                isCurrent = true
+                updatesTop = false
             } else {
-                photos.append(contentsOf: newPhotos)
+                // New photos on the phone shift the pages, so one can start
+                // with photos already listed.
+                let listed = Set(photos.map(\.id))
+                photos.append(contentsOf: newPhotos.filter { !listed.contains($0.id) })
+                currentPage = page
             }
             totalCount = total
-            currentPage = page
             isLoading = false
             if let deviceKey {
                 cache.save(CachedListing(photos: photos, totalCount: total), device: deviceKey, name: "gallery")

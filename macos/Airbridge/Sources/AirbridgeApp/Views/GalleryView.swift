@@ -8,14 +8,8 @@ struct GalleryView: View {
     let galleryService: GalleryService
     let connectionService: ConnectionService
 
-    /// The photo shown over the grid. Not a NavigationStack push: the zoom
-    /// out of the tile (`navigationTransition(.zoom)`) is iOS-only, so the
-    /// viewer is a layer over the grid that zooms from the tile's frame.
-    @State private var openPhoto: String?
-    /// The title and toolbar are the open photo's. Switched by the viewer once
-    /// the photo is at rest, in both directions: the AppKit toolbar rebuild
-    /// (~160-205 ms of main thread) must never land on a moving photo.
-    @State private var viewerChrome = false
+    /// The open photo, shared with the main window (see GalleryViewer).
+    let viewer: GalleryViewer
     /// What the open photo's toolbar buttons do; the viewer fills it in.
     @State private var viewerActions = ViewerActions()
     /// The Info inspector belongs to the gallery, not to the open photo: only
@@ -23,9 +17,6 @@ struct GalleryView: View {
     /// opening or closing a photo never moves it. Presented by the main
     /// window (see GalleryInspector).
     let inspector: GalleryInspector
-    /// The photo has landed on its tile (near the end of the zoom back), so
-    /// its selection outline shows; never over the photo still in flight.
-    @State private var landed = true
     @State private var selection: String?
     /// "11.06–09.09.2025": the dates of the photos in view, under the title.
     @State private var visibleRange = ""
@@ -52,12 +43,14 @@ struct GalleryView: View {
     var body: some View {
         ZStack {
             content
-                .allowsHitTesting(openPhoto == nil)
-            if let id = openPhoto, let photo = galleryService.photos.first(where: { $0.id == id }) {
+                .allowsHitTesting(viewer.photo == nil)
+            if let photo = openPhotoMeta {
+                let id = photo.id, opening = viewer.opening
                 PhotoViewer(
                     photo: photo,
                     galleryService: galleryService,
                     area: scrollProbe.viewerArea,
+                    zooms: viewer.zooms,
                     reduceMotion: reduceMotion,
                     // Only a tile on screen: tileFrames keeps stale frames of tiles scrolled away.
                     sourceFrame: { [scrollProbe] id in
@@ -71,14 +64,19 @@ struct GalleryView: View {
                         scrollRequest = ScrollRequest(id: id, anchor: nil)
                     },
                     actions: viewerActions,
-                    onChrome: { on in withAnimation(Self.chromeMorph) { viewerChrome = on } },
+                    onChrome: { on in
+                        guard opening == viewer.opening else { return }
+                        withAnimation(Self.chromeMorph) { viewer.chrome = on }
+                    },
                     // At rest on the tile: the viewer goes, the tile and its
                     // outline show, and the grid's chrome returns, in one still frame.
                     onClosed: {
-                        landed = true; openPhoto = nil
-                        withAnimation(Self.chromeMorph) { viewerChrome = false }
+                        guard opening == viewer.opening else { return }
+                        viewer.land()
+                        withAnimation(Self.chromeMorph) { viewer.chrome = false }
                     }
                 )
+                .id(opening)
                 .zIndex(1)
             }
         }
@@ -89,11 +87,29 @@ struct GalleryView: View {
         .onChange(of: infoPhoto, initial: true) { _, photo in
             inspector.photo = photo
         }
+        // Opened from Home: under the photo, unseen, the grid goes to its tile,
+        // so closing it finds the tile there. Also on the gallery's first showing.
+        .onChange(of: viewer.opening, initial: true) {
+            guard let id = viewer.photo, !viewer.zooms else { return }
+            selection = id
+            scrollRequest = ScrollRequest(id: id, anchor: nil)
+        }
+        // The open photo left the listing (deleted on the phone): without its
+        // viewer the grid must take clicks again.
+        .onChange(of: viewer.photo != nil && openPhotoMeta == nil, initial: true) { _, isGone in
+            if isGone { viewer.close() }
+        }
+        // A page asked for while another request was on its way was not sent.
+        .onChange(of: galleryService.isLoading) { _, isLoading in
+            guard !isLoading, !galleryService.loadFailed, let last = scrollProbe.visibleIDs.last,
+                  let photo = galleryService.photos.first(where: { $0.id == last }) else { return }
+            prefetchIfNear(photo)
+        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
             switch note.object as? String {
             case "gallery-open":
-                if openPhoto == nil,
+                if viewer.photo == nil,
                    let id = scrollProbe.visibleIDs.dropFirst(min(6, max(scrollProbe.visibleIDs.count - 1, 0))).first {
                     selection = id
                     open(id)
@@ -101,7 +117,7 @@ struct GalleryView: View {
             case "gallery-info": toggleInfo()
             case "gallery-info-on": inspector.shown = true
             case "gallery-info-off": inspector.shown = false
-            case "gallery-next": if let id = openPhoto { step(from: id, by: 1) }
+            case "gallery-next": if let id = viewer.photo { step(from: id, by: 1) }
             case let action? where action.hasPrefix("gallery-select-"):
                 selection = String(action.dropFirst("gallery-select-".count))
             default: break
@@ -120,12 +136,14 @@ struct GalleryView: View {
             }
         }
         .onChange(of: connectionService.activeDeviceId) { _, _ in
-            // Switched to a different phone — reload its gallery.
-            openPhoto = nil
+            // Another phone, or the same one connected again. The service has
+            // dropped the old listing and the main window closed the photo;
+            // neither is repeated here, as this may run only once the gallery
+            // is on screen again, with a photo just opened from Home.
             selection = nil
-            landed = true
-            viewerChrome = false
-            if connectionService.isConnected { galleryService.clearAndReload() }
+            // Its answer would go to the phone now active.
+            photoPendingDeletion = nil
+            if connectionService.isConnected, !galleryService.isCurrent { galleryService.refreshNewest() }
         }
         .alert(
             photoPendingDeletion.map { L10n.isPL ? "Usunąć „\($0.filename)” z telefonu?" : "Delete \"\($0.filename)\" from the phone?" } ?? "",
@@ -135,17 +153,15 @@ struct GalleryView: View {
             Button(L10n.isPL ? "Usuń" : "Delete", role: .destructive) {
                 // Deleting the open photo shows its neighbour, as Photos does;
                 // the last one left closes the viewer.
-                if openPhoto == photo.id {
+                if viewer.photo == photo.id {
                     let photos = galleryService.photos
                     if let i = photos.firstIndex(where: { $0.id == photo.id }) {
                         let neighbour = photos.indices.contains(i + 1) ? photos[i + 1] : (i > 0 ? photos[i - 1] : nil)
                         if let neighbour {
                             selection = neighbour.id
-                            openPhoto = neighbour.id
+                            viewer.step(to: neighbour.id)
                         } else {
-                            openPhoto = nil
-                            viewerChrome = false
-                            landed = true
+                            viewer.close()
                         }
                     }
                 }
@@ -211,8 +227,8 @@ struct GalleryView: View {
                 ) {
                     ForEach(galleryService.photos) { photo in
                         GalleryTile(photo: photo, galleryService: galleryService,
-                                    isSelected: selection == photo.id && (openPhoto != photo.id || landed),
-                                    isOpen: openPhoto == photo.id, probe: scrollProbe)
+                                    isSelected: selection == photo.id && (viewer.photo != photo.id || viewer.landed),
+                                    isOpen: viewer.photo == photo.id, probe: scrollProbe)
                             .onTapGesture {
                                 selection = photo.id
                                 // Ask for the large image on the first click: a
@@ -278,12 +294,12 @@ struct GalleryView: View {
 
     /// The photo the inspector describes: the open one, else the selected one.
     private var infoPhoto: GalleryPhotoMeta? {
-        guard let id = openPhoto ?? selection else { return nil }
+        guard let id = viewer.photo ?? selection else { return nil }
         return galleryService.photos.first { $0.id == id }
     }
 
     /// The viewer's title and toolbar, while its photo still exists.
-    private var showsViewerChrome: Bool { viewerChrome && openPhotoMeta != nil }
+    private var showsViewerChrome: Bool { viewer.chrome && openPhotoMeta != nil }
 
     /// One toolbar for the grid and the open photo, as Photos keeps one:
     /// the same items in the same places, only their symbols and actions
@@ -292,46 +308,46 @@ struct GalleryView: View {
     /// as the Finder's.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        let viewer = showsViewerChrome
+        let isOpen = showsViewerChrome
         ToolbarItem(placement: .navigation) {
             Button { viewerActions.back() } label: {
                 Label(L10n.isPL ? "Wstecz" : "Back", systemImage: "chevron.backward")
             }
             .help(L10n.isPL ? "Wróć do zdjęć" : "Back to photos")
-            .disabled(!viewer)
+            .disabled(!isOpen)
         }
         // The same three buttons in both: a macOS window toolbar swaps a
         // changed set of items in one frame (no Liquid Glass morph, unlike
         // iOS's navigation push), so the items stay and only their symbols change.
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
-                if viewer { viewerActions.rotate() } else { zoom(by: -1) }
+                if isOpen { viewerActions.rotate() } else { zoom(by: -1) }
             } label: {
-                ToolbarSymbolLabel(title: viewer ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
-                                   symbol: viewer ? "rotate.left" : "minus.magnifyingglass")
+                ToolbarSymbolLabel(title: isOpen ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
+                                   symbol: isOpen ? "rotate.left" : "minus.magnifyingglass")
             }
-            .keyboardShortcut(viewer ? "r" : "-", modifiers: .command)
-            .disabled(!viewer && columns >= Self.columnRange.upperBound)
+            .keyboardShortcut(isOpen ? "r" : "-", modifiers: .command)
+            .disabled(!isOpen && columns >= Self.columnRange.upperBound)
             Button {
-                if viewer { viewerActions.download() } else { zoom(by: 1) }
+                if isOpen { viewerActions.download() } else { zoom(by: 1) }
             } label: {
-                ToolbarSymbolLabel(title: viewer
+                ToolbarSymbolLabel(title: isOpen
                                    ? (viewerActions.downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"))
                                    : (L10n.isPL ? "Powiększ" : "Zoom In"),
-                                   symbol: viewer
+                                   symbol: isOpen
                                    ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
                                    : "plus.magnifyingglass")
             }
-            .keyboardShortcut(viewer ? nil : KeyboardShortcut("+", modifiers: .command))
-            .help(viewer ? (L10n.isPL ? "Pobierz oryginał do folderu Pobrane" : "Download the original to Downloads") : "")
-            .disabled(!viewer && columns <= Self.columnRange.lowerBound)
-            Button(role: viewer ? .destructive : nil) {
-                if viewer, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
+            .keyboardShortcut(isOpen ? nil : KeyboardShortcut("+", modifiers: .command))
+            .help(isOpen ? (L10n.isPL ? "Pobierz oryginał na tego Maca" : "Download the original to this Mac") : "")
+            .disabled(!isOpen && columns <= Self.columnRange.lowerBound)
+            Button(role: isOpen ? .destructive : nil) {
+                if isOpen, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
             } label: {
-                ToolbarSymbolLabel(title: viewer ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
-                                   symbol: viewer ? "trash" : "arrow.clockwise")
+                ToolbarSymbolLabel(title: isOpen ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
+                                   symbol: isOpen ? "trash" : "arrow.clockwise")
             }
-            .keyboardShortcut(viewer ? KeyboardShortcut(.delete, modifiers: .command) : nil)
+            .keyboardShortcut(isOpen ? KeyboardShortcut(.delete, modifiers: .command) : nil)
         }
         ToolbarItem(placement: .primaryAction) { InfoButton(action: toggleInfo) }
     }
@@ -357,8 +373,7 @@ struct GalleryView: View {
     /// The viewer zooms itself out of the tile (see PhotoViewer).
     private func open(_ id: String) {
         selection = id
-        landed = false
-        openPhoto = id
+        viewer.zoom(into: id)
     }
 
     /// The open photo's date while the viewer's title is up, or its name
@@ -370,13 +385,13 @@ struct GalleryView: View {
 
     /// "23 z 147": the open photo's place in the phone's library.
     private var openPhotoPosition: String? {
-        guard let id = openPhoto, let index = galleryService.photos.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let id = viewer.photo, let index = galleryService.photos.firstIndex(where: { $0.id == id }) else { return nil }
         let total = max(galleryService.totalCount, galleryService.photos.count)
         return L10n.isPL ? "\(index + 1) z \(total)" : "\(index + 1) of \(total)"
     }
 
     private var openPhotoMeta: GalleryPhotoMeta? {
-        guard let id = openPhoto else { return nil }
+        guard let id = viewer.photo else { return nil }
         return galleryService.photos.first { $0.id == id }
     }
 
@@ -389,7 +404,7 @@ struct GalleryView: View {
         if j >= photos.count - 3 { galleryService.loadNextPage() }
         guard photos.indices.contains(j) else { return }
         selection = photos[j].id
-        openPhoto = photos[j].id
+        viewer.step(to: photos[j].id)
         // Behind the backdrop, not seen: Esc then always finds the tile on
         // screen and the photo flies back on the next frame, without a scroll.
         scrollRequest = ScrollRequest(id: photos[j].id, anchor: nil)
@@ -617,6 +632,9 @@ private struct PhotoViewer: View {
     /// The rect the open flight is heading to, so an unchanged target never
     /// re-issues a transaction (its completion would hand over mid-flight).
     @State private var heading: CGRect?
+    /// The preview may be drawn (see `sharp`): it was there when the flight
+    /// began, or the photo is at rest.
+    @State private var takesPreview: Bool
     /// No tile to return to: the photo fades with the backdrop.
     @State private var heroFades = false
 
@@ -629,8 +647,9 @@ private struct PhotoViewer: View {
     private static let adjust = Animation.spring(duration: 0.25, bounce: 0)
     private static let inset: CGFloat = 16
 
+    /// `zooms`: out of the tile. Otherwise the photo is at rest from the first frame.
     init(photo: GalleryPhotoMeta, galleryService: GalleryService,
-         area: CGRect, reduceMotion: Bool,
+         area: CGRect, zooms: Bool, reduceMotion: Bool,
          sourceFrame: @escaping (String) -> CGRect?, onStep: @escaping (Int) -> Void,
          prepareClose: @escaping (String) -> Void,
          actions: ViewerActions, onChrome: @escaping (Bool) -> Void,
@@ -647,7 +666,10 @@ private struct PhotoViewer: View {
         _area = State(initialValue: area)
         // First frame exactly over the tile. Reduce Motion: no flight, the
         // photo fades in place.
-        _hero = State(initialValue: reduceMotion ? nil : sourceFrame(photo.id))
+        _hero = State(initialValue: reduceMotion || !zooms ? nil : sourceFrame(photo.id))
+        _started = State(initialValue: !zooms)
+        _takesPreview = State(initialValue: reduceMotion || !zooms || galleryService.previewImages[photo.id] != nil)
+        _backdrop = State(initialValue: zooms ? 0 : 1)
     }
 
     @State private var rotation: Angle = .zero
@@ -660,6 +682,10 @@ private struct PhotoViewer: View {
     private var preview: NSImage? { galleryService.previewImages[photo.id] }
     private var thumb: NSImage? { galleryService.thumbnail(for: photo.id).image }
     private var image: NSImage? { preview ?? thumb }
+    /// The preview as drawn: one that arrives while the photo flies waits for
+    /// it to come to rest. Added in flight it is laid out where the flight
+    /// ends, and showed as a second photo inside the moving one.
+    private var sharp: NSImage? { takesPreview || thumb == nil ? preview : nil }
 
     /// The photo's proportions: the phone's reported size, unless the preview
     /// disagrees by more than 2% (EXIF-rotated), else the thumbnail's.
@@ -684,12 +710,15 @@ private struct PhotoViewer: View {
             } else {
                 Rectangle().fill(.quaternary)
             }
-            if let preview {
-                Image(nsImage: preview).resizable().interpolation(.high).scaledToFill()
+            if let sharp {
+                Image(nsImage: sharp).resizable().interpolation(.high).scaledToFill()
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : Self.sharpen, value: preview != nil)
+        .animation(reduceMotion ? nil : Self.sharpen, value: sharp != nil)
+        // Each photo its own: otherwise the one before, already sharp, faded
+        // out over the next one in the next one's frame.
+        .id(photo.id)
     }
 
     var body: some View {
@@ -830,6 +859,7 @@ private struct PhotoViewer: View {
         guard !closing else { return }
         guard hero != nil else {
             // Reduce Motion, or no tile on screen: fade in place; chrome once the fade is done.
+            takesPreview = true
             flight &+= 1
             let gen = flight
             withAnimation(reduceMotion ? Self.reducedFade : Self.backdropIn, completionCriteria: .removed) {
@@ -857,6 +887,8 @@ private struct PhotoViewer: View {
             guard gen == flight, !closing else { return }
             hero = nil
             heading = nil   // hand over to photoLayer: same rect, same picture
+            // A frame later, so a waiting preview fades in over that picture.
+            DispatchQueue.main.async { if !closing { takesPreview = true } }
             onChrome(true)
         }
         withTransaction(t) { hero = target }
@@ -865,6 +897,7 @@ private struct PhotoViewer: View {
     private func zoomOut() {
         guard !closing else { return }
         closing = true
+        takesPreview = sharp != nil
         flight &+= 1   // an open still in flight never hands over or swaps chrome now
         let id = photo.id
         if reduceMotion {

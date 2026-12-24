@@ -73,8 +73,9 @@ final class MessageTests: XCTestCase {
             contentType: .plainText,
             data: "test"
         )
-        let after = Int64(Date().timeIntervalSince1970 * 1000)
+        // The timestamp is taken while encoding.
         let json = try encode(msg)
+        let after = Int64(Date().timeIntervalSince1970 * 1000)
         let ts = json["timestamp"] as? Int64 ?? (json["timestamp"] as? Int).map(Int64.init) ?? -1
         XCTAssertGreaterThanOrEqual(ts, before)
         XCTAssertLessThanOrEqual(ts, after)
@@ -228,8 +229,9 @@ final class MessageTests: XCTestCase {
             totalSize: 100,
             totalChunks: 1
         )
-        let after = Int64(Date().timeIntervalSince1970 * 1000)
+        // The timestamp is taken while encoding.
         let json = try encode(msg)
+        let after = Int64(Date().timeIntervalSince1970 * 1000)
         let ts = json["timestamp"] as? Int64 ?? (json["timestamp"] as? Int).map(Int64.init) ?? -1
         XCTAssertGreaterThanOrEqual(ts, before)
         XCTAssertLessThanOrEqual(ts, after)

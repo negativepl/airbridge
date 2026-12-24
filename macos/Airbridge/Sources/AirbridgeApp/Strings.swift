@@ -39,7 +39,6 @@ enum L10n {
     static var localIP: String { isPL ? "Lokalny IP" : "Local IP" }
     static var receivedFilesSaved: String { isPL ? "Otrzymane pliki będą zapisane w tym folderze" : "Received files will be saved to this folder" }
     static var device: String { isPL ? "Urządzenie" : "Device" }
-    static var selectFiles: String { isPL ? "Wybierz pliki…" : "Choose Files…" }
     static var sending: String { isPL ? "Wysyłanie..." : "Sending..." }
     static var pairingFailed: String { isPL ? "Nie udało się wygenerować kodu parowania" : "Failed to generate pairing payload" }
     static var qrFailed: String { isPL ? "Generowanie QR nie powiodło się" : "QR generation failed" }
@@ -112,6 +111,9 @@ enum L10n {
     static var callHeadphonesMoved: String { isPL ? "Słuchawki przełączone na telefon" : "Headphones moved to the phone" }
     static var captureScan: String { isPL ? "Zeskanuj dokument telefonem" : "Scan Document with Phone" }
     static var capturePhoto: String { isPL ? "Zrób zdjęcie telefonem" : "Take Photo with Phone" }
+    static var sendClipboard: String { isPL ? "Wyślij schowek na telefon" : "Send Clipboard to Phone" }
+    static var captureScanShort: String { isPL ? "Zeskanuj dokument" : "Scan Document" }
+    static var capturePhotoShort: String { isPL ? "Zrób zdjęcie" : "Take Photo" }
     static var captureNeedsPermission: String {
         isPL ? "Telefon nie może otworzyć aparatu. Włącz w AirBridge na telefonie wyświetlanie nad innymi aplikacjami lub powiadomienia."
              : "The phone cannot open the camera. In AirBridge on the phone, allow display over other apps or notifications."

@@ -27,6 +27,12 @@ final class DeviceDataCache: Sendable {
             try? FileManager.default.removeItem(at: root)
             return
         }
+        // Nor do tests write into it.
+        if NSClassFromString("XCTestCase") != nil {
+            root = FileManager.default.temporaryDirectory.appendingPathComponent("airbridge-tests/cache", isDirectory: true)
+            try? FileManager.default.removeItem(at: root)
+            return
+        }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         root = support.appendingPathComponent("AirBridge/cache", isDirectory: true)
     }

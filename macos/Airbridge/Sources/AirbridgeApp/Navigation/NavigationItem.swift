@@ -2,7 +2,6 @@ import Foundation
 
 enum NavigationItem: String, CaseIterable, Identifiable, Hashable {
     case home
-    case send
     case gallery
     case files
     case messages
@@ -14,7 +13,6 @@ enum NavigationItem: String, CaseIterable, Identifiable, Hashable {
     var iconName: String {
         switch self {
         case .home: return "house.fill"
-        case .send: return "paperplane.fill"
         case .gallery: return "photo.on.rectangle"
         case .files: return "folder.fill"
         case .messages: return "message.fill"
@@ -26,7 +24,6 @@ enum NavigationItem: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .home: return L10n.isPL ? "Główna" : "Home"
-        case .send: return L10n.isPL ? "Wyślij" : "Send"
         case .gallery: return L10n.isPL ? "Galeria" : "Gallery"
         case .files: return L10n.isPL ? "Pliki" : "Files"
         case .messages: return L10n.isPL ? "Wiadomości" : "Messages"
@@ -36,6 +33,6 @@ enum NavigationItem: String, CaseIterable, Identifiable, Hashable {
     }
 
     static var topItems: [NavigationItem] {
-        [.home, .send, .gallery, .files, .messages, .mirror, .settings]
+        [.home, .gallery, .files, .messages, .mirror, .settings]
     }
 }

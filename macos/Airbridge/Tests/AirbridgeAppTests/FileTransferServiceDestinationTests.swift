@@ -81,4 +81,47 @@ final class FileTransferServiceDestinationTests: XCTestCase {
         let prefix = dirPath.hasSuffix("/") ? dirPath : dirPath + "/"
         XCTAssertTrue(result.standardizedFileURL.path.hasPrefix(prefix))
     }
+
+    func testReceivedFilesGoToTheHomeFolderUnlessAnotherOneWasChosen() {
+        let name = "destination-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        XCTAssertEqual(FileTransferService.downloadFolder(defaults).path, home.appendingPathComponent("AirBridge").path)
+        defaults.set("/tmp/chosen", forKey: "downloadFolder")
+        XCTAssertEqual(FileTransferService.downloadFolder(defaults).path, "/tmp/chosen")
+    }
+
+    /// Three files of one name: two sent by the phone, one saved from a preview.
+    func testAReceivedFileNeverReplacesAnother() async throws {
+        let folder = tempDir.appendingPathComponent("received")
+        let previous = UserDefaults.standard.string(forKey: "downloadFolder")
+        UserDefaults.standard.set(folder.path, forKey: "downloadFolder")
+        defer { UserDefaults.standard.set(previous, forKey: "downloadFolder") }
+        let connection = ConnectionService(), service = FileTransferService()
+        service.configure(connectionService: connection)
+        var receive = await connection.httpServer.onFileReceived
+        for _ in 0..<50 where receive == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            receive = await connection.httpServer.onFileReceived
+        }
+        let received = try XCTUnwrap(receive)
+        func temp(_ text: String) throws -> URL {
+            let url = tempDir.appendingPathComponent(UUID().uuidString)
+            try Data(text.utf8).write(to: url)
+            return url
+        }
+        // Both at once, as when several files are sent together.
+        received("photo.jpg", "image/jpeg", "", try temp("first"), nil, "phone")
+        received("photo.jpg", "image/jpeg", "", try temp("second"), nil, "phone")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(service.saveToDownloads(fileAt: try temp("third"), filename: "photo.jpg")?.lastPathComponent, "photo (3).jpg")
+
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(),
+                       ["photo (2).jpg", "photo (3).jpg", "photo.jpg"])
+        let contents = try ["photo.jpg", "photo (2).jpg", "photo (3).jpg"].map {
+            try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8)
+        }
+        XCTAssertEqual(Set(contents), ["first", "second", "third"])
+    }
 }

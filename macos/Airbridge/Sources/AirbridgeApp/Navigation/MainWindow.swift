@@ -15,10 +15,10 @@ struct MainWindow: View {
         NotificationCenter.default.post(name: .airbridgeSelectTab, object: tab.rawValue)
     }
     @State private var galleryInspector = GalleryInspector()
+    @State private var galleryViewer = GalleryViewer()
     @Environment(\.openWindow) private var openWindow
 
     let connectionService: ConnectionService
-    let clipboardService: ClipboardService
     let fileTransferService: FileTransferService
     let pairingService: PairingService
     let galleryService: GalleryService
@@ -40,17 +40,12 @@ struct MainWindow: View {
                         connectionService: connectionService,
                         fileTransferService: fileTransferService,
                         pairingService: pairingService,
-                        bluetoothAudio: bluetoothAudioService
-                    )
-                }
-            }
-
-            Tab(NavigationItem.send.title, systemImage: "paperplane.fill", value: .send) {
-                ScreenContainer(scroll: false) {
-                    SendView(
-                        fileTransferService: fileTransferService,
-                        connectionService: connectionService,
-                        clipboardService: clipboardService
+                        bluetoothAudio: bluetoothAudioService,
+                        galleryService: galleryService,
+                        openGallery: { photo in
+                            if let photo { galleryViewer.show(photo) } else { galleryViewer.close() }
+                            select(.gallery)
+                        }
                     )
                 }
             }
@@ -63,7 +58,7 @@ struct MainWindow: View {
                 NavigationStack {
                     ScreenContainer(scroll: false) {
                         GalleryView(galleryService: galleryService, connectionService: connectionService,
-                                    inspector: galleryInspector)
+                                    viewer: galleryViewer, inspector: galleryInspector)
                     }
                 }
                 .inspector(isPresented: $galleryInspector.shown) {
@@ -119,6 +114,8 @@ struct MainWindow: View {
             let minWidth = ScreenMetrics.minDetailWidth + ScreenMetrics.sidebarWidth
             if window.contentMinSize.width < minWidth { window.contentMinSize.width = minWidth }
         }
+        // Also while the gallery is not on screen: photo ids are per phone.
+        .onChange(of: connectionService.activeDeviceId) { galleryViewer.close() }
         .onAppear {
             if let tab = Self.requestedTab { select(tab) }
             Self.requestedTab = nil

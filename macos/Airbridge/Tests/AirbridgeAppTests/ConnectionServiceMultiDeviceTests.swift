@@ -56,6 +56,23 @@ final class ConnectionServiceMultiDeviceTests: XCTestCase {
         XCTAssertEqual(svc.activeDevice?.name, "Samsung")
     }
 
+    func testRingingBelongsToThePhoneThatRings() {
+        let svc = ConnectionService()
+        svc.upsertDevice(connectionId: "1.1.1.1:5", publicKey: "kA", name: "Oppo")
+        svc.upsertDevice(connectionId: "1.1.1.2:5", publicKey: "kB", name: "Samsung")
+        svc.ringPhone()
+        XCTAssertTrue(svc.isRinging)
+
+        svc.setActiveDevice("1.1.1.2:5")
+        XCTAssertFalse(svc.isRinging, "the other phone is silent")
+        svc.handlePhoneRingStopped(connectionId: "1.1.1.2:5")
+
+        svc.setActiveDevice("1.1.1.1:5")
+        XCTAssertTrue(svc.isRinging, "the first phone still rings")
+        svc.handlePhoneRingStopped(connectionId: "1.1.1.1:5")
+        XCTAssertFalse(svc.isRinging)
+    }
+
     func testPairedSignalIncrementsOnBump() {
         let svc = ConnectionService()
         let before = svc.pairedSignal

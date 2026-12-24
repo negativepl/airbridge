@@ -1209,9 +1209,6 @@ final class FileTransferService: MessageHandler {
     func saveToDownloads(fileAt sourceURL: URL, filename: String) -> URL? {
         do {
             let fileURL = try downloadsDestination(filename: filename)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
             // Copy on the filesystem — never pull the file through RAM.
             try FileManager.default.copyItem(at: sourceURL, to: fileURL)
             playReceiveSound()
@@ -1246,14 +1243,22 @@ final class FileTransferService: MessageHandler {
 
     // MARK: - File Saving
 
-    /// Resolves (and creates) the destination in the configured Downloads folder.
+    /// In the home folder: macOS asks for access to Downloads, not to this.
+    nonisolated static let defaultDownloadFolder = "~/AirBridge"
+
+    /// The folder set in Settings, or the default one.
+    nonisolated static func downloadFolder(_ defaults: UserDefaults = .standard) -> URL {
+        let path = defaults.string(forKey: "downloadFolder") ?? defaultDownloadFolder
+        return URL(fileURLWithPath: NSString(string: path).expandingTildeInPath)
+    }
+
+    /// A free name in the folder for received files, which is created if
+    /// needed. A file already there is never replaced.
     private func downloadsDestination(filename: String) throws -> URL {
-        let folderPath = UserDefaults.standard.string(forKey: "downloadFolder") ?? "~/Downloads/AirBridge"
-        let expandedPath = NSString(string: folderPath).expandingTildeInPath
-        let downloadsURL = URL(fileURLWithPath: expandedPath)
+        let downloadsURL = Self.downloadFolder()
         try FileManager.default.createDirectory(at: downloadsURL, withIntermediateDirectories: true)
         // Filename comes from the network — sanitize against path traversal.
-        guard let fileURL = SafeFileName.resolvedURL(in: downloadsURL, filename: filename) else {
+        guard let fileURL = Self.uniqueDestination(in: downloadsURL, filename: filename) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         return fileURL
@@ -1262,9 +1267,6 @@ final class FileTransferService: MessageHandler {
     /// Moves an already-downloaded temp file into Downloads (no RAM round-trip).
     private func saveToDownloads(filename: String, movingFrom tempURL: URL) throws -> URL {
         let fileURL = try downloadsDestination(filename: filename)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            try FileManager.default.removeItem(at: fileURL)
-        }
         try FileManager.default.moveItem(at: tempURL, to: fileURL)
         return fileURL
     }

@@ -129,7 +129,7 @@ final class ConnectionService {
     var deviceInfo: DeviceInfo? { primaryDevice?.deviceInfo }
     /// The active phone can bring a scan or photo request to the user. An
     /// older phone, or one not reported yet, counts as able.
-    var phoneCanCapture: Bool { deviceInfo?.captureReady ?? true }
+    var phoneCanCapture: Bool { activeDevice?.deviceInfo?.captureReady ?? true }
     /// The active phone takes several files under one batch offer (one
     /// question for all of them). Older phones get one offer per file.
     var phoneTakesBatchOffers: Bool { activeDevice?.deviceInfo?.batchOffers ?? false }
@@ -141,7 +141,10 @@ final class ConnectionService {
     private(set) var phase: ConnectionPhase = .starting
     private var manuallyDisconnected: Bool = false
     /// Czy telefon aktualnie dzwoni (sterowanie przyciskiem „Zadzwoń/Zatrzymaj" w pasku menu).
-    private(set) var isRinging: Bool = false
+    /// Dotyczy aktywnego telefonu: inny dzwoni dalej na swojej stronie.
+    var isRinging: Bool { activeDevice.map { ringing.contains($0.publicKey) } ?? false }
+    /// Dzwoniące telefony według klucza, bo ponowne połączenie zmienia connectionId.
+    private var ringing: Set<String> = []
 
     // MARK: - Dependencies
 
@@ -474,7 +477,7 @@ final class ConnectionService {
     }
 
     /// Zadzwoń na telefon (głośny alarm) / zatrzymaj dzwonienie.
-    @ObservationIgnored private var ringResetTask: Task<Void, Never>?
+    @ObservationIgnored private var ringResets: [String: Task<Void, Never>] = [:]
 
     /// Asks the phone to take the headphones back from this Mac.
     func sendHeadphonesToPhone() {
@@ -482,28 +485,34 @@ final class ConnectionService {
     }
 
     func ringPhone() {
-        isRinging = true
+        guard let phone = activeDevice?.publicKey else { return }
+        ringing.insert(phone)
         Task { try? await sendToActive(.phoneRing) }
         // Telefon sam wycisza się po 30 s — zsynchronizuj przycisk nawet gdyby
         // potwierdzenie PhoneRingStop nie dotarło.
-        ringResetTask?.cancel()
-        ringResetTask = Task { [weak self] in
+        ringResets[phone]?.cancel()
+        ringResets[phone] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             guard let self, !Task.isCancelled else { return }
-            self.isRinging = false
+            self.ringing.remove(phone)
         }
     }
 
     func stopRingPhone() {
-        isRinging = false
-        ringResetTask?.cancel()
+        guard let phone = activeDevice?.publicKey else { return }
+        ringEnded(phone)
         Task { try? await sendToActive(.phoneRingStop) }
     }
 
     /// Telefon zgłosił, że dzwonek ucichł (przycisk na telefonie / auto-stop).
-    private func handlePhoneRingStopped() {
-        isRinging = false
-        ringResetTask?.cancel()
+    func handlePhoneRingStopped(connectionId: String) {
+        guard let phone = connectedDevices.first(where: { $0.connectionId == connectionId })?.publicKey else { return }
+        ringEnded(phone)
+    }
+
+    private func ringEnded(_ phone: String) {
+        ringing.remove(phone)
+        ringResets.removeValue(forKey: phone)?.cancel()
     }
 
     // MARK: - Headphone Handoff
@@ -1035,7 +1044,7 @@ final class ConnectionService {
         case let .callEnded(callId):
             handleCallEnded(callId: callId)
         case .phoneRingStop:
-            handlePhoneRingStopped()
+            handlePhoneRingStopped(connectionId: connectionId)
         case .unpair:
             handleUnpair(from: connectionId)
         case let .headphoneState(connected, address, name, audioActive):
