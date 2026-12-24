@@ -11,26 +11,18 @@ enum IslandShelfSettings {
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
-    /// The files panel: the island's own width, 234 pt tall.
-    static let filesHeight: CGFloat = 194
-    /// The clipboard panel: narrower, and tall enough for four history rows.
-    static let clipboardSize = CGSize(width: 400, height: 224)
+    static let filesHeight: CGFloat = 186
+    /// Tall enough for four history rows.
+    static let clipboardHeight: CGFloat = 216
 
-    /// Size of the open shelf showing `tab`, for the island width set by the user.
-    static func size(for tab: ShelfTab, base: CGFloat) -> CGSize {
-        switch tab {
-        case .files: return CGSize(width: base, height: filesHeight)
-        case .clipboard: return clipboardSize
-        }
+    /// Size of the open shelf showing `tab`: as wide as the island gets, so
+    /// switching the tab only changes its height.
+    @MainActor static func size(for tab: ShelfTab) -> CGSize {
+        CGSize(width: TransferPopupView.fullSize.width, height: tab == .files ? filesHeight : clipboardHeight)
     }
 
     /// The tallest the shelf gets (the window is laid out for it).
-    static var maxHeight: CGFloat { ClipboardHistory.isEnabled ? clipboardSize.height : filesHeight }
-
-    /// The widest the shelf gets.
-    static func maxWidth(base: CGFloat) -> CGFloat {
-        ClipboardHistory.isEnabled ? max(base, clipboardSize.width) : base
-    }
+    static var maxHeight: CGFloat { ClipboardHistory.isEnabled ? clipboardHeight : filesHeight }
 }
 
 /// The two halves of the shelf: a click on the notch's left side opens the
@@ -829,10 +821,7 @@ final class IslandShelfTrigger {
         TransferPopup.shared.showShelf(
             on: slot.screen,
             tab: tab,
-            growingFrom: peek,
-            // Closing goes back into the notch itself (behind it, so nothing
-            // is left showing), or up into the top edge without one.
-            collapsingTo: slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: peek.width * 0.6, height: 0)
+            growingFrom: peek
         )
         hidePeek(after: .milliseconds(220))
         startShelfWatch()

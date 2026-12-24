@@ -38,13 +38,12 @@ public actor HttpUploadServer {
         set { streamCallbacks.withLock { $0.onProgress = newValue } }
     }
 
-    /// Called when an in-progress incoming upload (bytes already written to
-    /// the sink) is torn down before `finalizeUpload` runs — a connection
-    /// error mid-stream, or the peer closing early. Arguments: (filename,
-    /// senderHost), matching the `"\(senderHost)|\(filename)"` owner key used
-    /// elsewhere so the consumer can reset any UI state it drives for that
-    /// upload instead of leaving it stranded. Not called when zero bytes have
-    /// been written yet (nothing was ever "in progress").
+    /// Called when an incoming upload that reported progress ends without
+    /// becoming a file: a connection error, the peer closing early, a failed
+    /// write or a wrong checksum. Exactly one of this and `onFileReceived`
+    /// follows the first progress report. Arguments: (filename, senderHost),
+    /// matching the `"\(senderHost)|\(filename)"` owner key used elsewhere so
+    /// the consumer can reset any UI state it drives for that upload.
     public nonisolated var onUploadAborted: (@Sendable (String, String) -> Void)? {
         get { streamCallbacks.withLock { $0.onUploadAborted } }
         set { streamCallbacks.withLock { $0.onUploadAborted = newValue } }
@@ -568,9 +567,8 @@ public actor HttpUploadServer {
             }
 
             if let error {
-                let hadBytes = sink.bytesWritten > 0
                 sink.discard()
-                if hadBytes { self.onUploadAborted?(filename, senderHost) }
+                self.onUploadAborted?(filename, senderHost)
                 self.sendErrorResponse(on: connection, status: 500, message: "Receive error: \(error)")
                 return
             }
@@ -580,15 +578,15 @@ public actor HttpUploadServer {
                     try sink.append(data)
                 } catch {
                     sink.discard()
+                    self.onUploadAborted?(filename, senderHost)
                     self.sendErrorResponse(on: connection, status: 500, message: "Temp file write failed: \(error)")
                     return
                 }
             }
 
             if isComplete && sink.bytesWritten < contentLength {
-                let hadBytes = sink.bytesWritten > 0
                 sink.discard()
-                if hadBytes { self.onUploadAborted?(filename, senderHost) }
+                self.onUploadAborted?(filename, senderHost)
                 self.sendErrorResponse(on: connection, status: 400, message: "Connection closed before full body received")
                 return
             }
@@ -621,6 +619,7 @@ public actor HttpUploadServer {
             computedChecksum = try sink.finish()
         } catch {
             sink.discard()
+            onUploadAborted?(filename, senderHost)
             sendErrorResponse(on: connection, status: 500, message: "Temp file finalize failed: \(error)")
             return
         }
@@ -628,6 +627,7 @@ public actor HttpUploadServer {
         if let expected = expectedChecksum, !expected.isEmpty {
             guard computedChecksum.lowercased() == expected.lowercased() else {
                 sink.deleteTempFile()
+                onUploadAborted?(filename, senderHost)
                 sendErrorResponse(
                     on: connection,
                     status: 400,

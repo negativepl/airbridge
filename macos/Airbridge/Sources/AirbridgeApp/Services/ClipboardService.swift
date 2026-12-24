@@ -132,13 +132,17 @@ final class ClipboardService: MessageHandler {
         // whether that is announced.
         guard Self.receiptEnabled else { return }
 
+        showReceipt(preview: preview, url: url)
+    }
+
+    func showReceipt(preview: String, url: URL?) {
         incomingPreview = preview
         incomingURL = url
         // Surface the receipt in the transfer popup. The popup clears this
         // state again when it hides (see `TransferPopup.hide`), so the
         // countdown is the popup's — including the hover pause.
         TransferPopup.shared.show()
-        TransferPopup.shared.resetIdleAutoHideTimer()
+        TransferPopup.shared.restartIdleAutoHide()
     }
 
     /// Called by the popup when it goes away, and by the "Open" action.

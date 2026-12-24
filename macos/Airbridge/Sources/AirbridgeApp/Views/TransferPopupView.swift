@@ -13,10 +13,11 @@ import Observation
 @Observable
 @MainActor
 final class TransferPopupPresentation {
+    /// The island is open (or opening). Flipped inside `withAnimation`: every
+    /// part of the entrance and the exit is read off this one value.
     var isPresented: Bool = false
-    /// True while the island is on its way out. The geometry differs from
-    /// arrival: it is sucked into the notch (genie) rather than shrinking back
-    /// the way it came.
+    /// True while the island is on its way back into the notch. `show()` can
+    /// still turn it around.
     var isExiting: Bool = false
     /// A file drag is hovering over the panel. Set by `IslandDropView` (AppKit),
     /// not by SwiftUI's `.onDrop`: the SwiftUI path activated the app when a
@@ -27,16 +28,17 @@ final class TransferPopupPresentation {
     var isShelfOpen: Bool = false
     /// Which half of the shelf is showing: the files or the clipboard history.
     var shelfTab: ShelfTab = .files
-    /// Size of the shape the island grows out of on arrival (the peek), or
-    /// nil for the usual entrance.
-    var entranceOrigin: CGSize?
-    /// Size of the shape the island goes back into when it grew out of the
-    /// peek: the notch itself (hidden behind it), or a sliver of the top edge.
-    var collapseSize: CGSize?
+    /// The closed island: the notch itself (it hides behind it), the peek it
+    /// grows out of, or a sliver of the top edge on a screen without a notch.
+    var restSize: CGSize = .zero
     /// On the way out the island keeps showing what it showed: the services
     /// reset their state right before asking it to hide, and the content
     /// must not swap to the idle one while it goes back into the notch.
     var holdsState: Bool = false
+    #if DEBUG
+    /// What the view shows, for `IslandDebugRecorder`'s `state`.
+    @ObservationIgnored var debugState = ""
+    #endif
 }
 
 // MARK: - IslandDropView
@@ -168,29 +170,118 @@ struct IslandShape: Shape {
     }
 }
 
-/// The island's outline while it goes back into the notch: the shell keeps
-/// its size (nothing is laid out again on the way, which cost frames) and
-/// only this outline closes in, top-centred, to the notch's own.
-struct CollapseClip: Shape {
-    /// Taken off each side, and off the bottom.
-    var sideInset: CGFloat
-    var bottomInset: CGFloat
-    var bottomRadius: CGFloat
-    var earRadius: CGFloat
+/// How far each part of the island has come at a given openness (0 = the
+/// notch, 1 = open). One value drives them all, so closing runs the same way
+/// back, and turning around halfway starts from exactly where things stand.
+///
+/// The order: the notch spreads sideways, drops, its black clears into glass,
+/// and the content comes in last, into room that is already there.
+enum IslandMotion {
+    /// Opening: just under 0.3 s, with a little give at the end.
+    static let open: Animation = .spring(duration: 0.3, bounce: 0.2)
+    /// Closing: shorter, and at speed to the end. An ease-out tail would
+    /// leave a sliver crawling under the notch.
+    static func close(isShelf: Bool) -> Animation {
+        .timingCurve(0.35, 0, 0.5, 0.95, duration: isShelf ? 0.26 : 0.22)
+    }
+    /// Reduce Motion: a plain fade, both ways.
+    static let fade: Animation = .easeOut(duration: 0.2)
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(AnimatablePair(sideInset, bottomInset), AnimatablePair(bottomRadius, earRadius)) }
-        set {
-            sideInset = newValue.first.first; bottomInset = newValue.first.second
-            bottomRadius = newValue.second.first; earRadius = newValue.second.second
-        }
+    /// Ahead of the height, and settled before it.
+    static func width(_ openness: CGFloat) -> CGFloat {
+        let left = 1 - min(max(openness / 0.8, 0), 1)
+        return 1 - left * left
+    }
+    static func height(_ openness: CGFloat) -> CGFloat { pow(min(max(openness, 0), 1), 1.4) }
+    /// The black the island is made of while it is part of the notch.
+    static func cover(_ openness: CGFloat) -> CGFloat { 1 - ramp(openness, from: 0.4, to: 0.9) }
+    static func content(_ openness: CGFloat) -> CGFloat { ramp(openness, from: 0.5, to: 0.98) }
+    /// Past open, the spring's overshoot stretches the shell.
+    static func stretch(_ openness: CGFloat) -> CGFloat { 1 + max(openness - 1, 0) }
+
+    private static func ramp(_ value: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
+        let t = min(max((value - from) / (to - from), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+}
+
+/// The island's outline between the closed shape and the open shell. The shell
+/// is always laid out at its full size (laying it out on every frame cost
+/// frames); only this outline moves, top-centred.
+struct IslandOutline: Shape {
+    var openness: CGFloat
+    var restSize: CGSize
+    /// Runs on above the top edge, so no sliver of desktop shows there.
+    var overscan: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
+        get { AnimatablePair(openness, restSize.animatableData) }
+        set { openness = newValue.first; restSize.animatableData = newValue.second }
     }
 
     func path(in rect: CGRect) -> Path {
-        let inner = CGRect(x: rect.minX + sideInset, y: rect.minY,
-                           width: max(rect.width - sideInset * 2, 0),
-                           height: max(rect.height - bottomInset, 0))
-        return IslandShape(bottomRadius: bottomRadius, earRadius: earRadius).path(in: inner)
+        let w = IslandMotion.width(openness), h = IslandMotion.height(openness)
+        let closed = TransferPopupView.notchShape, open = TransferPopupView.islandShape
+        let size = CGSize(width: restSize.width + (rect.width - restSize.width) * w,
+                          height: restSize.height + (rect.height - restSize.height) * h)
+        let frame = CGRect(x: rect.midX - size.width / 2, y: rect.minY, width: size.width, height: size.height)
+        let shape = IslandShape(bottomRadius: closed.bottomRadius + (open.bottomRadius - closed.bottomRadius) * h,
+                                earRadius: closed.earRadius + (open.earRadius - closed.earRadius) * w)
+        var path = shape.path(in: frame)
+        if overscan > 0 {
+            let ears = min(shape.earRadius, frame.height / 2)
+            path.addRect(CGRect(x: frame.minX - ears, y: rect.minY - overscan, width: frame.width + ears * 2, height: overscan))
+        }
+        return path
+    }
+}
+
+/// The whole shell on its way: black while it is still the notch, clipped to
+/// the outline, stretched a touch by the spring's overshoot.
+private struct IslandReveal: ViewModifier, Animatable {
+    nonisolated var openness: CGFloat
+    let restSize: CGSize
+
+    nonisolated var animatableData: CGFloat {
+        get { openness }
+        set { openness = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // Above the pill too: a glass container ignores opacity, so this
+            // is what hides its glass and brings it out of the black.
+            .overlay {
+                Color.black
+                    .padding(EdgeInsets(top: 0, leading: -40, bottom: 0, trailing: -40))
+                    .opacity(IslandMotion.cover(openness))
+                    .allowsHitTesting(false)
+            }
+            // Black above the top edge, off the screen.
+            .overlay(alignment: .top) {
+                Color.black.frame(height: 40).padding(.horizontal, -40).offset(y: -40)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(IslandOutline(openness: openness, restSize: restSize, overscan: 40))
+            .scaleEffect(x: 1 + (IslandMotion.stretch(openness) - 1) * 0.4, y: IslandMotion.stretch(openness), anchor: .top)
+    }
+}
+
+/// The content settles down into the open shell, and goes back up first.
+private struct IslandContentReveal: ViewModifier, Animatable {
+    nonisolated var openness: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { openness }
+        set { openness = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let shown = IslandMotion.content(openness)
+        content
+            .opacity(shown)
+            .blur(radius: (1 - shown) * 6)
+            .offset(y: (shown - 1) * 10)
     }
 }
 
@@ -218,21 +309,11 @@ struct TransferPopupView: View {
     /// Top inset for the notch on MacBook Pro 14"/16". Content is pushed down
     /// by this amount so it sits below the notch cutout.
     let notchInset: CGFloat
-    /// Drives the appear/disappear scale+opacity animation. Mutated by
-    /// TransferPopup (the window manager) inside `withAnimation` blocks.
+    /// Open or closed, and what is showing. Owned by TransferPopup (the window
+    /// manager), which outlives this view.
     let presentation: TransferPopupPresentation
-    @AppStorage("islandWidth") private var islandWidth: Double = 560
-    @AppStorage("islandHeight") private var islandHeight: Double = 130
 
     @State private var showComplete = false
-    /// The pill (glass + content) is in. Held back when growing out of the
-    /// peek until the shell has room; otherwise in from the first frame.
-    @State private var contentIn = false
-    /// Out of the peek: the shell has grown to its state's size.
-    @State private var grown = false
-    /// Leaving: the shell is being drawn back into the notch (its real size
-    /// and corners animate to the notch's; nothing fades).
-    @State private var collapsing = false
     /// The last state shown before leaving began.
     @State private var heldState: TransferPopupState?
     private var isTargeted: Bool { presentation.isDropTargeted }
@@ -242,17 +323,23 @@ struct TransferPopupView: View {
     @State private var shakeTrigger = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The island morphs: each state gets its own size, the settings hold
-    /// the fully expanded one. Compact for a notice, full for anything with
-    /// buttons or a progress bar. The window is always laid out for the
-    /// expanded size; the shell animates inside it, pinned to the top.
+    /// The island at its widest. Whatever reaches past the notch covers the
+    /// menu bar (the icons on one side, the app's menus on the other), so
+    /// this is as narrow as a glyph, a file name and two buttons allow, and
+    /// four thumbnails on the shelf.
+    static let fullSize = CGSize(width: 360, height: 122)
+
+    /// The island morphs: each state gets its own size, up to `fullSize`.
+    /// Compact for a notice, full for anything with buttons or a progress
+    /// bar. The window is always laid out for the expanded size; the shell
+    /// animates inside it, pinned to the top.
     private func size(for state: TransferPopupState) -> CGSize {
-        let w = islandWidth, h = islandHeight
+        let w = Self.fullSize.width, h = Self.fullSize.height
         switch state {
         case .idle(let connected):
             // A file hovering over the zone: the island opens up to catch it.
             if connected && isTargeted { return CGSize(width: w, height: h) }
-            return connected ? CGSize(width: w * 0.70, height: h * 0.86) : CGSize(width: w * 0.66, height: h * 0.80)
+            return connected ? CGSize(width: w * 0.86, height: h * 0.86) : CGSize(width: w, height: h * 0.80)
         case .incoming:
             return CGSize(width: w, height: h)
         // The transfer lane: one height, so the file name never moves up or
@@ -260,34 +347,30 @@ struct TransferPopupView: View {
         case .transferring:
             return CGSize(width: w, height: h * 0.90)
         case .waiting:
-            return CGSize(width: w * 0.80, height: h * 0.90)
-        case .complete:
-            return CGSize(width: w * 0.74, height: h * 0.90)
+            return CGSize(width: w * 0.90, height: h * 0.90)
+        case .complete(_, let isReceiving):
+            // Received: room for Show in Finder and Open beside the name.
+            return CGSize(width: isReceiving ? w : w * 0.90, height: h * 0.90)
         case .rejected, .failed:
-            return CGSize(width: w * 0.88, height: h * 0.90)
+            return CGSize(width: w, height: h * 0.90)
         case .headphonePrompt:
             return CGSize(width: w, height: h * 0.90)
         case .clipboardReceived:
-            return CGSize(width: w * 0.94, height: h)
+            return CGSize(width: w, height: h)
         case .incomingCall:
             return CGSize(width: w, height: h)
         case .callInProgress:
-            return CGSize(width: w * 0.94, height: h * 0.90)
+            return CGSize(width: w, height: h * 0.90)
         case .captureWaiting:
-            return CGSize(width: w * 0.88, height: h * 0.90)
+            return CGSize(width: w * 0.90, height: h * 0.90)
         case .shelf:
-            return IslandShelfSettings.size(for: presentation.shelfTab, base: w)
+            return IslandShelfSettings.size(for: presentation.shelfTab)
         }
     }
 
     /// Height the window is laid out for: the tallest state the island can take.
-    static func layoutHeight(islandHeight: Double) -> CGFloat {
-        IslandShelfSettings.isEnabled ? max(islandHeight, IslandShelfSettings.maxHeight) : islandHeight
-    }
-
-    /// Width the window is laid out for: the widest state.
-    static func layoutWidth(islandWidth: Double) -> CGFloat {
-        IslandShelfSettings.isEnabled ? IslandShelfSettings.maxWidth(base: islandWidth) : islandWidth
+    static var layoutHeight: CGFloat {
+        IslandShelfSettings.isEnabled ? max(fullSize.height, IslandShelfSettings.maxHeight) : fullSize.height
     }
 
     /// What the island shows: the live state, or while it leaves, the one
@@ -389,23 +472,9 @@ struct TransferPopupView: View {
         return CGSize(width: max(full.width - inset, 0), height: max(full.height - inset, 0))
     }
 
-    /// Arriving out of the peek (see `TransferPopupPresentation.entranceOrigin`).
-    private var grownFromPeek: Bool { presentation.entranceOrigin != nil && !reduceMotion }
-
-    /// The shell's size: the state's own, except while growing out of the
-    /// peek (it starts at the peek's size) and going back (it ends at the
-    /// notch's). Heights here are below the notch; the frame adds it.
-    private var shellSize: CGSize {
-        let full = size(for: state)
-        // Growing out of the peek (and back into the notch) the shell's real
-        // size animates, not a scale; `grown` is flipped in withAnimation by
-        // the view itself (onAppear / onChange of isExiting).
-        guard grownFromPeek, !grown else { return full }
-        if let origin = presentation.entranceOrigin {
-            return CGSize(width: origin.width, height: max(origin.height - notchInset, 0))
-        }
-        return full
-    }
+    /// 0 = the notch, 1 = open (see `IslandMotion`). Reduce Motion never moves
+    /// the shell; it fades.
+    private var openness: CGFloat { presentation.isPresented || reduceMotion ? 1 : 0 }
 
     /// The island's one surface, in every state: Liquid Glass under a black
     /// veil that is opaque at the notch (so the top is one with it) and thins
@@ -417,10 +486,11 @@ struct TransferPopupView: View {
             // by the time the pill (and its buttons) starts, 16 pt lower.
             let solid = min(0.8, max(notchInset, 8) / h)
             let thinned = min(0.9, solid + Self.pillInset / h)
+            let shell = IslandOutline(openness: openness, restSize: presentation.restSize)
             ZStack {
                 Color.clear
-                    .glassEffect(.regular, in: shellShape)
-                shellShape.fill(
+                    .glassEffect(.regular, in: shell)
+                Rectangle().fill(
                     LinearGradient(
                         stops: [
                             .init(color: .black, location: 0),
@@ -431,6 +501,8 @@ struct TransferPopupView: View {
                         startPoint: .top, endPoint: .bottom
                     )
                 )
+                // Over the ears as well; the outline cuts it.
+                .padding(.horizontal, -Self.islandShape.earRadius)
             }
         }
     }
@@ -534,30 +606,17 @@ struct TransferPopupView: View {
     /// Outer island shape: square top corners (flush with the screen edge /
     /// notch), rounded bottom corners.
     /// Inset of the glass pill inside the shell, on the sides and the bottom.
-    static let pillInset: CGFloat = 16
+    static let pillInset: CGFloat = 12
     /// Shell and pill corners are concentric: inner radius = outer − inset, so
     /// the gap between them is the same in the corners as along the edges.
-    static let shellRadius: CGFloat = 34
+    nonisolated static let shellRadius: CGFloat = 34
     static let pillRadius: CGFloat = shellRadius - pillInset
-    static let islandShape = IslandShape(bottomRadius: shellRadius, earRadius: 16)
+    nonisolated static let islandShape = IslandShape(bottomRadius: shellRadius, earRadius: 16)
     /// The notch's own outline, which the shell ends in when it goes back
     /// (small bottom corners, no ears beside it on the menu bar).
-    static let notchShape = IslandShape(bottomRadius: 9, earRadius: 0)
-    private var shellShape: IslandShape { Self.islandShape }
-
-    /// The outline the shell is clipped to: its own, or going back, the
-    /// notch's (see `CollapseClip`).
-    private func clip(for size: CGSize) -> CollapseClip {
-        let open = CollapseClip(sideInset: 0, bottomInset: 0,
-                                bottomRadius: Self.islandShape.bottomRadius, earRadius: Self.islandShape.earRadius)
-        guard collapsing, let target = presentation.collapseSize else { return open }
-        return CollapseClip(sideInset: max((size.width - target.width) / 2, 0),
-                            bottomInset: max(size.height + notchInset - target.height, 0),
-                            bottomRadius: Self.notchShape.bottomRadius, earRadius: Self.notchShape.earRadius)
-    }
-
+    nonisolated static let notchShape = IslandShape(bottomRadius: 9, earRadius: 0)
     var body: some View {
-        let islandSize = shellSize
+        let islandSize = size(for: state)
         Group {
             ZStack {
                 // Layer 1: the shell. Square TOP corners hang flush with the
@@ -568,14 +627,6 @@ struct TransferPopupView: View {
                 // a result (see `statusTone`).
                 IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion,
                                   successLag: isTransferComplete ? 0.12 : 0)
-                    // Out with the collapse: no green smear drawn into the notch.
-                    .opacity(collapsing ? 0 : 1)
-                    .allowsHitTesting(false)
-
-                // Going back, the glass turns into the notch's black as the
-                // shell closes in on it (the pill rises into it above this).
-                shellShape.fill(.black)
-                    .opacity(collapsing ? 1 : 0)
                     .allowsHitTesting(false)
 
                 // Layer 3: inner pill — glass material hosting the content.
@@ -596,53 +647,27 @@ struct TransferPopupView: View {
                         .transition(reduceMotion ? .opacity : Self.stateTransition)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // Growing out of the peek, the black shell is there from the
-                // first frame (it continues the peek); the content comes in
-                // once the shell has room for it, settling down from above
-                // like the island itself. (On the content, not the pill: the
-                // glass container ignores opacity on the pill.)
-                .opacity(contentIn ? 1 : 0)
-                .offset(y: contentIn || reduceMotion ? 0 : -8)
-                .blur(radius: contentIn ? 0 : 6)
+                .modifier(IslandContentReveal(openness: openness))
                 .padding(12)
                 // The pill clips its content: while the shell shrinks, the
                 // leaving content stays inside the glass instead of spilling
                 // past its edge.
                 .clipShape(.rect(cornerRadius: Self.pillRadius, style: .continuous))
                 .glassEffect(
-                    // Growing out of the peek the shell is plain black (the
-                    // notch coming down); the glass materialises with the
-                    // content, once the shell is open. Not interactive: the
-                    // pill is a surface, not a control, so a click on it must
-                    // not bounce it (its buttons react on their own).
-                    !contentIn ? .identity
-                        : (isTargeted && isIdleConnected
-                            ? .regular.tint(.accentColor)
-                            : .regular),
+                    // Not interactive: the pill is a surface, not a control, so
+                    // a click on it must not bounce it (its buttons react on
+                    // their own).
+                    isTargeted && isIdleConnected ? .regular.tint(.accentColor) : .regular,
                     in: .rect(cornerRadius: Self.pillRadius, style: .continuous)
                 )
                 }
-                // Leaving, the pill rises with the shell's bottom edge and is
-                // taken into the notch, instead of fading where it stands.
-                .offset(y: collapsing ? -size(for: state).height : 0)
                 .padding(EdgeInsets(top: Self.pillInset + notchInset, leading: Self.pillInset,
                                     bottom: Self.pillInset, trailing: Self.pillInset))
             }
             // The shell morphs between the per-state sizes with a spring
             // (interruptible: a state change mid-morph retargets, no restart).
             .frame(width: islandSize.width, height: islandSize.height + notchInset)
-            // Nothing leaves the shell: while it is smaller than the pill's
-            // own insets (growing out of the peek, going back into the
-            // notch) the pill would otherwise spill out below it as a grey box.
-            .clipShape(clip(for: islandSize))
-            // Black overscan glued to the island's top edge, extending upward
-            // off-screen, so no sliver of desktop ever shows above the shell.
-            // It scales/fades WITH the island on hide.
-            .background(alignment: .top) {
-                Color.black
-                    .frame(width: islandSize.width + shellShape.earRadius * 2, height: 120)
-                    .offset(y: -120)
-            }
+            .modifier(IslandReveal(openness: openness, restSize: presentation.restSize))
             // No shadow: it reached past the window's padding and was cut
             // into a square; the glass has its own edge.
         }
@@ -666,38 +691,16 @@ struct TransferPopupView: View {
         // renderować się w ciemnym schemacie niezależnie od motywu systemu —
         // inaczej na jasnym motywie glass robi się mleczny, a tekst czarny.
         .environment(\.colorScheme, .dark)
-        // Entrance: the shell grows out of the notch — scale anchored at the
-        // TOP, so the bounce lands on the bottom and the sides while the top
-        // edge never moves (no gap above it). No vertical offset here on
-        // purpose: an offset overshoot would pull the top edge off the screen
-        // edge. Blur and opacity ride along.
-        // Two springs, two axes: height bounces more and settles later than
-        // width, so the shell lands like something with give in it instead
-        // of a uniform zoom. Opacity and blur clear quickly and without
-        // bounce, so they never smear the overshoot.
-        .modifier(IslandEntrance(
-            presented: presentation.isPresented || reduceMotion,
-            exiting: presentation.isExiting && !reduceMotion,
-            sizeAnimated: grownFromPeek || (presentation.isExiting && !reduceMotion)
-        ))
-        // No fade on the way out: the shell ends exactly over the notch
-        // (black on black) and the window goes then. Reduce Motion fades.
-        .opacity(presentation.isPresented || (grownFromPeek && !presentation.isExiting)
-                 || (presentation.isExiting && !reduceMotion) ? 1.0 : 0.0)
-        // Arrival: opacity clears fast. Exit: it holds while the shell is being
-        // drawn into the notch and only goes at the very end (genie).
-        .animation(
-            reduceMotion ? .easeOut(duration: 0.2)
-                : (presentation.isExiting ? .easeOut(duration: 0.08).delay(0.16) : .easeOut(duration: 0.12)),
-            value: presentation.isPresented
-        )
+        // Closed, the shell is black on the black notch (or has no height), so
+        // only Reduce Motion fades.
+        .opacity(reduceMotion && !presentation.isPresented ? 0 : 1)
         .padding(.horizontal, Self.windowPadding)
         .padding(.top, Self.windowPadding)
         // TOP-align (not center) so the island's top edge stays pinned to the
         // screen edge / notch; the extra room spills to the bottom and sides.
         .frame(
-            width: Self.layoutWidth(islandWidth: islandWidth) + Self.windowPadding * 2,
-            height: Self.layoutHeight(islandHeight: islandHeight) + notchInset + Self.windowPadding * 2,
+            width: Self.fullSize.width + Self.windowPadding * 2,
+            height: Self.layoutHeight + notchInset + Self.windowPadding * 2,
             alignment: .top
         )
         .contentShape(Rectangle())
@@ -715,20 +718,10 @@ struct TransferPopupView: View {
         // Files ⇄ clipboard: the shell changes size and the content cross-fades.
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.22, bounce: 0), value: presentation.shelfTab)
         .onAppear {
-            // Popup just became visible — kick off the spring-in animation
-            // from inside the view (this is the canonical SwiftUI pattern;
-            // doing it externally via withAnimation in show() races with the
-            // first render and the interpolation gets skipped).
-            // The per-property animations live on the modifiers
-            // (IslandEntrance, opacity); this just flips the flag.
-            presentation.isPresented = true
+            // Opened from inside the view: from `show()` it would race the first
+            // render and the island would simply be there.
+            withAnimation(reduceMotion ? IslandMotion.fade : IslandMotion.open) { presentation.isPresented = true }
             heldState = liveState
-            if grownFromPeek {
-                withAnimation(.spring(duration: 0.3, bounce: 0.1)) { grown = true }
-                withAnimation(.easeOut(duration: 0.16).delay(0.12)) { contentIn = true }
-            } else {
-                contentIn = true
-            }
             // Idle auto-hide countdown (also for a clipboard receipt)
             if state.autoHides {
                 TransferPopup.shared.resetIdleAutoHideTimer()
@@ -736,6 +729,9 @@ struct TransferPopupView: View {
                 TransferPopup.shared.cancelIdleAutoHide()
             }
         }
+        #if DEBUG
+        .onChange(of: state, initial: true) { _, newState in presentation.debugState = "\(newState)" }
+        #endif
         .onChange(of: state) { _, newState in
             switch newState {
             case .rejected, .failed:
@@ -759,16 +755,15 @@ struct TransferPopupView: View {
             if !presentation.holdsState { heldState = newState }
         }
         .onChange(of: presentation.isExiting) { _, exiting in
-            // Leaving: content, outline, black fill and the status light go
-            // together on one curve into the notch (the reverse of growing
-            // out of it).
-            guard exiting, !reduceMotion else { return }
-            // Starts briskly and keeps its speed to the end: an ease-out
-            // tail would leave a sliver crawling under the notch; the last
-            // stretch happens behind it anyway.
-            // Only the outline and transforms move (no layout per frame);
-            // the open shelf travels further and gets a little longer.
-            withAnimation(.timingCurve(0.35, 0, 0.5, 0.95, duration: presentation.isShelfOpen ? 0.26 : 0.22)) { collapsing = true }
+            // Turned around on its way out: what it shows now decides again
+            // whether it may leave on its own.
+            guard !exiting else { return }
+            heldState = liveState
+            if state.autoHides {
+                TransferPopup.shared.resetIdleAutoHideTimer()
+            } else {
+                TransferPopup.shared.cancelIdleAutoHide()
+            }
         }
         .onChange(of: presentation.isDropTargeted) { _, targeted in
             // While a file is hovering over the drop zone, suppress the
@@ -780,7 +775,8 @@ struct TransferPopupView: View {
                 TransferPopup.shared.resetIdleAutoHideTimer()
             }
         }
-        .onChange(of: fileTransferService.fileTransferProgress) { _, new in
+        // `initial`: a small file can be complete before the island is up.
+        .onChange(of: fileTransferService.fileTransferProgress, initial: true) { _, new in
             if new >= 1.0 {
                 // The ring closes on 1.0 (0.25 s), then the result lands; the
                 // service plays the chime after the same hold.
@@ -790,7 +786,8 @@ struct TransferPopupView: View {
                         showComplete = true
                     }
                 }
-            } else if new == 0 {
+            } else {
+                // Also the next of several files, which starts above zero.
                 showComplete = false
             }
         }
@@ -853,11 +850,12 @@ struct TransferPopupView: View {
         @ViewBuilder texts: () -> Texts,
         @ViewBuilder controls: () -> Controls
     ) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             glyph()
                 .frame(width: 40, alignment: .center)
             texts()
-            Spacer(minLength: 12)
+            // The row's own spacing already keeps the text off the controls.
+            Spacer(minLength: 0)
             HStack(spacing: 10) { controls() }
         }
     }
@@ -906,7 +904,8 @@ struct TransferPopupView: View {
                 glyph("wifi.slash", color: .secondary)
             } texts: {
                 Text(L10n.noDeviceConnected)
-                    .font(.ab(.title3, weight: .semibold))
+                    .font(.ab(.callout, weight: .semibold))
+                    .lineLimit(2)
                     .foregroundStyle(.secondary)
             } controls: {
                 IslandIconButton(systemName: "xmark", label: L10n.close) {
@@ -922,7 +921,8 @@ struct TransferPopupView: View {
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 caption(L10n.isPL ? "Przychodzący plik" : "Incoming file")
-                headline(name)
+                // Two lines: the name is what the answer depends on.
+                headline(name, lines: 2)
                 Text(formatBytes(size))
                     .font(.ab(.footnote))
                     .foregroundStyle(.secondary)
@@ -981,6 +981,8 @@ struct TransferPopupView: View {
                     Text(laneCaption(phase, isReceiving: isReceiving))
                         .font(.ab(.footnote, weight: phase == .done ? .semibold : .medium))
                         .foregroundStyle(phase == .done ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .id(phase)
                         .transition(captionTransition)
                 }
@@ -1000,10 +1002,10 @@ struct TransferPopupView: View {
                 case .moving:
                     let percent = Int(progress * 100)
                     Text("\(percent)%")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
-                        .frame(width: 76, alignment: .trailing)
+                        .frame(width: 54, alignment: .trailing)
                         // Digits change crisply: progress ticks faster than any
                         // roll could finish, so a rolling number was always mid-blur.
                         // The ring carries the motion.
@@ -1038,8 +1040,9 @@ struct TransferPopupView: View {
             let base = transferCaption(isReceiving: isReceiving)
             let eta = fileTransferService.transferEta
             guard eta > 0 else { return base }
-            let left = eta > 60 ? "\(eta / 60) min \(eta % 60) s" : "\(eta) s"
-            return L10n.isPL ? "\(base), pozostało \(left)" : "\(base), \(left) left"
+            // Whole minutes, rounded up: seconds of a long wait are noise.
+            let left = eta > 60 ? "\((eta + 59) / 60) min" : "\(eta) s"
+            return L10n.isPL ? "\(base), zostało \(left)" : "\(base), \(left) left"
         case .done:
             if isReceiving { return L10n.isPL ? "Plik odebrany" : "File received" }
             return fileTransferService.batchCount > 1
@@ -1158,11 +1161,13 @@ struct TransferPopupView: View {
                 headline(caller.isEmpty ? L10n.callUnknownCaller : caller)
                 TimelineView(.periodic(from: startedAt, by: 1)) { context in
                     let showHeadphones = headphonesMoved && context.date.timeIntervalSince(startedAt) < 4
-                    Text("\(showHeadphones ? L10n.callHeadphonesMoved : L10n.callOnPhone)  \(startedAt, style: .timer)")
+                    // The note takes the whole line; the time follows it.
+                    (showHeadphones ? Text(L10n.callHeadphonesMoved) : Text("\(L10n.callOnPhone)  \(startedAt, style: .timer)"))
                         .monospacedDigit()
                         .font(.ab(.footnote, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .contentTransition(.opacity)
                         .animation(.smooth(duration: 0.25), value: showHeadphones)
                 }
@@ -1277,46 +1282,6 @@ struct IslandIconButton: View {
         )
         .help(label)
         .accessibilityLabel(label)
-    }
-}
-
-// MARK: - IslandEntrance
-// Entrance/exit geometry of the shell. Scale anchored at the TOP so the top
-// edge never leaves the screen edge: all the overshoot lands on the bottom
-// and the sides. Height and width get their own springs (different bounce,
-// different settle) so the arrival has give; leaving uses no bounce.
-
-private struct IslandEntrance: ViewModifier {
-    let presented: Bool
-    /// Genie exit: the shell is drawn into the notch — width collapses to
-    /// about the notch's width first, height follows, all anchored at the
-    /// top centre so it converges on the notch itself.
-    let exiting: Bool
-    /// Out of the peek and back the shell's frame animates instead (see
-    /// `shellSize`): no scale, no blur here.
-    var sizeAnimated = false
-
-    private var hiddenScaleX: CGFloat { sizeAnimated ? 1 : (exiting ? 0.34 : 0.88) }
-    private var hiddenScaleY: CGFloat { sizeAnimated ? 1 : (exiting ? 0.10 : 0.62) }
-
-    func body(content: Content) -> some View {
-        content
-            // Arrival ~0.3 s, height a beat behind width for the give; leaving
-            // is shorter and flat (the user has moved on).
-            .scaleEffect(x: 1.0, y: presented ? 1.0 : hiddenScaleY, anchor: .top)
-            .animation(
-                presented ? .spring(duration: 0.26, bounce: 0.18)
-                    : (exiting ? .spring(duration: 0.22, bounce: 0) : .spring(duration: 0.18, bounce: 0)),
-                value: presented
-            )
-            .scaleEffect(x: presented ? 1.0 : hiddenScaleX, y: 1.0, anchor: .top)
-            .animation(
-                presented ? .spring(duration: 0.24, bounce: 0.1)
-                    : (exiting ? .spring(duration: 0.2, bounce: 0) : .spring(duration: 0.18, bounce: 0)),
-                value: presented
-            )
-            .blur(radius: presented || sizeAnimated ? 0 : (exiting ? 14 : 10))
-            .animation(presented ? .easeOut(duration: 0.12) : .easeOut(duration: 0.16), value: presented)
     }
 }
 
@@ -1477,18 +1442,24 @@ final class TransferPopup {
     private var idleAutoHideTimer: Timer?
     private let idleAutoHideDelay: TimeInterval = 5.0
     private var escapeMonitor: Any?
-    /// Drives the SwiftUI scale+opacity present/dismiss animation. Lives on
-    /// `TransferPopup` so it persists across show/hide; the same instance
-    /// is handed to the `TransferPopupView` so the spring animation runs
-    /// inside SwiftUI (anchored at top of pill — window stays put).
+    /// Open or closed, and what is showing. Persists across show/hide; the
+    /// motion itself runs inside the view, the window never moves.
     private let presentation = TransferPopupPresentation()
-    // animationTimer is gone — replaced by SwiftUI's withAnimation+spring
-    // running inside the popup view itself.
-
+    /// Counts the times a leaving island was turned around: an exit that
+    /// began before must not close the island that came back.
+    private var turnarounds = 0
+    /// Counts the times waiting hides were called off (`callOffPendingHide`).
+    private var hideCalloffs = 0
+    /// The island was last closed by hand, not by a timer.
+    private(set) var wasDismissed = false
 
     private init() {}
 
     var isShowing: Bool { isVisible }
+    #if DEBUG
+    var debugState: String { isVisible && !presentation.isExiting ? presentation.debugState : "hidden" }
+    func debugReceipt() { clipboardService?.showReceipt(preview: "receipt", url: nil) }
+    #endif
     var isShelfOpen: Bool { isVisible && presentation.isShelfOpen }
 
     func configure(
@@ -1504,7 +1475,7 @@ final class TransferPopup {
     /// Toggle for the global shortcut — shows in idle state (or the shelf,
     /// when it is on), hides if visible.
     func toggle() {
-        if isVisible {
+        if isVisible && !presentation.isExiting {
             hide(delay: 0, force: true)
         } else if IslandShelfSettings.isEnabled {
             let pointer = NSEvent.mouseLocation
@@ -1519,14 +1490,10 @@ final class TransferPopup {
     /// to Finder for a file must not put it away.
     /// `growingFrom`: the size of the shape it grows out of (the peek), so
     /// the shelf continues it instead of appearing over it.
-    func showShelf(on screen: NSScreen?, tab: ShelfTab? = nil, growingFrom origin: CGSize? = nil, collapsingTo collapse: CGSize? = nil) {
+    func showShelf(on screen: NSScreen?, tab: ShelfTab? = nil, growingFrom origin: CGSize? = nil) {
         if let tab { presentation.shelfTab = ClipboardHistory.isEnabled ? tab : .files }
         if !ClipboardHistory.isEnabled { presentation.shelfTab = .files }
-        if !isVisible {
-            presentation.entranceOrigin = origin
-            presentation.collapseSize = collapse
-            show(on: screen)
-        }
+        show(on: screen, growingFrom: origin, asShelf: true)
         guard isVisible else { return }
         presentation.isShelfOpen = true
         cancelIdleAutoHide()
@@ -1558,14 +1525,23 @@ final class TransferPopup {
         hide(delay: 0, force: true)
     }
 
-    /// Show the popup. Safe to call repeatedly — subsequent calls while
-    /// already visible are a no-op (SwiftUI handles state transitions
-    /// internally from the observed services).
-    func show(on preferredScreen: NSScreen? = nil) {
-        if isVisible { return }
+    /// Show the popup. Safe to call repeatedly — while it is up this is a
+    /// no-op (SwiftUI handles state transitions internally from the observed
+    /// services), and while it is leaving it comes back.
+    func show(on preferredScreen: NSScreen? = nil, growingFrom origin: CGSize? = nil, asShelf: Bool = false) {
+        if isVisible {
+            guard presentation.holdsState else { return }
+            if let preferredScreen, preferredScreen != panel?.screen {
+                finishHiding()
+            } else {
+                turnAround(asShelf: asShelf)
+                return
+            }
+        }
         guard let connectionService, let fileTransferService, let clipboardService else { return }
         guard let screen = preferredScreen ?? NSScreen.main else { return }
         isVisible = true
+        wasDismissed = false
         let notchInset = screen.notchInset
         let (x, y, width, height) = computeLayout(screen: screen)
 
@@ -1614,13 +1590,9 @@ final class TransferPopup {
         window.acceptsMouseMovedEvents = true
         window.ignoresMouseEvents = false
 
-        // The window goes up immediately at full target frame (no NSWindow
-        // animation). The visual appear animation happens entirely inside
-        // SwiftUI via `presentation.isPresented` driving scale+opacity with
-        // anchor `.top` — so the popup grows downward from the notch and
-        // never detaches from the top edge of the screen.
-        // Reset to false so the view mounts in the "before" state and the
-        // .onAppear withAnimation can interpolate up to true.
+        // The window goes up at its full frame and stays put. The view mounts
+        // closed and opens itself (`onAppear`).
+        presentation.restSize = origin ?? Self.closedSize(on: screen)
         presentation.isPresented = false
         presentation.isExiting = false
         presentation.holdsState = false
@@ -1632,10 +1604,21 @@ final class TransferPopup {
         window.makeKey()
 
         self.panel = window
-        // The view's .onAppear will trigger withAnimation { isPresented = true }
-        // — that's where the spring animation actually fires.
+        watchEscape()
 
-        // Escape key to dismiss from idle state
+        // Auto-hide when idle for too long
+        resetIdleAutoHideTimer()
+    }
+
+    /// What the island closes into: the notch, or a sliver of the top edge.
+    private static func closedSize(on screen: NSScreen) -> CGSize {
+        let notch = IslandShelfTrigger.notchSize(of: screen)
+        return notch.width > 0 ? notch : CGSize(width: IslandPeekView.pillSize.width * 0.6, height: 0)
+    }
+
+    /// Escape closes the island.
+    private func watchEscape() {
+        guard escapeMonitor == nil else { return }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Escape
                 self?.hide(delay: 0, force: true)
@@ -1643,9 +1626,36 @@ final class TransferPopup {
             }
             return event
         }
+    }
 
-        // Auto-hide when idle for too long
+    /// Asked for again while it was leaving: it opens from where it is.
+    private func turnAround(asShelf: Bool) {
+        turnarounds += 1
+        hideCalloffs += 1
+        wasDismissed = false
+        presentation.holdsState = false
+        // Set once: off and on again would flash the idle state's content.
+        if presentation.isShelfOpen != asShelf { presentation.isShelfOpen = asShelf }
+        presentation.isDropTargeted = false
+        panel?.ignoresMouseEvents = false
+        panel?.makeKey()
+        watchEscape()
         resetIdleAutoHideTimer()
+        guard presentation.isExiting else { return }
+        presentation.isExiting = false
+        withAnimation(Self.reduceMotion ? IslandMotion.fade : IslandMotion.open) { presentation.isPresented = true }
+    }
+
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    private func finishHiding() {
+        turnarounds += 1
+        // A hide still waiting was meant for this window, not the next one.
+        hideCalloffs += 1
+        panel?.orderOut(nil)
+        panel = nil
+        isVisible = false
+        presentation.isShelfOpen = false
     }
 
     /// Reset the idle auto-hide countdown. Called while the popup is in the
@@ -1654,9 +1664,17 @@ final class TransferPopup {
         idleAutoHideTimer?.invalidate()
         idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: idleAutoHideDelay, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.hide(delay: 0, force: true)
+                // Not forced: an offer or the shelf may have just come up.
+                self?.hide(delay: 0)
             }
         }
+    }
+
+    /// Starts the countdown over, but only if one is running: what is showing
+    /// may be something that stays (the shelf, an offer, a transfer).
+    func restartIdleAutoHide() {
+        guard idleAutoHideTimer != nil else { return }
+        resetIdleAutoHideTimer()
     }
 
     func cancelIdleAutoHide() {
@@ -1664,24 +1682,30 @@ final class TransferPopup {
         idleAutoHideTimer = nil
     }
 
-    /// `force` closes an open shelf too. Without it (a transfer finishing,
-    /// say) the shelf the user is looking at stays.
+    /// Something new took the island: a hide still waiting was meant for what
+    /// was there before.
+    func callOffPendingHide() {
+        hideCalloffs += 1
+        if !presentation.isExiting { presentation.holdsState = false }
+    }
+
+    /// `force` closes an open shelf or an unanswered offer too. Without it (a
+    /// transfer finishing, say) what the user is looking at stays.
     func hide(delay: TimeInterval = 2.5, force: Bool = false) {
-        guard isVisible, panel != nil else { return }
+        guard isVisible, panel != nil, !presentation.isExiting else { return }
         if presentation.isShelfOpen && !force { return }
 
         idleAutoHideTimer?.invalidate()
         idleAutoHideTimer = nil
 
-        if let monitor = escapeMonitor {
-            NSEvent.removeMonitor(monitor)
-            escapeMonitor = nil
-        }
         // Callers reset their state just before this: keep showing the old.
         if delay == 0 { presentation.holdsState = true }
+        let calloffsAtStart = hideCalloffs
 
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, let panel = self.panel else { return }
+            guard let self, let panel = self.panel, !self.presentation.isExiting else { return }
+            // Something newer is showing, or it was shown again.
+            guard self.hideCalloffs == calloffsAtStart else { return }
             // A ringing call or one in progress keeps the island: a transfer
             // finishing underneath must not take its buttons away. The call
             // clears its own state before asking to hide.
@@ -1689,46 +1713,39 @@ final class TransferPopup {
                 self.presentation.holdsState = false
                 return
             }
-            // The shelf was opened while this hide was pending: it stays.
-            if self.presentation.isShelfOpen && !force {
+            // The shelf was opened while this hide was pending, or one side is
+            // waiting for the other's answer: it stays.
+            let transfers = self.fileTransferService
+            if !force, self.presentation.isShelfOpen || transfers?.hasIncomingOffer == true || transfers?.isWaitingForAccept == true {
                 self.presentation.holdsState = false
                 return
             }
             self.presentation.holdsState = true
-            // Hide animation runs entirely in SwiftUI: scale + opacity reverse
-            // back to 0 with a spring (slight anticipation via the spring's
-            // overshoot in the opposite direction). On completion the window
-            // is orderOut'd. The window itself never moves.
-            // Exit is faster than entrance: the system is moving on, not arriving.
-            // Exit: the modifiers' own animations key on this flag (scale
-            // springs without bounce on the way out, opacity eases out).
-            // Genie: the modifiers read `isExiting` to pick the into-the-notch
-            // geometry and their own timings; this transaction just flips it.
-            if self.presentation.collapseSize == nil {
-                let notch = panel.screen.map(IslandShelfTrigger.notchSize(of:)) ?? .zero
-                self.presentation.collapseSize = notch.width > 0 ? notch : CGSize(width: 120, height: 0)
+            self.wasDismissed = force
+            // Only now: a hide that is still waiting, or was called off, leaves
+            // Escape working.
+            if let monitor = self.escapeMonitor {
+                NSEvent.removeMonitor(monitor)
+                self.escapeMonitor = nil
             }
+            // On its way out it is not in the way: clicks go to what is below.
+            panel.ignoresMouseEvents = true
+            // A receipt lives as long as the popup that shows it. The view
+            // holds what it shows from here on; left in the service, it would
+            // come back with whatever the island opens for next.
+            self.clipboardService?.dismissIncomingPreview()
             self.presentation.isExiting = true
             #if DEBUG
             IslandHitchProbe.run(on: panel.contentView, label: "exit")
             #endif
-            // The window goes when the slowest of the exit animations is
-            // done (they carry their own timings, up to ~0.25 s). A spring
-            // here reported "complete" after ~70 ms and the window was
-            // ordered out mid-flight: the exit read as a cut.
-            withAnimation(.linear(duration: self.presentation.isShelfOpen ? 0.28 : 0.24)) {
+            let exit = self.turnarounds
+            withAnimation(Self.reduceMotion ? IslandMotion.fade : IslandMotion.close(isShelf: self.presentation.isShelfOpen)) {
                 self.presentation.isPresented = false
+                self.presentation.restSize = panel.screen.map(Self.closedSize(on:)) ?? .zero
             } completion: {
-                panel.orderOut(nil)
-                self.panel = nil
-                self.isVisible = false
-                self.presentation.isShelfOpen = false
-                self.presentation.entranceOrigin = nil
-                self.presentation.collapseSize = nil
-                // The receipt lives exactly as long as the popup that shows
-                // it — otherwise a stale preview would re-appear the next
-                // time the popup opens for something else.
-                self.clipboardService?.dismissIncomingPreview()
+                // Turned around: this exit no longer counts.
+                guard self.turnarounds == exit else { return }
+                self.finishHiding()
             }
         }
     }
@@ -1736,22 +1753,19 @@ final class TransferPopup {
     private func computeLayout(screen: NSScreen) -> (x: Double, y: Double, width: Double, height: Double) {
         let defaults = UserDefaults.standard
         let offsetFromTop = defaults.object(forKey: "islandOffsetY") as? Double ?? 0
-        let islandWidth = defaults.object(forKey: "islandWidth") as? Double ?? 560
-        let islandHeight = defaults.object(forKey: "islandHeight") as? Double ?? 130
 
         // Extend the visible pill height by the notch inset so content can be
         // pushed below the notch cutout. The top of the pill sits under the
         // notch (invisible) and the pill visually "grows out of" the notch.
         let notchInset = screen.notchInset
-        let pillHeight = TransferPopupView.layoutHeight(islandHeight: islandHeight) + notchInset
+        let pillHeight = TransferPopupView.layoutHeight + notchInset
 
         // Window is larger than the visible glass pill so the drop shadow
         // can render without being clipped at the window edges. The SwiftUI
         // body pads by `windowPadding` on each side to center the pill.
         let padding = TransferPopupView.windowPadding
         // Laid out for the widest state.
-        let layoutWidth = TransferPopupView.layoutWidth(islandWidth: islandWidth)
-        let width = layoutWidth + padding * 2
+        let width = TransferPopupView.fullSize.width + padding * 2
         let height = pillHeight + padding * 2
 
         let screenFrame = screen.frame

@@ -55,6 +55,10 @@ final class FileTransferService: MessageHandler {
     // MARK: - Private
 
     @ObservationIgnored private var transferStartTime: Date?
+    /// Bytes of the file being received that were already here at
+    /// `transferStartTime`: files arrive side by side, so the next one to take
+    /// the island may be well under way.
+    @ObservationIgnored private var receivedAtStart = 0
     @ObservationIgnored private weak var connectionService: ConnectionService?
     private enum SendItem {
         case single(URL, destinationDir: String?)
@@ -127,6 +131,46 @@ final class FileTransferService: MessageHandler {
     /// the preview resolves (file arrived, abort, explicit cancel).
     @ObservationIgnored private var previewWatchdogTask: Task<Void, Never>?
 
+    /// Counts the times something new took the island. A result (sent,
+    /// received, rejected, failed) stays up for a moment and is then cleared;
+    /// the count tells it whether the island is still its own by then.
+    @ObservationIgnored private var islandClaim = 0
+    /// How long the rejected state stays up. Internal so tests can shorten it.
+    @ObservationIgnored var rejectedHold: TimeInterval = 2
+
+    /// Something new takes the island: the result still on it goes, and its
+    /// pending hide and cleanup no longer count.
+    private func claimIsland() {
+        islandClaim += 1
+        if isRejected || isFailed || fileTransferProgress >= 1 {
+            isRejected = false
+            isFailed = false
+            fileTransferProgress = 0
+            isReceivingFile = false
+        }
+        TransferPopup.shared.callOffPendingHide()
+    }
+
+    /// Clears a result once it has been seen, unless something newer took the
+    /// island meanwhile. An offer or a wait that was there before the result
+    /// keeps what it shows.
+    private func clearResult(of claim: Int) {
+        guard claim == islandClaim else { return }
+        isRejected = false
+        isFailed = false
+        if fileTransferProgress >= 1 { fileTransferProgress = 0 }
+        guard !hasIncomingOffer, !isWaitingForAccept else { return }
+        fileTransferFileName = ""
+        isReceivingFile = false
+        // Another transfer is still running (an offer was rejected during it).
+        guard fileTransferProgress == 0 else { return }
+        isAwaitingAcceptedTransfer = false
+        // Fresh speed/ETA baseline for the next receive.
+        transferStartTime = nil
+        transferSpeed = 0
+        transferEta = 0
+    }
+
     func configure(connectionService: ConnectionService) {
         self.connectionService = connectionService
         Task {
@@ -177,6 +221,7 @@ final class FileTransferService: MessageHandler {
         // in withAnimation creates a competing transaction that conflicts.
         // Accumulate offers — the phone can share several files at once, each
         // arriving as its own offer within milliseconds.
+        claimIsland()
         pendingOffers.append((transferId, fileSize, connectionId))
         pendingOffersTotalSize += fileSize
         incomingOfferTransferId = transferId
@@ -186,7 +231,6 @@ final class FileTransferService: MessageHandler {
             : filename
         isReceivingFile = true
         isWaitingForAccept = false
-        isRejected = false
         fileTransferProgress = 0
         TransferPopup.shared.show()
     }
@@ -198,6 +242,7 @@ final class FileTransferService: MessageHandler {
     /// saved like any received file and put on the pasteboard.
     func requestCapture(_ mode: PendingCapture.Mode) {
         guard let connectionService, connectionService.isConnected, connectionService.phoneCanCapture else { return }
+        claimIsland()
         let capture = PendingCapture(requestId: UUID().uuidString, mode: mode)
         pendingCapture = capture
         TransferPopup.shared.show()
@@ -236,6 +281,8 @@ final class FileTransferService: MessageHandler {
             TransferPopup.shared.hide(delay: 0)
             return
         }
+        claimIsland()
+        isReceivingFile = true
         isAwaitingAcceptedTransfer = true
         for offer in offers { acceptedIncomingTransferIds.insert(offer.transferId) }
         let connectionService = self.connectionService
@@ -283,19 +330,20 @@ final class FileTransferService: MessageHandler {
             }
         }
         incomingOfferTransferId = nil
+        claimIsland()
         isRejected = true
+        let claim = islandClaim
         Task {
-            // Keep rejected state visible for 2s, then hide (0.5s animation)
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            // Keep the rejected state visible, then hide, unless the next
+            // offer has already taken the island.
+            try? await Task.sleep(for: .seconds(rejectedHold))
+            guard claim == islandClaim else { return }
             TransferPopup.shared.hide(delay: 0)
             // Wait for hide animation + buffer so state reset happens AFTER
             // the window is fully orderOut'd — otherwise the idle "drop file
             // here" content flashes during the fade.
             try? await Task.sleep(nanoseconds: 800_000_000)
-            isRejected = false
-            fileTransferFileName = ""
-            isReceivingFile = false
-        isAwaitingAcceptedTransfer = false
+            clearResult(of: claim)
         }
     }
 
@@ -309,13 +357,17 @@ final class FileTransferService: MessageHandler {
         // An outgoing offer can't be answered over a dead session either —
         // fail its wait instead of leaving the island stuck on "waiting".
         failPendingOutgoingWait()
+        let wasReceiving = receivingOwnerKey != nil
         receivingOwnerKey = nil
         acceptedIncomingTransferIds.removeAll()
         // Released BEFORE the offer guard below: after an accept there is no
         // pending offer left, so an early return here would leave the island
         // waiting forever for an upload that can no longer arrive.
         isAwaitingAcceptedTransfer = false
-        guard hasIncomingOffer else { return }
+        guard hasIncomingOffer || wasReceiving else { return }
+        // A file cut off halfway would otherwise stay on the island. If it is
+        // still arriving after all, its next progress brings the island back.
+        if wasReceiving { fileTransferProgress = 0 }
         pendingOffers = []
         pendingOffersTotalSize = 0
         incomingOfferTransferId = nil
@@ -478,12 +530,12 @@ final class FileTransferService: MessageHandler {
         let batchId = UUID().uuidString
         let batchName = Self.fileCountText(entries.count)
 
+        claimIsland()
         self.fileTransferFileName = batchName
         self.fileTransferProgress = 0
         self.batchCount = entries.count
         self.batchPosition = 0
         self.isWaitingForAccept = true
-        self.isRejected = false
         self.isReceivingFile = false
         self.isAwaitingAcceptedTransfer = false
         self.pendingOutgoingTransferId = batchId
@@ -570,13 +622,15 @@ final class FileTransferService: MessageHandler {
                 self.pendingOutgoingConnectionId = nil
                 if response == .rejected { self.isRejected = true } else { self.isFailed = true }
                 TransferPopup.shared.hide(delay: 2.0)
+                let claim = self.islandClaim
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
-                self.finishBatch()
+                self.finishBatch(claim)
                 return
             }
 
             // Accepted: same hand-over into the transferring state as a single file.
             self.fileTransferProgress = 0.001
+            self.isReceivingFile = false
             self.batchPosition = 1
             self.fileTransferFileName = entries[0].file.filename
             self.transferStartTime = Date()
@@ -616,6 +670,7 @@ final class FileTransferService: MessageHandler {
             }
             watchdog.cancel()
 
+            var claim = self.islandClaim
             if success {
                 self.fileTransferProgress = 1.0
                 self.fileTransferFileName = batchName
@@ -630,19 +685,17 @@ final class FileTransferService: MessageHandler {
                 self.fileTransferProgress = 0
                 self.fileTransferFileName = batchName
                 self.isFailed = true
+                claim = self.islandClaim
                 TransferPopup.shared.hide(delay: 2.0)
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
             }
-            self.finishBatch()
+            self.finishBatch(claim)
         }
     }
 
     /// Resets the outgoing state after a batch and moves the queue on.
-    private func finishBatch() {
-        isRejected = false
-        isFailed = false
-        fileTransferProgress = 0
-        fileTransferFileName = ""
+    private func finishBatch(_ claim: Int) {
+        clearResult(of: claim)
         batchCount = 0
         batchPosition = 0
         isSendingFromQueue = false
@@ -663,12 +716,12 @@ final class FileTransferService: MessageHandler {
 
         // No withAnimation — view-side .animation(value: stateKind) handles
         // it. Wrapping here creates a competing transaction.
+        claimIsland()
         self.fileTransferFileName = filename
         self.fileTransferProgress = 0
         self.isWaitingForAccept = true
-        self.isRejected = false
         self.isReceivingFile = false
-                self.isAwaitingAcceptedTransfer = false
+        self.isAwaitingAcceptedTransfer = false
         self.pendingOutgoingTransferId = transferId
         self.pendingOutgoingConnectionId = connectionService.activeDevice?.connectionId
 
@@ -779,17 +832,14 @@ final class FileTransferService: MessageHandler {
                 // Show rejection/failure for 2s then slide up. Hide animation
                 // is 0.5s — total popup-visible time is 2.5s.
                 TransferPopup.shared.hide(delay: 2.0)
+                let claim = self.islandClaim
                 // Wait UNTIL the hide animation has fully completed AND the
                 // NSWindow has been orderOut'd before resetting state. If we
                 // reset earlier, SwiftUI re-renders the fading-out window
                 // with idle content and the user sees "drop file here" flash
                 // across the dying popup.
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
-                // No withAnimation — popup is already gone, no one observes
-                self.isRejected = false
-                self.isFailed = false
-                self.fileTransferProgress = 0
-                self.fileTransferFileName = ""
+                self.clearResult(of: claim)
                 self.isSendingFromQueue = false
                 self.processQueue()
                 return
@@ -802,6 +852,9 @@ final class FileTransferService: MessageHandler {
             // else active) and the user sees "drop file here" flash before
             // the upload starts producing progress callbacks.
             self.fileTransferProgress = 0.001
+            // A file that arrived during the wait left its own name here.
+            self.fileTransferFileName = filename
+            self.isReceivingFile = false
             self.transferStartTime = Date()
             self.transferSpeed = 0
             self.transferEta = 0
@@ -836,6 +889,7 @@ final class FileTransferService: MessageHandler {
             }
             watchdog.cancel()
 
+            var claim = self.islandClaim
             if success {
                 self.fileTransferProgress = 1.0
                 self.onOutgoingTransferCompleted?(destinationDir)
@@ -851,14 +905,13 @@ final class FileTransferService: MessageHandler {
                 await connectionService.httpServer.unregisterOutgoingFile(transferId: transferId)
                 self.fileTransferProgress = 0
                 self.isFailed = true
+                claim = self.islandClaim
                 TransferPopup.shared.hide(delay: 2.0)
                 // Same reset choreography as the rejected/failed offer branch.
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
-                self.isFailed = false
             }
 
-            self.fileTransferProgress = 0
-            self.fileTransferFileName = ""
+            self.clearResult(of: claim)
             self.isSendingFromQueue = false
             self.processQueue()
         }
@@ -882,7 +935,17 @@ final class FileTransferService: MessageHandler {
                 // fields; a concurrent upload from another phone still gets
                 // saved below, it just doesn't touch the UI state.
                 let ownerKey = "\(senderHost)|\(filename)"
-                let ownsPopup = self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey
+                // A preview has its own window and never touches the island.
+                let isPreview = self.pendingPreview?.filename == filename
+                let ownsPopup = !isPreview && (self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey)
+                if self.receivingOwnerKey == nil, !isPreview {
+                    // So small that no progress was reported: it takes the
+                    // island over from the file before it here.
+                    self.claimIsland()
+                    self.fileTransferFileName = filename
+                    self.isReceivingFile = true
+                    self.isAwaitingAcceptedTransfer = false
+                }
                 if ownsPopup {
                     self.fileTransferProgress = 1.0
                 }
@@ -963,72 +1026,14 @@ final class FileTransferService: MessageHandler {
                 // already-finished multi-file batch is harmless (fresh UUID
                 // per offer, so it can never collide with a live transfer).
                 self.acceptedIncomingTransferIds.removeAll()
-                // Long enough to reach the Open button; the island leaves on its own after.
-                TransferPopup.shared.hide(delay: 5.0)
-
-                try? await Task.sleep(nanoseconds: 5_500_000_000)
-                self.fileTransferProgress = 0
-                self.fileTransferFileName = ""
-                self.isReceivingFile = false
-                self.isAwaitingAcceptedTransfer = false
-                // Fresh speed/ETA baseline for the next receive.
-                self.transferStartTime = nil
-                self.transferSpeed = 0
-                self.transferEta = 0
+                await self.showReceiveResult()
             }
         }
 
         let onProgress: @Sendable (String, Int, Int, String) -> Void = { [weak self] filename, bytesReceived, totalBytes, senderHost in
             Task { @MainActor in
                 guard let self else { return }
-                let progress = totalBytes > 0 ? Double(bytesReceived) / Double(totalBytes) : 0
-
-                // Transfer-podgląd: postęp ląduje w oknie podglądu, BEZ globalnego popovera.
-                if let preview = self.pendingPreview, preview.filename == filename {
-                    self.lastPreviewActivity = Date()
-                    preview.onProgress(progress)
-                    return
-                }
-
-                // First upload to report progress claims the popup; a
-                // concurrent upload from another phone runs headless until
-                // the owner finishes.
-                let ownerKey = "\(senderHost)|\(filename)"
-                if self.receivingOwnerKey == nil {
-                    self.receivingOwnerKey = ownerKey
-                }
-                guard self.receivingOwnerKey == ownerKey else { return }
-
-                self.fileTransferFileName = filename
-                // Clamp away from 0: the first tick can report zero bytes, and
-                // with the accept hold released below that computed to .idle
-                // for one frame — the island shrank to the drop zone and
-                // sprang back on the next tick.
-                self.fileTransferProgress = max(progress, 0.001)
-                self.isAwaitingAcceptedTransfer = false
-
-                if !self.isReceivingFile {
-                    self.isReceivingFile = true
-                    TransferPopup.shared.show()
-                }
-                // Set on the first progress tick, NOT inside the branch above:
-                // the accept flow already flips isReceivingFile before any byte
-                // arrives, which used to leave startTime forever nil — so speed
-                // and ETA were never computed ("Remaining: calculating…").
-                if self.transferStartTime == nil {
-                    self.transferStartTime = Date()
-                }
-
-                if let start = self.transferStartTime {
-                    let elapsed = Date().timeIntervalSince(start)
-                    if Self.canEstimate(elapsed: elapsed) {
-                        let speed = Double(bytesReceived) / elapsed
-                        self.transferSpeed = speed
-                        self.transferEta = Self.etaSeconds(
-                            remainingBytes: Int64(totalBytes - bytesReceived), speed: speed
-                        )
-                    }
-                }
+                self.receiveProgressed(filename: filename, bytesReceived: bytesReceived, totalBytes: totalBytes, senderHost: senderHost)
             }
         }
 
@@ -1059,7 +1064,8 @@ final class FileTransferService: MessageHandler {
                 // flow already flipped isReceivingFile on, and it must not
                 // stay stuck behind an owner key nobody ever set.
                 let ownsPopup = self.receivingOwnerKey == ownerKey
-                    || (self.receivingOwnerKey == nil && self.isReceivingFile)
+                    || (self.receivingOwnerKey == nil && self.isReceivingFile
+                        && !self.hasIncomingOffer && self.fileTransferProgress < 1)
                 guard ownsPopup else { return }
                 self.receivingOwnerKey = nil
                 self.isReceivingFile = false
@@ -1072,6 +1078,76 @@ final class FileTransferService: MessageHandler {
                 TransferPopup.shared.hide(delay: 0)
             }
         }
+    }
+
+    /// Progress of a file on its way in.
+    func receiveProgressed(filename: String, bytesReceived: Int, totalBytes: Int, senderHost: String) {
+        let progress = totalBytes > 0 ? Double(bytesReceived) / Double(totalBytes) : 0
+
+        // Transfer-podgląd: postęp ląduje w oknie podglądu, BEZ globalnego popovera.
+        if let preview = self.pendingPreview, preview.filename == filename {
+            self.lastPreviewActivity = Date()
+            preview.onProgress(progress)
+            return
+        }
+
+        // First upload to report progress claims the popup; a
+        // concurrent upload from another phone runs headless until
+        // the owner finishes.
+        let ownerKey = "\(senderHost)|\(filename)"
+        var followsResult = false
+        if self.receivingOwnerKey == nil {
+            self.receivingOwnerKey = ownerKey
+            followsResult = fileTransferProgress >= 1
+            claimIsland()
+            // Its own speed and time left, not counted from the file before it.
+            transferStartTime = nil
+            transferSpeed = 0
+            transferEta = 0
+        }
+        guard self.receivingOwnerKey == ownerKey else { return }
+
+        self.fileTransferFileName = filename
+        // Clamp away from 0: the first tick can report zero bytes, and
+        // with the accept hold released below that computed to .idle
+        // for one frame — the island shrank to the drop zone and
+        // sprang back on the next tick.
+        self.fileTransferProgress = max(progress, 0.001)
+        self.isAwaitingAcceptedTransfer = false
+
+        if !self.isReceivingFile {
+            self.isReceivingFile = true
+            // Closed by hand while several files arrive: it stays closed.
+            if !(followsResult && TransferPopup.shared.wasDismissed) { TransferPopup.shared.show() }
+        }
+        // Set on the first progress tick, NOT inside the branch above:
+        // the accept flow already flips isReceivingFile before any byte
+        // arrives, which used to leave startTime forever nil — so speed
+        // and ETA were never computed ("Remaining: calculating…").
+        if self.transferStartTime == nil {
+            self.transferStartTime = Date()
+            self.receivedAtStart = bytesReceived
+        }
+
+        if let start = self.transferStartTime {
+            let elapsed = Date().timeIntervalSince(start)
+            if Self.canEstimate(elapsed: elapsed) {
+                let speed = Double(max(bytesReceived - receivedAtStart, 0)) / elapsed
+                self.transferSpeed = speed
+                self.transferEta = Self.etaSeconds(
+                    remainingBytes: Int64(totalBytes - bytesReceived), speed: speed
+                )
+            }
+        }
+    }
+
+    /// A received file stays on the island for a moment, then both are cleared.
+    private func showReceiveResult() async {
+        // Long enough to reach the Open button; the island leaves on its own after.
+        TransferPopup.shared.hide(delay: 5.0)
+        let claim = islandClaim
+        try? await Task.sleep(nanoseconds: 5_500_000_000)
+        clearResult(of: claim)
     }
 
     // MARK: - Preview
@@ -1238,10 +1314,56 @@ final class FileTransferService: MessageHandler {
 // broken-off state. Same properties the real paths set.
 extension FileTransferService {
     func debugSimulate(_ kind: String) {
-        TransferPopup.shared.show()
-        fileTransferFileName = "Zdjęcie 2026-11-28.heic"
-        isReceivingFile = false
+        if ["transfer", "send", "receive", "demo", "failed"].contains(kind) {
+            TransferPopup.shared.show()
+            fileTransferFileName = "Zdjęcie 2026-11-28.heic"
+            isReceivingFile = false
+        }
         switch kind {
+        case "idle":
+            TransferPopup.shared.show()
+        case "offline":
+            connectionService?.debugDisconnectAll()
+            TransferPopup.shared.show()
+        case _ where kind.hasPrefix("offer:"):
+            handleMessage(.fileTransferOffer(transferId: kind, filename: String(kind.dropFirst(6)), mimeType: "image/heic", fileSize: 4_812_000, destinationDir: nil), from: "sim")
+        case "batch":
+            // The longest caption the lane can get.
+            TransferPopup.shared.show()
+            fileTransferFileName = "Lisbon Weekend Final Cut 2026.mov"
+            isReceivingFile = false
+            batchCount = 12
+            batchPosition = 10
+            transferEta = 95
+            fileTransferProgress = 0.64
+        case "waiting":
+            TransferPopup.shared.show()
+            fileTransferFileName = "Lisbon Weekend Final Cut 2026.mov"
+            isWaitingForAccept = true
+        case "capture":
+            TransferPopup.shared.show()
+            pendingCapture = PendingCapture(requestId: "sim", mode: .scan)
+        case "headphones":
+            connectionService?.headphonePromptVisible = true
+            TransferPopup.shared.show()
+        case "ringing":
+            connectionService?.incomingCall = .init(callId: "sim", caller: "Aleksandra Nowakowska", canAnswer: true, canDecline: true, connectionId: "sim")
+            TransferPopup.shared.show()
+        case "call":
+            connectionService?.incomingCall = nil
+            connectionService?.activeCall = .init(callId: "sim", caller: "Aleksandra Nowakowska", connectionId: "sim", startedAt: Date(), headphonesMoved: true)
+            TransferPopup.shared.show()
+        case "reset":
+            connectionService?.headphonePromptVisible = false
+            connectionService?.incomingCall = nil
+            connectionService?.activeCall = nil
+            pendingCapture = nil
+            isWaitingForAccept = false
+            isReceivingFile = false
+            batchCount = 0
+            batchPosition = 0
+            transferEta = 0
+            fileTransferProgress = 0
         case "transfer":
             Task { @MainActor in
                 for step in 1...40 {
@@ -1298,6 +1420,19 @@ extension FileTransferService {
                 transferEta = 0
                 TransferPopup.shared.hide(delay: 0)
             }
+        case "arrive1", "arrive2":
+            // The real receive path, less the network: the file is complete.
+            receiveProgressed(filename: kind, bytesReceived: 100, totalBytes: 100, senderHost: "sim")
+            receivingOwnerKey = nil
+            Task { await showReceiveResult() }
+        case "tick1", "tick2":
+            receiveProgressed(filename: kind == "tick1" ? "arrive1" : "arrive2", bytesReceived: 30, totalBytes: 100, senderHost: "sim")
+        case "offer1", "offer2":
+            handleMessage(.fileTransferOffer(transferId: kind, filename: kind, mimeType: "image/heic", fileSize: 1234, destinationDir: nil), from: "sim")
+        case "accept":
+            acceptIncomingOffer()
+        case "reject":
+            rejectIncomingOffer()
         case "failed":
             isFailed = true
             Task { @MainActor in

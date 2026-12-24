@@ -12,8 +12,13 @@ import QuartzCore
 ///     swift scripts/island.swift rec:<name>:<ms>      # top centre, 60 fps
 ///     swift scripts/island.swift add:/path/to/file    # put a file on the shelf
 ///     swift scripts/island.swift open | open:clip     # open the shelf (files / clipboard)
+///     swift scripts/island.swift close | toggle       # put the island away / the shortcut
 ///     swift scripts/island.swift basket:x:y           # the shake basket at a point (top-left)
 ///     swift scripts/island.swift sim:transfer|sim:failed   # fake island states
+///     swift scripts/island.swift sim:offer1|offer2|accept|reject|tick1|tick2|arrive1|arrive2   # the real receive paths
+///     swift scripts/island.swift sim:idle|offline|offer:<name>|batch|waiting|capture|headphones|ringing|call|reset   # still states
+///     swift scripts/island.swift receipt              # a clipboard receipt, pasteboard untouched
+///     swift scripts/island.swift state:<label>        # what the island shows, to stderr
 ///     swift scripts/island.swift clip:phone:<text>    # a history entry as if from the phone
 ///     swift scripts/island.swift mouse:glide:x1:y1:x2:y2:ms   # top-left points
 ///     swift scripts/island.swift mouse:click:x:y
@@ -59,6 +64,14 @@ enum IslandDebugRecorder {
             simulate?(String(argument.dropFirst(4)))
         } else if argument.hasPrefix("clip:phone:") {
             ClipboardHistory.shared.record(.text(String(argument.dropFirst(11))), origin: .phone)
+        } else if argument == "close" {
+            TransferPopup.shared.closeShelf()
+        } else if argument == "toggle" {
+            TransferPopup.shared.toggle()
+        } else if argument == "receipt" {
+            TransferPopup.shared.debugReceipt()
+        } else if argument.hasPrefix("state:") {
+            FileHandle.standardError.write(Data("STATE \(argument.dropFirst(6)) = \(TransferPopup.shared.debugState)\n".utf8))
         } else if argument == "clear" {
             ShelfStore.shared.clear()
         } else if argument.hasPrefix("mouse:") {

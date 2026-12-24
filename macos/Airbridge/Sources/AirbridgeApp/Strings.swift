@@ -94,7 +94,7 @@ enum L10n {
         isPL ? "Prawa strona notcha otwiera ostatnie 20 wpisów z Maca i z telefonu, przechowywane tylko w pamięci, bez haseł"
              : "The right side of the notch opens the last 20 items from the Mac and the phone, kept in memory only, never passwords"
     }
-    static var noDeviceConnected: String { isPL ? "Brak połączenia z urządzeniem" : "No device connected" }
+    static var noDeviceConnected: String { isPL ? "Brak połączenia z\u{00A0}urządzeniem" : "No device connected" }
 
     // Clipboard receipt shown in the transfer popup
     static var clipboardReceivedTitle: String { isPL ? "Skopiowano z telefonu" : "Copied from phone" }

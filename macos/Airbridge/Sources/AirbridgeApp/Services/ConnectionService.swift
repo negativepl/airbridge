@@ -1206,3 +1206,10 @@ final class AllowedSenderStore: Sendable {
         _hosts.withLock { $0.contains(host) }
     }
 }
+
+#if DEBUG
+extension ConnectionService {
+    /// How the app looks with no phone (see `IslandDebugRecorder`'s `sim:offline`).
+    func debugDisconnectAll() { connectedDevices = [] }
+}
+#endif
