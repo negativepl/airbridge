@@ -554,6 +554,7 @@ class AirbridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        ResumeReceiver.setStoppedByUser(this, false)
 
         createNotificationChannel()
         startForegroundWithNotification("AirBridge", getString(com.airbridge.R.string.notification_running_background))
@@ -996,6 +997,7 @@ class AirbridgeService : Service() {
             }
             ACTION_DISCONNECT -> {
                 Log.d(TAG, "Disconnecting and stopping service")
+                ResumeReceiver.setStoppedByUser(this, true)
                 lastMacEndpoint = null
                 discoveryScheduler.stop()
                 nsdDiscovery.stopDiscovery()
