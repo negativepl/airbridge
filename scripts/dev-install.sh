@@ -71,7 +71,7 @@ done
 echo "--- ensuring signing identity ---"
 "$ROOT/scripts/setup-signing-cert.sh"
 echo "--- re-signing ('AirBridge Signing') ---"
-codesign --force --deep --sign "AirBridge Signing" "$APP" 2>&1 | tail -5
+"$ROOT/scripts/embed-widget.sh" "$APP" "$(swift build -c "$CONFIG" --show-bin-path)/AirbridgeWidget"
 
 echo "--- launching ---"
 open "$APP"

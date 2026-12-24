@@ -8,6 +8,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "AirbridgeApp", targets: ["AirbridgeApp"]),
+        .executable(name: "AirbridgeWidget", targets: ["AirbridgeWidget"]),
         .library(name: "Protocol", targets: ["Protocol"]),
         .library(name: "Networking", targets: ["Networking"]),
         .library(name: "Clipboard", targets: ["Clipboard"]),
@@ -28,6 +29,7 @@ let package = Package(
                 "Pairing",
                 "AirbridgeSecurity",
                 "Mirror",
+                "BatteryWidgetUI",
             ],
             path: "Sources/AirbridgeApp",
             // Icon design sources kept in-repo but not bundled by SwiftPM:
@@ -48,7 +50,24 @@ let package = Package(
             ]
         ),
 
+        // The widget extension's executable. scripts/embed-widget.sh wraps it
+        // into the app's PlugIns/AirbridgeWidget.appex. An extension starts in
+        // Foundation's NSExtensionMain, not in its own main.
+        .executableTarget(
+            name: "AirbridgeWidget",
+            dependencies: ["BatteryWidgetUI"],
+            path: "Sources/AirbridgeWidget",
+            swiftSettings: [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
+        ),
+
         // MARK: - Library Targets
+
+        // What the widget shows, shared with the app that provides it.
+        .target(
+            name: "BatteryWidgetUI",
+            path: "Sources/BatteryWidgetUI"
+        ),
 
         .target(
             name: "Protocol",
@@ -137,7 +156,7 @@ let package = Package(
 
         .testTarget(
             name: "AirbridgeAppTests",
-            dependencies: ["AirbridgeApp"],
+            dependencies: ["AirbridgeApp", "BatteryWidgetUI"],
             path: "Tests/AirbridgeAppTests"
         ),
     ],

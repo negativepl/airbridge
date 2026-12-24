@@ -64,11 +64,19 @@ MACOS_BIN="$ROOT/macos/Airbridge/.build/release/AirbridgeApp"
 # Refuse a product older than any source file — a stale binary must never
 # ship again. (Compared against sources, not the build log: an incremental
 # build with nothing to do leaves the binary's mtime untouched.)
-STALE=$(find "$ROOT/macos/Airbridge/Sources" "$ROOT/macos/Airbridge/Package.swift" -newer "$MACOS_BIN" -type f | head -1)
-if [ -n "$STALE" ]; then
-    echo "Error: $MACOS_BIN predates $STALE — stale product, aborting."
-    exit 1
-fi
+# The widget is a binary of its own, built from its own sources.
+WIDGET_BIN="$ROOT/macos/Airbridge/.build/release/AirbridgeWidget"
+check_fresh() {
+    local BIN="$1" STALE
+    shift
+    STALE=$(find "$@" -newer "$BIN" -type f | head -1)
+    if [ -n "$STALE" ]; then
+        echo "Error: $BIN predates $STALE — stale product, aborting."
+        exit 1
+    fi
+}
+check_fresh "$MACOS_BIN" "$ROOT/macos/Airbridge/Package.swift" "$ROOT/macos/Airbridge/Sources" -not -path '*/Sources/AirbridgeWidget/*'
+check_fresh "$WIDGET_BIN" "$ROOT/macos/Airbridge/Sources/AirbridgeWidget" "$ROOT/macos/Airbridge/Sources/BatteryWidgetUI"
 
 # Build app bundle from scratch in a temp staging dir. The only user-visible
 # copy lives in /Applications (synced below) — keeping the bundle out of
@@ -107,7 +115,7 @@ done
 # did). First launch on a new Mac still needs right-click → Open (unidentified
 # developer); updates afterwards are friction-free.
 "$ROOT/scripts/setup-signing-cert.sh"
-codesign --force --deep --sign "AirBridge Signing" "$APP_BUNDLE"
+"$ROOT/scripts/embed-widget.sh" "$APP_BUNDLE" "$WIDGET_BIN"
 echo "  App bundle staged: $APP_BUNDLE (signed: AirBridge Signing)"
 
 # Sync the freshly built release into /Applications — the canonical install.

@@ -53,6 +53,7 @@ struct SettingsView: View {
             pairedDevicesSection(vm)
             generalSection
             permissionsSection
+            PhoneAccessoriesSection(connectionService: connectionService)
             headphoneSection
             notificationsSection
             quickDropSection

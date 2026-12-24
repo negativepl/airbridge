@@ -264,6 +264,26 @@ public struct SmsMessageMeta: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+// MARK: - PhoneAccessory
+
+/// A device connected to the phone over Bluetooth that reports its battery.
+public struct PhoneAccessory: Codable, Equatable, Sendable {
+    /// Stays the same between connections; not the Bluetooth address itself.
+    public let id: String
+    public let name: String
+    /// The phone's guess at what it is: "watch", "headphones", "speaker",
+    /// "gamepad", "keyboard", "mouse", "car" or "other".
+    public let type: String
+    public let battery: Int
+
+    public init(id: String, name: String, type: String, battery: Int) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.battery = battery
+    }
+}
+
 // MARK: - DeviceInfo
 
 public struct DeviceInfo: Codable, Equatable, Sendable {
@@ -293,6 +313,11 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
     /// The phone takes several files under one `fileBatchOffer`. Nil for
     /// older phones: they get one offer per file.
     public let batchOffers: Bool?
+    /// Every connected device that reports a battery, the watch included.
+    /// Nil for older phones, which send at most `wearableName`.
+    public let accessories: [PhoneAccessory]?
+    /// The phone's user has not let AirBridge see Bluetooth devices.
+    public let accessoriesBlocked: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case name, model, manufacturer
@@ -310,9 +335,11 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         case wearableName          = "wearable_name"
         case wearableBattery       = "wearable_battery"
         case batchOffers           = "batch_offers"
+        case accessories
+        case accessoriesBlocked    = "accessories_blocked"
     }
 
-    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil, wearableName: String? = nil, wearableBattery: Int? = nil, batchOffers: Bool? = nil) {
+    public init(name: String, model: String, manufacturer: String, androidVersion: String, sdkInt: Int, totalStorageBytes: Int64, freeStorageBytes: Int64, totalRamBytes: Int64, freeRamBytes: Int64, batteryPercent: Int, batteryCharging: Bool = false, chargeTimeRemainingMs: Int64 = -1, appVersion: String? = nil, captureReady: Bool? = nil, wearableName: String? = nil, wearableBattery: Int? = nil, batchOffers: Bool? = nil, accessories: [PhoneAccessory]? = nil, accessoriesBlocked: Bool? = nil) {
         self.name = name
         self.model = model
         self.manufacturer = manufacturer
@@ -330,6 +357,8 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         self.wearableName = wearableName
         self.wearableBattery = wearableBattery
         self.batchOffers = batchOffers
+        self.accessories = accessories
+        self.accessoriesBlocked = accessoriesBlocked
     }
 
     public init(from decoder: Decoder) throws {
@@ -351,6 +380,8 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
         wearableName = try c.decodeIfPresent(String.self, forKey: .wearableName)
         wearableBattery = try c.decodeIfPresent(Int.self, forKey: .wearableBattery)
         batchOffers = try c.decodeIfPresent(Bool.self, forKey: .batchOffers)
+        accessories = try c.decodeIfPresent([PhoneAccessory].self, forKey: .accessories)
+        accessoriesBlocked = try c.decodeIfPresent(Bool.self, forKey: .accessoriesBlocked)
     }
 }
 

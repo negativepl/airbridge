@@ -143,39 +143,42 @@ struct MenuBarView: View {
             }
         }
 
-        // A watch connected to the active phone (not to this Mac), with the
+        // What is connected to the active phone (not to this Mac), with the
         // battery it reports to the phone over Bluetooth.
-        if let info = (devices.first { $0.connectionId == connectionService.activeDeviceId } ?? devices.first)?.deviceInfo,
-           let watch = info.wearableName, let level = info.wearableBattery {
-            DeviceRow(systemImage: "watch.analog",
+        let info = (devices.first { $0.connectionId == connectionService.activeDeviceId } ?? devices.first)?.deviceInfo
+        // The headphones that move between the devices have their own row below.
+        let ownRow = showsHeadphones ? headphoneName : nil
+        ForEach(PhoneAccessories.shared.visible(of: info).filter { $0.name != ownRow }) { accessory in
+            DeviceRow(systemImage: accessory.kind.symbol,
                       active: true,
-                      title: watch,
+                      title: accessory.name,
                       // Connected to the phone, not to this Mac: said in the line.
-                      subtitle: L10n.isPL ? "\(level)%, połączony z telefonem" : "\(level)%, connected to the phone")
+                      subtitle: L10n.isPL ? "\(accessory.percent)%, połączono z telefonem" : "\(accessory.percent)%, connected to the phone")
         }
 
         // The headphones as a device, and right under them the move as a
         // plain menu item.
-        if connectionService.isConnected, bluetoothAudio.enabled {
+        if showsHeadphones {
             let onPhone = connectionService.phoneHeadphoneState?.connected == true
             let onMac = bluetoothAudio.selectedConnected
             let phase = connectionService.headphoneHandoffPhase
-            if onPhone || onMac || phase != .idle || showHandoffSuccess {
-                DeviceRow(systemImage: "earbuds",
-                          active: onMac || showHandoffSuccess,
-                          title: headphoneName,
-                          subtitle: onPhone && !showHandoffSuccess
-                              ? (L10n.isPL ? "Na telefonie" : "On the phone")
-                              : (L10n.isPL ? "Na tym Macu" : "On this Mac"))
-                if !showHandoffSuccess {
-                    MenuRow(title: headphoneActionTitle(onPhone: onPhone, phase: phase),
-                            loading: phase == .inProgress) {
-                        guard phase != .inProgress else { return }
-                        if onPhone || phase == .failed {
-                            connectionService.takeoverHeadphones()
-                        } else {
-                            connectionService.sendHeadphonesToPhone()
-                        }
+            // Only the phone reads their battery, so only while they are there.
+            let battery = PhoneAccessories.shared.all(of: info).first { $0.name == headphoneName }?.percent
+            DeviceRow(systemImage: "earbuds",
+                      active: onMac || showHandoffSuccess,
+                      title: headphoneName,
+                      subtitle: onPhone && !showHandoffSuccess
+                          ? (battery.map { L10n.isPL ? "\($0)%, na telefonie" : "\($0)%, on the phone" }
+                             ?? (L10n.isPL ? "Na telefonie" : "On the phone"))
+                          : (L10n.isPL ? "Na tym Macu" : "On this Mac"))
+            if !showHandoffSuccess {
+                MenuRow(title: headphoneActionTitle(onPhone: onPhone, phase: phase),
+                        loading: phase == .inProgress) {
+                    guard phase != .inProgress else { return }
+                    if onPhone || phase == .failed {
+                        connectionService.takeoverHeadphones()
+                    } else {
+                        connectionService.sendHeadphonesToPhone()
                     }
                 }
             }
@@ -196,6 +199,12 @@ struct MenuBarView: View {
             return L10n.isPL ? "\(info.batteryPercent)%, do pełna za \(t)" : "\(info.batteryPercent)%, full in \(t)"
         }
         return L10n.isPL ? "\(info.batteryPercent)%, ładowanie" : "\(info.batteryPercent)%, charging"
+    }
+
+    private var showsHeadphones: Bool {
+        connectionService.isConnected && bluetoothAudio.enabled
+            && (connectionService.phoneHeadphoneState?.connected == true || bluetoothAudio.selectedConnected
+                || connectionService.headphoneHandoffPhase != .idle || showHandoffSuccess)
     }
 
     private var headphoneName: String {

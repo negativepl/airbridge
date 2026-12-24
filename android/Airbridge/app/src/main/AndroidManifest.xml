@@ -33,6 +33,8 @@
     <!-- Headphone handoff: connect/disconnect the user-selected Bluetooth
          headphones when moving them between the phone and the Mac. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- The same on Android 11 and older, granted without asking. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- Lets the background service launch the screen-capture consent dialog
          when the Mac requests a mirror, without the user opening the app first. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

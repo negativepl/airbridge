@@ -41,6 +41,18 @@ data class SmsMessage(
     val read: Boolean
 )
 
+/**
+ * A device connected to the phone over Bluetooth that reports its battery.
+ * [id] stays the same between connections; it is not the Bluetooth address.
+ */
+data class PhoneAccessory(
+    val id: String,
+    val name: String,
+    /** "watch", "headphones", "speaker", "gamepad", "keyboard", "mouse", "car" or "other". */
+    val type: String,
+    val battery: Int,
+)
+
 data class DeviceInfo(
     val name: String,
     val model: String,
@@ -61,11 +73,15 @@ data class DeviceInfo(
      * notification can offer it. False when neither is allowed.
      */
     val captureReady: Boolean = true,
-    /** A watch connected to the phone (e.g. Pixel Watch) and its battery, when it reports one. */
+    /** The watch among [accessories], for a Mac from before that list. */
     val wearableName: String? = null,
     val wearableBattery: Int? = null,
     /** This phone takes several files under one [Message.FileBatchOffer] (one question for all). */
     val batchOffers: Boolean = true,
+    /** Every connected device that reports a battery. Null when the phone may not look. */
+    val accessories: List<PhoneAccessory>? = null,
+    /** The user has not granted Nearby devices, so [accessories] is unknown. */
+    val accessoriesBlocked: Boolean = false,
 )
 
 /** The Mac's own system info — phone acts as a resource monitor for the computer. */
@@ -906,6 +922,19 @@ sealed class Message {
                     put("wearable_name", info.wearableName)
                     put("wearable_battery", info.wearableBattery)
                 }
+                if (info.accessoriesBlocked) put("accessories_blocked", true)
+                info.accessories?.let { list ->
+                    put("accessories", org.json.JSONArray().apply {
+                        list.forEach { a ->
+                            put(JSONObject().apply {
+                                put("id", a.id)
+                                put("name", a.name)
+                                put("type", a.type)
+                                put("battery", a.battery)
+                            })
+                        }
+                    })
+                }
             })
         }.toString()
     }
@@ -1330,7 +1359,14 @@ sealed class Message {
                         captureReady = o.optBoolean("capture_ready", true),
                         batchOffers = o.optBoolean("batch_offers", false),
                         wearableName = if (o.has("wearable_name")) o.getString("wearable_name") else null,
-                        wearableBattery = if (o.has("wearable_battery")) o.getInt("wearable_battery") else null
+                        wearableBattery = if (o.has("wearable_battery")) o.getInt("wearable_battery") else null,
+                        accessories = o.optJSONArray("accessories")?.let { array ->
+                            (0 until array.length()).map { i ->
+                                val a = array.getJSONObject(i)
+                                PhoneAccessory(a.getString("id"), a.getString("name"), a.getString("type"), a.getInt("battery"))
+                            }
+                        },
+                        accessoriesBlocked = o.optBoolean("accessories_blocked", false)
                     ))
                 }
                 "wallpaper_request" -> WallpaperRequest

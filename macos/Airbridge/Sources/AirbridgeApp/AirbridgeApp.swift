@@ -93,6 +93,8 @@ struct AirbridgeApp: App {
         IslandDebugRecorder.simulate = { [weak fileTransfer] kind in fileTransfer?.debugSimulate(kind) }
         DebugSnapshot.islandDemo = { [weak fileTransfer] in fileTransfer?.debugSimulate("demo") }
         #endif
+        // The demo's invented batteries stay out of the real widget.
+        if !DemoMode.isEnabled { BatteryWidgetPublisher.shared(for: connection).start() }
         connection.registerHandlers(clipboard: clipboard, fileTransfer: fileTransfer, gallery: gallery, sms: sms, files: filesBrowser, notifications: notifications)
         connection.mirrorService = mirror
         connection.pairingService = pairing

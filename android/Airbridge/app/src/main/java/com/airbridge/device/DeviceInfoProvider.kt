@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import com.airbridge.BuildConfig
 import com.airbridge.protocol.DeviceInfo
+import com.airbridge.protocol.PhoneAccessory
 
 /**
  * Czy dany status baterii (EXTRA_STATUS z ACTION_BATTERY_CHANGED) oznacza ładowanie.
@@ -68,47 +69,90 @@ object DeviceInfoProvider {
             appVersion = BuildConfig.VERSION_NAME,
             captureReady = canReachUserForCapture(context),
         ).let { info ->
-            connectedWatchBattery(context)?.let { (watch, level) -> info.copy(wearableName = watch, wearableBattery = level) } ?: info
+            val accessories = batteryAccessories(context)
+            val watch = accessories?.firstOrNull { it.type == "watch" }
+            info.copy(wearableName = watch?.name, wearableBattery = watch?.battery, accessories = accessories,
+                accessoriesBlocked = !maySeeBluetoothDevices(context))
         }
     }
 
     /**
-     * A watch connected to the phone and the battery it reports over Bluetooth,
-     * read with the hidden but long-standing BluetoothDevice.getBatteryLevel()
-     * (-1 when unknown or not connected). Only watches count, see [isWatch]:
-     * a gamepad or a mouse that reports a battery must not show as a watch.
+     * The devices connected to the phone that report a battery, read with the
+     * hidden but long-standing BluetoothDevice.getBatteryLevel(): it returns a
+     * negative number for a device that is not connected or does not say.
      */
-    private fun connectedWatchBattery(context: Context): Pair<String, Int>? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) return null
+    private fun batteryAccessories(context: Context): List<PhoneAccessory>? {
+        if (!maySeeBluetoothDevices(context)) return null
         return try {
             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter ?: return null
             val getter = android.bluetooth.BluetoothDevice::class.java.getMethod("getBatteryLevel")
-            adapter.bondedDevices.orEmpty()
-                .filter { isWatch(it) }
-                .mapNotNull { d ->
-                    val level = runCatching { getter.invoke(d) as Int }.getOrNull()
-                    if (level != null && level in 0..100) (d.name ?: d.address) to level else null
-                }
-                .firstOrNull()
+            accessories(adapter.bondedDevices.orEmpty().map { device ->
+                val name = device.name?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+                BondedDevice(
+                    address = device.address,
+                    name = name,
+                    type = accessoryType(device.bluetoothClass?.deviceClass ?: 0, name),
+                    isLeOnly = device.type == android.bluetooth.BluetoothDevice.DEVICE_TYPE_LE,
+                    battery = runCatching { getter.invoke(device) as Int }.getOrNull()?.takeIf { it in 0..100 },
+                )
+            })
         } catch (e: Exception) {
-            android.util.Log.w("DeviceInfoProvider", "connectedWatchBattery: $e")
+            // Also BLUETOOTH_CONNECT withdrawn since it was checked.
+            android.util.Log.w("DeviceInfoProvider", "batteryAccessories: $e")
             null
         }
     }
 
+    private fun maySeeBluetoothDevices(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    internal data class BondedDevice(
+        val address: String, val name: String, val type: String, val isLeOnly: Boolean, val battery: Int?,
+    )
+
     /**
-     * A watch by its Bluetooth class (major class Wearable, as most watches
-     * declare) or, for watches that leave the class uncategorised (Pixel
-     * Watch reports 0x1F00), by "Watch" in the name.
+     * One accessory per device the user would count. LE Audio earbuds are
+     * paired as several devices under one name (see HeadphoneManager): they
+     * are one here too, with the id of their classic address, whichever of
+     * them is connected, and the battery of the emptier bud.
      */
-    private fun isWatch(d: android.bluetooth.BluetoothDevice): Boolean = try {
-        d.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.WEARABLE ||
-            (d.name ?: "").contains("watch", ignoreCase = true)
-    } catch (e: SecurityException) {
-        // BLUETOOTH_CONNECT withdrawn since the device list was read.
-        false
+    internal fun accessories(bonded: List<BondedDevice>): List<PhoneAccessory> =
+        bonded.groupBy { if (it.type == "headphones") "headphones:${it.name}" else it.address }.values
+            .mapNotNull { members ->
+                val battery = members.mapNotNull { it.battery }.minOrNull() ?: return@mapNotNull null
+                val main = members.minWith(compareBy({ it.isLeOnly }, { it.address }))
+                PhoneAccessory(accessoryId(main.address), main.name, main.type, battery)
+            }
+            // The paired set has no order of its own, and the Mac's list must not jump around.
+            .sortedWith(compareBy({ it.type != "watch" }, { it.name.lowercase() }, { it.id }))
+
+    /** The same for a device every time, without giving its address away. */
+    internal fun accessoryId(address: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("airbridge-accessory:$address".toByteArray())
+            .take(12).joinToString("") { "%02x".format(it) }
+
+    /**
+     * What a device is, by its Bluetooth class. Watches come first and also by
+     * name: Pixel Watch leaves its class uncategorised (0x1F00).
+     */
+    internal fun accessoryType(deviceClass: Int, name: String): String {
+        val major = deviceClass and 0x1F00
+        return when {
+            major == 0x0700 || name.contains("watch", ignoreCase = true) -> "watch"
+            major == 0x0400 -> when (deviceClass) {
+                0x0408, 0x0420 -> "car"
+                0x0414, 0x0428 -> "speaker"
+                else -> "headphones"
+            }
+            major == 0x0500 -> when {
+                deviceClass and 0x40 != 0 -> "keyboard"
+                deviceClass and 0x80 != 0 -> "mouse"
+                deviceClass and 0x3C == 0x04 || deviceClass and 0x3C == 0x08 -> "gamepad"
+                else -> "other"
+            }
+            else -> "other"
+        }
     }
 
     /**

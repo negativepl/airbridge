@@ -49,7 +49,12 @@ final class DemoPhone {
             totalRamBytes: 16_000_000_000, freeRamBytes: 7_400_000_000,
             batteryPercent: 82, batteryCharging: false, chargeTimeRemainingMs: -1,
             appVersion: appVersion, captureReady: true,
-            wearableName: "Pixel Watch 4", wearableBattery: 64, batchOffers: true)
+            wearableName: "Pixel Watch 4", wearableBattery: 64, batchOffers: true,
+            accessories: [
+                PhoneAccessory(id: "demo-watch", name: "Pixel Watch 4", type: "watch", battery: 64),
+                PhoneAccessory(id: "demo-buds", name: "Pixel Buds Pro 2", type: "headphones", battery: 90),
+                PhoneAccessory(id: "demo-pad", name: "Wireless Controller", type: "gamepad", battery: 15),
+            ])
     }
 
     private func seedClipboardHistory() {

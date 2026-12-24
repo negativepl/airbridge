@@ -353,6 +353,22 @@ class MessageTest {
         assertEquals(info, decoded.info)
     }
 
+    @Test fun deviceInfoResponseRoundTripWithAccessories() {
+        val info = DeviceInfo(
+            name = "Pixel", model = "P", manufacturer = "Google",
+            androidVersion = "17", sdkInt = 37,
+            totalStorageBytes = 1, freeStorageBytes = 1,
+            totalRamBytes = 1, freeRamBytes = 1, batteryPercent = 80,
+            wearableName = "Pixel Watch", wearableBattery = 91,
+            accessories = listOf(
+                PhoneAccessory("a1", "Pixel Watch", "watch", 91),
+                PhoneAccessory("b2", "Pad", "gamepad", 15)
+            )
+        )
+        val decoded = Message.fromJson(Message.DeviceInfoResponse(info).toJson()) as Message.DeviceInfoResponse
+        assertEquals(info, decoded.info)
+    }
+
     // app_version — cross-device version parity hint (present + absent/legacy).
 
     @Test fun deviceInfoResponseRoundTripWithAppVersion() {
