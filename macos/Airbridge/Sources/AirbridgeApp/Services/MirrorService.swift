@@ -47,6 +47,9 @@ public final class MirrorService {
     public private(set) var isReverseStreaming: Bool = false
     /// The phone asked for the Mac's screen and Screen Recording is not allowed.
     @ObservationIgnored var onScreenRecordingMissing: (() -> Void)?
+    /// Replaced in tests, which must neither ask macOS nor capture the screen.
+    @ObservationIgnored var canRecordScreen: @MainActor () async -> Bool = { await PermissionCenter.shared.canRecordScreen() }
+    @ObservationIgnored var startCapture: @MainActor (ReverseMirrorPipeline) async throws -> Void = { try await $0.start() }
     /// Tells a late callback of an earlier session from the current one.
     @ObservationIgnored private var reverseSession = 0
     /// True while the standalone Mirror window is showing the stream. The tab
@@ -148,7 +151,7 @@ public final class MirrorService {
     /// other frame type is dropped until the connection appears here — without
     /// this gate any LAN client that completes the TLS handshake could feed
     /// frames straight into the video decoder or inject reverse input.
-    private var authenticatedMirrorConnections: Set<String> = []
+    private(set) var authenticatedMirrorConnections: Set<String> = []
     /// Returns true if the 16-byte hello token matches a paired device (its
     /// public-key prefix). Checks ALL paired devices, so any connected phone —
     /// not just the first — can open the mirror.
@@ -157,8 +160,14 @@ public final class MirrorService {
     /// state in a throwaway suite instead of leaking through `.standard`.
     private let defaults: UserDefaults
     private var decoder: VideoDecoder?
+    /// The connection whose VIDEO_CONFIG set up `decoder`. A phone that lost
+    /// Wi-Fi leaves its old connection behind for up to 30 s, so only this one
+    /// may feed the decoder, and only its end stops the stream.
+    private var forwardOwner: String?
     // Reverse mirror (Mac -> phone)
     private var reversePipeline: ReverseMirrorPipeline?
+    /// The connection that started `reversePipeline`, and the phone behind it.
+    private var reverseOwner: (connectionId: String, token: Data)?
     private var reverseSendCont: AsyncStream<Data>.Continuation?
     /// The display the active reverse stream is capturing — maps reverse input.
     private var reverseDisplayID: CGDirectDisplayID?
@@ -231,18 +240,7 @@ public final class MirrorService {
         authenticatedMirrorConnections.removeAll()
         stopReverseMirror()
         actualPort = nil
-        isStreaming = false
-        decoder?.invalidate()
-        decoder = nil
-        frameCounter = 0
-        decodedFramesPerSecond = 0
-        incomingBitrateMbps = 0
-        videoWidth = remoteScreenWidth
-        videoHeight = remoteScreenHeight
-        bitrateWindowStartedAt = Date()
-        bitrateByteCount = 0
-        fpsWindowStartedAt = Date()
-        fpsFrameCount = 0
+        stopForwardMirror()
         Diag.log("Mirror", "mirror server stopped")
     }
 
@@ -320,6 +318,7 @@ public final class MirrorService {
                 videoHeight = CGFloat(dims.height)
                 self.decoder?.invalidate()   // drain + free the replaced decoder's VT session
                 self.decoder = dec
+                self.forwardOwner = connectionId
                 self.isStreaming = true
 
             case let .videoConfigHEVC(vps, sps, pps):
@@ -330,10 +329,11 @@ public final class MirrorService {
                 videoHeight = CGFloat(dims.height)
                 self.decoder?.invalidate()   // drain + free the replaced decoder's VT session
                 self.decoder = dec
+                self.forwardOwner = connectionId
                 self.isStreaming = true
 
             case let .videoFrame(pts, naluBytes):
-                guard let decoder else { return }
+                guard let decoder, connectionId == forwardOwner else { return }
                 // MediaCodec may output a full access unit with multiple Annex-B NALUs.
                 // Convert the whole payload to AVCC rather than assuming a single NALU.
                 let avcc = NALUParser.accessUnitToAVCC(naluBytes)
@@ -371,7 +371,7 @@ public final class MirrorService {
                 Task {
                     // Checked before touching ScreenCaptureKit: a request from
                     // the phone must not bring up a system prompt on the Mac.
-                    guard await PermissionCenter.shared.canRecordScreen() else {
+                    guard await canRecordScreen() else {
                         Diag.log("Mirror", "reverse mirror refused: no Screen Recording permission")
                         onScreenRecordingMissing?()
                         // Closing leaves the phone's viewer instead of a black screen.
@@ -379,7 +379,7 @@ public final class MirrorService {
                         return
                     }
                     guard authenticatedMirrorConnections.contains(connectionId) else { return }
-                    startReverseMirror(for: connectionId, mode: mode, phoneWidth: Int(w), phoneHeight: Int(h))
+                    startReverseMirror(for: connectionId, token: token, mode: mode, phoneWidth: Int(w), phoneHeight: Int(h))
                 }
 
             case .status, .helloAck:
@@ -398,7 +398,13 @@ public final class MirrorService {
 
     private func handleDisconnect(_ connectionId: String) {
         authenticatedMirrorConnections.remove(connectionId)
-        stopReverseMirror()
+        if connectionId == reverseOwner?.connectionId { stopReverseMirror() }
+        if connectionId == forwardOwner { stopForwardMirror() }
+        Diag.log("Mirror", "mirror client disconnected")
+    }
+
+    private func stopForwardMirror() {
+        forwardOwner = nil
         isStreaming = false
         decoder?.invalidate()
         decoder = nil
@@ -411,15 +417,23 @@ public final class MirrorService {
         bitrateByteCount = 0
         fpsWindowStartedAt = Date()
         fpsFrameCount = 0
-        Diag.log("Mirror", "mirror client disconnected")
     }
 
     // MARK: - Reverse mirror (Mac -> phone)
 
     /// Phone asked us to send our screen. Spin up capture+encode and pump the
     /// resulting packets through a single ordered queue so frames stay in order.
-    private func startReverseMirror(for connectionId: String, mode: UInt8 = 0, phoneWidth: Int = 0, phoneHeight: Int = 0) {
-        guard reversePipeline == nil else { return }
+    private func startReverseMirror(for connectionId: String, token: Data, mode: UInt8 = 0, phoneWidth: Int = 0, phoneHeight: Int = 0) {
+        if let owner = reverseOwner {
+            // The same phone on a new connection has lost the old one, so it
+            // takes the stream over. Another phone does not interrupt it.
+            guard owner.token == token, owner.connectionId != connectionId else { return }
+            Diag.log("Mirror", "reverse mirror taken over by a new connection")
+            stopReverseMirror()
+            authenticatedMirrorConnections.remove(owner.connectionId)
+            Task { await server.disconnectClient(owner.connectionId) }
+        }
+        reverseOwner = (connectionId, token)
         let (stream, cont) = AsyncStream<Data>.makeStream(bufferingPolicy: .unbounded)
         reverseSendCont = cont
         let server = self.server
@@ -475,7 +489,7 @@ public final class MirrorService {
         Diag.log("Mirror", "reverse mirror starting slot=\(slot.rawValue) fps=\(q.fps) bitrate=\(bitrate) hevc=\(q.useHEVC)")
         Task {
             do {
-                try await pipeline.start()
+                try await self.startCapture(pipeline)
             } catch {
                 Diag.log("Mirror", "reverse mirror start failed: \(error)")
                 // Only tear down if this pipeline is still the current one: a
@@ -494,7 +508,7 @@ public final class MirrorService {
         guard session == reverseSession, reversePipeline != nil else { return }
         stopReverseMirror()
         await server.disconnectClient(connectionId)
-        if await !PermissionCenter.shared.canRecordScreen() { onScreenRecordingMissing?() }
+        if await !canRecordScreen() { onScreenRecordingMissing?() }
     }
 
     private func stopReverseMirror() {
@@ -503,6 +517,7 @@ public final class MirrorService {
         reverseSendCont = nil
         let pipeline = reversePipeline
         reversePipeline = nil
+        reverseOwner = nil
         reverseDisplayID = nil
         isReverseStreaming = false
         Task { await pipeline?.stop() }
