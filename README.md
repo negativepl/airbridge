@@ -21,12 +21,9 @@
   <a href="https://github.com/negativepl/airbridge/releases/latest"><strong>Download the latest release</strong></a>
 </p>
 
-<table>
-  <tr>
-    <td align="center" valign="middle"><img src="docs/screenshots/macos/home.png" alt="AirBridge on macOS: home screen with the connected phone" width="560" /></td>
-    <td align="center" valign="middle"><img src="docs/screenshots/android/home.png" alt="AirBridge on Android: home screen with the connected Mac" width="200" /></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/hero.jpg" alt="AirBridge on a Mac and on an Android phone, each showing the other device" width="100%" />
+</p>
 
 <p align="center"><sub>Screenshots use generated demo data. Names, messages, files and photos are fictional.</sub></p>
 
@@ -50,18 +47,40 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 
 ## Features
 
-### Phone overview and menu bar
+### Getting started
+
+A short setup on the Mac explains what AirBridge does, asks for the optional permissions and pairs the phone with a QR code. Every permission can be skipped and granted later in Settings, and each one takes effect as soon as it is turned on.
+
+<p align="center">
+  <img src="docs/screenshots/macos/setup.jpg" alt="Setup on the Mac: welcome, permissions and pairing" width="100%" />
+</p>
+
+### Home and menu bar
 
 <table>
   <tr>
-    <td width="62%" valign="top">
-      <p>The Mac shows the connected phone with its wallpaper, model, Android version, battery, storage and network address. The menu bar item lists the phone, a watch connected to the phone and its battery, and gives quick access to Ring Phone, Scan Document and Take Photo.</p>
-      <p>On the phone, the home screen shows the connected Mac with its wallpaper, model, chip and live CPU, memory, disk and battery use, along with recent activity and a headphones card.</p>
+    <td width="58%" valign="top">
+      <p>Home on the Mac shows the connected phone with buttons to send a file, ring the phone, take a photo or scan a document. Below them are the latest photos, the batteries of the phone and the devices connected to it, and the phone's storage. The network address and Disconnect are behind the info button.</p>
+      <p>The menu bar item lists the same devices and gives quick access to Ring Phone, Scan Document and Take Photo.</p>
+      <p>On the phone, the home screen shows the connected Mac with its wallpaper and battery, live processor, memory and disk use, a headphones card and recent activity.</p>
       <p>One Mac can pair with several phones and keep them connected at the same time. A device switcher chooses which phone Photos, Files, Messages and transfers apply to.</p>
     </td>
-    <td width="38%" align="center" valign="top">
-      <img src="docs/screenshots/macos/menu.png" alt="Menu bar item with the phone, watch and quick actions" width="260" />
+    <td width="42%" align="center" valign="top">
+      <img src="docs/screenshots/macos/menu.jpg" alt="Menu bar item with the phone, a watch, headphones and quick actions" width="340" />
     </td>
+  </tr>
+</table>
+
+### Batteries
+
+The Batteries widget keeps the charge of the phone and the devices connected to it, such as a watch or headphones, on the Mac's desktop or in Notification Center. It comes in a small and a medium size.
+
+Settings lists every device connected to the phone that reports its battery level. Choose which ones appear in the menu, on Home and in the widget, and correct the type of any device the phone reports wrongly.
+
+<table>
+  <tr>
+    <td width="52%" align="center"><img src="docs/screenshots/macos/widget.jpg" alt="Batteries widget in the small and medium size" width="430" /></td>
+    <td width="48%" align="center"><img src="docs/screenshots/macos/settings-devices.png" alt="Settings with the devices connected to the phone" width="400" /></td>
   </tr>
 </table>
 
@@ -70,6 +89,7 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 - **Sending:** in both directions, and the receiver always accepts or declines first. Transfers show their speed and remaining time, can be cancelled, and are verified with a SHA-256 checksum.
 - **Phone storage on the Mac:** a Finder-style browser with a sortable list and an icon view, Back and Forward, Quick Look, thumbnails, downloading, and drag-and-drop upload into the open folder.
 - **Mac files on the phone:** browse the Mac's folders with thumbnails, download files and upload into the current folder.
+- **Received files:** the Mac saves them in `~/AirBridge` or a folder of your choice, and never overwrites a file with the same name.
 
 <p align="center">
   <img src="docs/screenshots/macos/files.png" alt="Phone storage browsed on the Mac" width="620" />
@@ -78,8 +98,8 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 <table>
   <tr>
     <td align="center"><img src="docs/screenshots/android/files.png" alt="Mac files on the phone" width="200" /></td>
-    <td align="center"><img src="docs/screenshots/android/files-pictures.png" alt="Mac Pictures folder with thumbnails" width="200" /></td>
-    <td align="center"><img src="docs/screenshots/android/home-transfer.png" alt="Transfer in progress on the phone" width="200" /></td>
+    <td align="center"><img src="docs/screenshots/android/pictures.png" alt="Mac Pictures folder with thumbnails" width="200" /></td>
+    <td align="center"><img src="docs/screenshots/android/transfer.png" alt="Transfer in progress on the phone" width="200" /></td>
   </tr>
 </table>
 
@@ -92,14 +112,24 @@ On Macs with a notch, AirBridge uses the area around it as an island. Transfers 
 - **Basket:** shaking a dragged file anywhere on screen opens a small basket that holds it for the shelf.
 - **Quick Drop:** a global shortcut (`⌃⌥⌘A` by default) opens the shelf from anywhere, or a drop zone when the shelf is turned off.
 
-On Macs without a notch, the island appears at the top edge of the screen. The shelf and the basket can be turned off in Settings.
+On Macs without a notch, the island appears at the top edge of the screen.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/macos/island.png" alt="Island showing a file being sent to the phone" width="400" /></td>
-    <td align="center"><img src="docs/screenshots/macos/island-clipboard.png" alt="Island showing clipboard history" width="400" /></td>
+    <td align="center"><img src="docs/screenshots/macos/island-sending.jpg" alt="Island showing a file being sent to the phone" width="400" /></td>
+    <td align="center"><img src="docs/screenshots/macos/island-call.jpg" alt="Island showing an incoming call with Answer and Decline" width="400" /></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/macos/island-shelf.jpg" alt="File shelf on the island" width="400" /></td>
+    <td align="center"><img src="docs/screenshots/macos/island-clipboard.jpg" alt="Clipboard history on the island" width="400" /></td>
   </tr>
 </table>
+
+Settings control the island's width, its background (glass, dark glass or black) and how long it stays on screen. A preview shows any situation, such as an incoming file or call, on the real island with sample content. The shelf, the clipboard history and the basket can each be turned off.
+
+<p align="center">
+  <img src="docs/screenshots/macos/settings-island.png" alt="Island settings with width, background, display time and preview" width="620" />
+</p>
 
 ### Photos
 
@@ -130,13 +160,13 @@ Read and reply to SMS conversations on the Mac, with contact names and search. S
 <table>
   <tr>
     <td width="70%" align="center"><img src="docs/screenshots/macos/mirror.png" alt="Screen Sharing on the Mac with three modes" width="560" /></td>
-    <td width="30%" align="center"><img src="docs/screenshots/android/screen-sharing.png" alt="Screen sharing on the phone" width="200" /></td>
+    <td width="30%" align="center"><img src="docs/screenshots/android/mac-screen.png" alt="The Mac's screen on the phone, with the trackpad and keyboard buttons" width="200" /></td>
   </tr>
 </table>
 
 ### Notifications and calls
 
-Phone notifications appear on the Mac as native macOS notifications. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
+Phone notifications appear on the Mac as native macOS notifications. Settings list the phone's apps with their icons, and each app can be turned off. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
 
 When a call rings on the phone, the Mac shows the caller with Answer and Decline. These press the same buttons as the phone's own call notification, so the call itself stays on the phone and is heard through its speaker, earpiece or connected headphones. The Mac does not carry call audio. If your headphones are connected to the Mac, answering there moves them to the phone so you can take the call in them.
 
@@ -156,7 +186,7 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
       <p>Known limitation: some LE Audio headphones, such as Galaxy Buds4 Pro, may not release cleanly when moving away from the Mac, because macOS gives apps access only to the classic Bluetooth link. In that case, reconnect them manually.</p>
     </td>
     <td width="38%" align="center" valign="top">
-      <img src="docs/screenshots/android/home-activity.png" alt="Phone home screen with headphones and activity" width="220" />
+      <img src="docs/screenshots/android/activity.png" alt="Phone home screen with headphones and activity" width="220" />
     </td>
   </tr>
 </table>
@@ -164,16 +194,9 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
 ### Settings and integration
 
 - Devices on the same Wi-Fi find each other automatically over Bonjour.
-- **macOS:** menu bar item, Launch at Login, and settings for the shortcuts, download folder, sounds, the island and headphones.
+- **macOS:** menu bar item, Launch at Login, and the Batteries widget, and settings for the shortcuts, download folder, sounds, the island and headphones.
 - **Android:** a Share sheet target, home screen widgets, Quick Settings tiles (send clipboard, file or photo, scan, Mac screen), guided setup for permissions and pairing, and dynamic colour.
 - English and Polish, following the system language.
-
-<table>
-  <tr>
-    <td width="70%" align="center"><img src="docs/screenshots/macos/settings.png" alt="Settings on the Mac" width="560" /></td>
-    <td width="30%" align="center"><img src="docs/screenshots/android/settings.png" alt="Settings on the phone" width="200" /></td>
-  </tr>
-</table>
 
 ---
 
@@ -280,7 +303,7 @@ Each permission is explained during setup. Most are optional, and declining one 
 | Display over other apps | Starting screen sharing and scans requested by the Mac while the app is in the background |
 | Camera | Scanning the pairing QR code and taking photos for the Mac |
 | Screen capture | Sharing the phone screen |
-| Bluetooth | Headphone handoff and showing a connected watch's battery |
+| Bluetooth | Headphone handoff and showing the batteries of connected devices |
 
 ---
 

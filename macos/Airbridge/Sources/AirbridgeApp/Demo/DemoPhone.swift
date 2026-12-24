@@ -12,7 +12,7 @@ final class DemoPhone {
     static let shared = DemoPhone()
 
     static let connectionId = "demo-phone:8765"
-    static let deviceName = "Pixel 10 Pro"
+    static let deviceName = "Pixel 11 Pro"
     /// An invented key (32 fixed bytes); only identifies the demo device.
     static let publicKey = Data((0..<32).map { UInt8(($0 * 37 + 11) & 0xFF) }).base64EncodedString()
 
@@ -33,6 +33,10 @@ final class DemoPhone {
         pairing.refreshPairedDevices()
         connection.demoConnect(connectionId: Self.connectionId, publicKey: Self.publicKey, name: Self.deviceName)
         deliver(.deviceInfoResponse(info: deviceInfo))
+        // The headphones next to the watch, as if turned on in Settings.
+        for device in PhoneAccessories.shared.all(of: deviceInfo) where device.kind == .headphones {
+            PhoneAccessories.shared.setShown(device, true)
+        }
         Task.detached(priority: .userInitiated) {
             let wallpaper = DemoImages.jpeg(width: 540, height: 1200, seed: 11, scene: .mountains, palette: 1)?.base64EncodedString() ?? ""
             await MainActor.run { DemoPhone.shared.deliver(.wallpaperResponse(imageBase64: wallpaper)) }
@@ -43,7 +47,7 @@ final class DemoPhone {
     var deviceInfo: DeviceInfo {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         return DeviceInfo(
-            name: Self.deviceName, model: "Pixel 10 Pro", manufacturer: "Google",
+            name: Self.deviceName, model: "Pixel 11 Pro", manufacturer: "Google",
             androidVersion: "17", sdkInt: 37,
             totalStorageBytes: 256_000_000_000, freeStorageBytes: 141_300_000_000,
             totalRamBytes: 16_000_000_000, freeRamBytes: 7_400_000_000,
@@ -63,7 +67,7 @@ final class DemoPhone {
             ("Table for four at 8 PM, Casa Lume, Rua das Flores 21", .phone, 5 * 3600),
             ("Gate B14, boarding 10:35", .phone, 3 * 3600),
             ("https://example.com/travel/lisbon", .mac, 40 * 60),
-            ("Meet at the north entrance at 7:30", .phone, 6 * 60),
+            ("Meet at the entrance at 7:30", .phone, 6 * 60),
         ]
         for (text, origin, ago) in items {
             ClipboardHistory.shared.record(.text(text), origin: origin, at: now.addingTimeInterval(-ago))

@@ -36,6 +36,11 @@ enum DebugSnapshot {
             await captureMenu()
             return
         }
+        // "stage:<scene>": the island or the widget on a demo desktop.
+        if target.hasPrefix("stage:") {
+            await DemoStage.capture(String(target.dropFirst(6)))
+            return
+        }
         // "island": the island under the notch with a transfer in progress.
         if target == "island" {
             islandDemo?()
@@ -160,7 +165,15 @@ enum DebugSnapshot {
     /// A MenuBarExtra window cannot be opened from code, so the same view is
     /// shown in a temporary panel on the menu material, near the status item.
     private static func captureMenu() async {
-        guard let menuContent else { return }
+        guard let panel = menuPanel() else { return }
+        panel.orderFrontRegardless()
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        await capture(panel, name: "menu")
+        panel.orderOut(nil)
+    }
+
+    static func menuPanel() -> NSPanel? {
+        guard let menuContent else { return nil }
         let effect = NSVisualEffectView()
         effect.material = .menu
         effect.state = .active
@@ -185,10 +198,7 @@ enum DebugSnapshot {
         panel.hasShadow = true
         panel.level = .popUpMenu
         panel.contentView = effect
-        panel.orderFrontRegardless()
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        await capture(panel, name: "menu")
-        panel.orderOut(nil)
+        return panel
     }
 
     private static func capture(_ window: NSWindow, name: String) async {
@@ -227,6 +237,20 @@ extension DebugSnapshot {
     /// exposes it, but the window server still composites an app's own
     /// window for it (materials and all) without a screen recording grant.
     private typealias WindowImageFunction = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+
+    /// Several of the app's own windows, front to back, as they look together
+    /// in [frame] (screen coordinates).
+    static func ownWindowsImage(_ windows: [NSWindow], in frame: NSRect) -> CGImage? {
+        typealias ArrayFunction = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+              let symbol = dlsym(handle, "CGWindowListCreateImageFromArray") else { return nil }
+        let create = unsafeBitCast(symbol, to: ArrayFunction.self)
+        var ids = windows.map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        guard let array = CFArrayCreate(nil, &ids, ids.count, nil) else { return nil }
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let rect = CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+        return create(rect, array, 1 << 3)?.takeRetainedValue()
+    }
 
     static func ownWindowImage(_ window: NSWindow) -> CGImage? {
         guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),

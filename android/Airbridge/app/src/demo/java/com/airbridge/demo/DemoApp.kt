@@ -17,6 +17,7 @@ import com.airbridge.BuildConfig
 import com.airbridge.R
 import com.airbridge.clipboard.ClipboardHistory
 import com.airbridge.clipboard.ClipboardSource
+import com.airbridge.mirror.ReverseMirrorActivity
 import com.airbridge.protocol.MacInfo
 import com.airbridge.protocol.Message
 import com.airbridge.security.PairedDevice
@@ -24,7 +25,10 @@ import com.airbridge.security.PairedDeviceStore
 import com.airbridge.service.ActivityItem
 import com.airbridge.service.AirbridgeService
 import com.airbridge.ui.MainActivity
+import com.airbridge.ui.PREF_COLOR_STYLE
 import com.airbridge.ui.PREF_ONBOARDING_DONE
+import com.airbridge.ui.PREF_THEME_MODE
+import com.airbridge.ui.currentMirrorIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +44,10 @@ import kotlinx.coroutines.launch
  * Scenes, chosen when MainActivity starts:
  *   adb shell am start -n com.airbridge.demo/com.airbridge.ui.MainActivity --es demo_scene transfer
  * "transfer" shows a file on its way to the Mac (Home card and Live Update),
- * anything else (or nothing) the idle Home.
+ * "mac-screen" the Mac's screen with a picture in place of the video (pushed
+ * into the app's files folder with run-as, as mac-screen.png), anything else (or
+ * nothing) the idle Home. --es demo_theme light|dark and --es demo_style
+ * system|tonal|vibrant|fidelity set the appearance first.
  */
 class DemoApp : AirbridgeApp() {
 
@@ -82,8 +89,8 @@ class DemoApp : AirbridgeApp() {
         AirbridgeService.macInfo.value = MacInfo(
             name = MAC_NAME,
             model = "MacBook Pro 14-inch",
-            chip = "Apple M4 Pro",
-            osVersion = "macOS 26.1",
+            chip = "Apple M5 Pro",
+            osVersion = "macOS 27.3",
             cpuCores = 12,
             cpuLoadPercent = 18,
             totalRamBytes = 24L * GB,
@@ -145,9 +152,12 @@ class DemoApp : AirbridgeApp() {
             activity.setShowWhenLocked(true)
             activity.setTurnScreenOn(true)
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (activity is ReverseMirrorActivity) return DemoMacScreen.showIn(activity)
             if (activity !is MainActivity) return
+            applyAppearance(activity.intent)
             when (activity.intent?.getStringExtra(EXTRA_SCENE)) {
                 "transfer" -> showTransfer()
+                "mac-screen" -> currentMirrorIntent(activity, 0)?.let(activity::startActivity)
                 else -> clearTransfer()
             }
         }
@@ -158,6 +168,14 @@ class DemoApp : AirbridgeApp() {
         override fun onActivityStopped(activity: Activity) = Unit
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
+    /** Read by the theme as the screen is composed, right after this. */
+    private fun applyAppearance(intent: Intent?) {
+        getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE).edit {
+            intent?.getStringExtra(EXTRA_THEME)?.let { putString(PREF_THEME_MODE, it) }
+            intent?.getStringExtra(EXTRA_STYLE)?.let { putString(PREF_COLOR_STYLE, it) }
+        }
     }
 
     private fun showTransfer() {
@@ -223,6 +241,8 @@ class DemoApp : AirbridgeApp() {
     companion object {
         const val MAC_NAME = "MacBook Pro"
         private const val EXTRA_SCENE = "demo_scene"
+        private const val EXTRA_THEME = "demo_theme"
+        private const val EXTRA_STYLE = "demo_style"
         private const val TRANSFER_FILE = "Product Launch Film.mov"
         private const val TRANSFER_NOTIFICATION_ID = 2
         private const val MINUTE = 60_000L
