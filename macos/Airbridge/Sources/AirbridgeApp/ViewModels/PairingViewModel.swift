@@ -21,6 +21,8 @@ final class PairingViewModel {
     var isConnected: Bool { connectionService.isConnected }
 
     func generateQR() {
+        // The phone that scans the code has to be able to connect.
+        if connectionService.manuallyDisconnected { connectionService.reconnect() }
         guard let payload = pairingService.generateQRPayload() else {
             errorMessage = L10n.pairingFailed
             return

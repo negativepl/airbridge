@@ -124,7 +124,13 @@ struct MenuBarView: View {
         MenuSectionHeader(title: L10n.isPL ? "Telefon" : "Phone")
 
         let devices = connectionService.connectedDevices
-        if devices.isEmpty {
+        if connectionService.manuallyDisconnected {
+            DeviceRow(systemImage: "smartphone",
+                      active: false,
+                      title: L10n.isPL ? "Rozłączono" : "Disconnected",
+                      subtitle: L10n.isPL ? "Połącz ponownie, aby wznowić" : "Reconnect to resume")
+            MenuRow(title: L10n.reconnect) { connectionService.reconnect() }
+        } else if devices.isEmpty {
             DeviceRow(systemImage: "smartphone",
                       active: false,
                       title: L10n.notConnected,

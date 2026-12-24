@@ -54,6 +54,23 @@ final class FileTransferServiceStabilityTests: XCTestCase {
         XCTAssertFalse(service.isWaitingForAccept)
     }
 
+    /// After Disconnect the next queued file must not start waiting for a
+    /// phone that is gone.
+    func testManualDisconnectDropsQueuedFiles() async {
+        connection.fileTransferService = service
+        connection.upsertDevice(connectionId: "1.1.1.1:5", publicKey: "kA", name: "Phone A")
+        service.sendFile(url: tempFile)
+        service.sendFile(url: tempFile)
+        let waiting = await waitUntil { self.service.isWaitingForAccept }
+        XCTAssertTrue(waiting)
+
+        connection.disconnect()
+        let failed = await waitUntil { self.service.isFailed }
+        XCTAssertTrue(failed)
+        try? await Task.sleep(for: .seconds(4))   // the next file starts about 3 s later
+        XCTAssertFalse(service.isWaitingForAccept)
+    }
+
     /// The specific phone the offer was sent to disconnecting must fail the wait.
     func testSenderDisconnectFailsOutgoingOfferWait() async {
         connection.upsertDevice(connectionId: "1.1.1.1:5", publicKey: "kA", name: "Phone A")

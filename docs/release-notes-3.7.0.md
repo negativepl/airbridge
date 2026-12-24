@@ -32,6 +32,7 @@ AirBridge 3.7.0 focuses on the Mac app. The first setup is simpler, the island u
 - **One sound per batch.** Ten photos from the phone play one sound after the last one, not ten in a row.
 - **HEVC for screen sharing.** It is now the default codec in all three modes instead of H.264, also after an update. It is more efficient, so it keeps more detail at a low bitrate. H.264 can be restored for each mode. A phone without a hardware HEVC encoder sends its screen in H.264 on its own.
 - **A Stop button on the Mac.** While the phone shows the Mac's screen or serves as a second display, the Start button turns into Stop. Before, sharing could be ended only on the phone. Disconnect now also ends sharing in both directions; until now the picture kept being sent.
+- **Disconnect keeps the phone disconnected.** Before, the phone reconnected on its own within a moment, so the button seemed to do nothing. Now it stays disconnected until you choose Reconnect on Home or in the menu bar.
 
 ## Clipboard and notifications
 

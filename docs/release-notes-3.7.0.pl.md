@@ -32,6 +32,7 @@ AirBridge 3.7.0 skupia się na aplikacji na Maca. Pierwsza konfiguracja jest pro
 - **Jeden dźwięk na serię.** Dziesięć zdjęć z telefonu to jeden dźwięk po ostatnim, a nie dziesięć po kolei.
 - **HEVC w udostępnianiu ekranu.** To teraz domyślny kodek we wszystkich trzech trybach zamiast H.264, także po aktualizacji. Jest wydajniejszy, więc przy małej przepływności lepiej zachowuje szczegóły. H.264 można przywrócić osobno dla każdego trybu. Telefon bez sprzętowego kodera HEVC sam wysyła swój ekran w H.264.
 - **Przycisk Zakończ na Macu.** Gdy telefon pokazuje ekran Maca lub służy jako drugi monitor, przycisk Rozpocznij zmienia się w Zakończ. Wcześniej udostępnianie kończyło się tylko na telefonie. Rozłącz również kończy teraz udostępnianie w obu kierunkach; dotąd obraz był dalej przesyłany.
+- **Rozłącz rozłącza na stałe.** Dotąd telefon po chwili łączył się ponownie sam, więc przycisk sprawiał wrażenie, że nie działa. Teraz pozostaje rozłączony, dopóki nie wybierzesz Połącz ponownie na Głównej lub w pasku menu.
 
 ## Schowek i powiadomienia
 

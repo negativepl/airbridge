@@ -494,6 +494,10 @@ final class FileTransferService: MessageHandler {
         offerResponseStream = nil
     }
 
+    /// The user disconnected the phone: files still waiting their turn would
+    /// each wait a minute for an answer that cannot come.
+    func dropQueuedSends() { sendQueue.removeAll() }
+
     private func processQueue() {
         guard !isSendingFromQueue, !sendQueue.isEmpty else { return }
         isSendingFromQueue = true

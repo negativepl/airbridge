@@ -139,7 +139,9 @@ final class ConnectionService {
     private(set) var statusMessage: String = "Idle"
     /// Kept in sync with every `statusMessage`/`isConnected` change.
     private(set) var phase: ConnectionPhase = .starting
-    private var manuallyDisconnected: Bool = false
+    /// The user disconnected the phone here: the server stays off, so the phone
+    /// cannot come back by itself, until `reconnect()`.
+    private(set) var manuallyDisconnected: Bool = false
     /// Czy telefon aktualnie dzwoni (sterowanie przyciskiem „Zadzwoń/Zatrzymaj" w pasku menu).
     /// Dotyczy aktywnego telefonu: inny dzwoni dalej na swojej stronie.
     var isRinging: Bool { activeDevice.map { ringing.contains($0.publicKey) } ?? false }
@@ -159,7 +161,7 @@ final class ConnectionService {
         _pairingManager = pm
         return pm
     }
-    @ObservationIgnored let server = WebSocketServer(port: 8765)
+    @ObservationIgnored let server: WebSocketServer
     @ObservationIgnored let httpServer = HttpUploadServer(port: 8766)
     /// Thread-safe mirror of `connectedClientIP` readable from the HTTP
     /// server's actor context (the sender validator closure).
@@ -221,6 +223,10 @@ final class ConnectionService {
     private var serverStarted = false
     @ObservationIgnored private var pathMonitor: NetworkChangeMonitor?
 
+    init(port: UInt16 = 8765) {
+        server = WebSocketServer(port: port)
+    }
+
     // MARK: - Message Handlers
 
     private var clipboardHandler: MessageHandler?
@@ -249,13 +255,12 @@ final class ConnectionService {
     // MARK: - Server Lifecycle
 
     func startServer() {
-        // Demo mode has no network: its phone is DemoPhone.
-        guard !DemoMode.isEnabled else { return }
         Task { await startServerNow() }
     }
 
     private func startServerNow() async {
-        guard !serverStarted else { return }
+        // Demo mode has no network: its phone is DemoPhone.
+        guard !DemoMode.isEnabled, !serverStarted else { return }
         serverStarted = true
         statusMessage = L10n.isPL ? "Uruchamianie…" : "Starting…"
         phase = .starting
@@ -272,10 +277,7 @@ final class ConnectionService {
                 let normalized = HttpUploadServer.normalizeHost(remoteHost)
                 return allowed.hosts.contains { HttpUploadServer.normalizeHost($0) == normalized }
             }
-            try await httpServer.start(tlsIdentity: tlsIdentityManager.identity())
-            try await advertiseServer()
-            keyManager.migrateFromSingleDevice()
-            startNetworkMonitor()
+            try await goOnline()
             statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
             phase = .listening
         } catch {
@@ -283,6 +285,16 @@ final class ConnectionService {
             phase = .error
             serverStarted = false
         }
+    }
+
+    /// Opens the listeners and announces this Mac on the network. Tests replace
+    /// it, so that a real phone does not find them.
+    @ObservationIgnored lazy var goOnline: @MainActor () async throws -> Void = { [weak self] in
+        guard let self else { return }
+        try await httpServer.start(tlsIdentity: tlsIdentityManager.identity())
+        try await advertiseServer()
+        keyManager.migrateFromSingleDevice()
+        startNetworkMonitor()
     }
 
     /// (Re)start the WebSocket listener and (re)register the Bonjour service so
@@ -318,6 +330,36 @@ final class ConnectionService {
     // arriving mid-restart collapses into a single catch-up pass (no queue).
     @ObservationIgnored private var isRestarting = false
     @ObservationIgnored private var restartPending = false
+    @ObservationIgnored private var fullRestartRequested = false
+
+    /// Brings the server to the state wanted now: off after a manual
+    /// disconnect, otherwise restarted (`full`) or announced again.
+    private func requestRestart(full: Bool) {
+        if full { fullRestartRequested = true }
+        if isRestarting {
+            restartPending = true
+            return
+        }
+        isRestarting = true
+        Task {
+            await runRestartCatchingUp {
+                if manuallyDisconnected {
+                    // An upload under way may finish; a new one is refused,
+                    // as no phone is connected.
+                    await server.stop()
+                    if manuallyDisconnected { showDisconnected() }
+                } else if fullRestartRequested {
+                    fullRestartRequested = false
+                    await stopServer()
+                    try? await Task.sleep(for: .milliseconds(500))
+                    // Disconnected meanwhile: the next pass takes over.
+                    if !manuallyDisconnected { await startServerNow() }
+                } else if serverStarted {
+                    await advertiseAgain()
+                }
+            }
+        }
+    }
 
     /// Runs one restart `pass`, then repeats it as long as another restart
     /// request (network change / reconnect) arrived mid-pass, so no request
@@ -339,30 +381,25 @@ final class ConnectionService {
         guard serverStarted, !manuallyDisconnected else { return }
         statusMessage = L10n.isPL ? "Sieć się zmieniła. Ponowne rozgłaszanie…" : "Network changed. Re-advertising…"
         phase = .starting
-        if isRestarting {
-            restartPending = true
-            return
-        }
-        isRestarting = true
-        Task {
-            await runRestartCatchingUp {
-                guard serverStarted, !manuallyDisconnected else { return }
-                self.log.notice("network change: stopping + re-advertising server")
-                await server.stop()
-                // Reset connection state before trying to come back up, so the UI
-                // never shows "Connected" on a dead server if advertising fails.
-                resetConnectionState()
-                do {
-                    try await advertiseServer()
-                    Diag.log("Connection", "re-advertise OK — listening, waiting for phone to reconnect")
-                    statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
-                    phase = .listening
-                } catch {
-                    Diag.log("Connection", "re-advertise FAILED: \(error.localizedDescription)")
-                    statusMessage = L10n.isPL ? "Błąd serwera: \(error.localizedDescription)" : "Server failed: \(error.localizedDescription)"
-                    phase = .error
-                }
-            }
+        requestRestart(full: false)
+    }
+
+    /// The new network address, with the servers left as they are otherwise.
+    private func advertiseAgain() async {
+        log.notice("network change: stopping + re-advertising server")
+        await server.stop()
+        // Reset connection state before trying to come back up, so the UI
+        // never shows "Connected" on a dead server if advertising fails.
+        resetConnectionState()
+        do {
+            try await advertiseServer()
+            Diag.log("Connection", "re-advertise OK — listening, waiting for phone to reconnect")
+            statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
+            phase = .listening
+        } catch {
+            Diag.log("Connection", "re-advertise FAILED: \(error.localizedDescription)")
+            statusMessage = L10n.isPL ? "Błąd serwera: \(error.localizedDescription)" : "Server failed: \(error.localizedDescription)"
+            phase = .error
         }
     }
 
@@ -381,27 +418,24 @@ final class ConnectionService {
 
     func reconnect() {
         manuallyDisconnected = false
-        if isRestarting {
-            restartPending = true
-            return
-        }
-        isRestarting = true
-        Task {
-            await runRestartCatchingUp {
-                await stopServer()
-                try? await Task.sleep(for: .milliseconds(500))
-                await startServerNow()
-            }
-        }
+        requestRestart(full: true)
     }
 
+    /// Drops the phone and turns the server off. Closing the connections alone
+    /// is not enough: the phone reconnects by itself within a moment.
     func disconnect() {
+        Diag.log("Connection", "disconnected by the user")
         manuallyDisconnected = true
         mirrorService?.endAllSharing()
-        Task {
-            await server.disconnectAllClients()
-        }
+        fileTransferService?.dropQueuedSends()
+        // The server reports nothing for connections it closes itself.
+        connectedDevices.map(\.connectionId).forEach(handleClientDisconnected)
         resetConnectionState()
+        showDisconnected()
+        requestRestart(full: false)
+    }
+
+    private func showDisconnected() {
         statusMessage = L10n.isPL ? "Rozłączono" : "Disconnected"
         phase = .disconnected
     }
@@ -867,6 +901,7 @@ final class ConnectionService {
     // MARK: - Auth Handling
 
     func handlePairRequest(deviceName: String, publicKey: String, token: String, from connectionId: String) {
+        guard !manuallyDisconnected else { return }
         guard pairingManager.validateToken(token) else {
             // The server keeps listening and the phone may simply retry
             // pairing with a fresh token.
@@ -963,21 +998,30 @@ final class ConnectionService {
             let mirrorPort = mirrorService?.actualPort.map { Int($0) }
             try? await server.sendTo(.authResponse(accepted: true, reason: nil, mirrorPort: mirrorPort, protocolVersion: ProtocolConstants.version), connectionId: connectionId)
 
-            let device = keyManager.getPairedDevices().first { $0.publicKeyBase64 == publicKey }
-            self.upsertDevice(
-                connectionId: connectionId,
-                publicKey: publicKey,
-                name: device?.deviceName ?? "Device",
-                clientIP: Self.hostPart(ofConnectionId: connectionId)
-            )
-            Diag.log("Connection", "phone connected + authenticated: \(device?.deviceName ?? "Device") @ \(Self.hostPart(ofConnectionId: connectionId) ?? "?")")
-            self.statusMessage = L10n.isPL ? "Połączono z \(self.connectedDeviceName)" : "Connected to \(self.connectedDeviceName)"
-            self.phase = .connected
+            guard self.finishSignIn(publicKey: publicKey, connectionId: connectionId) else { return }
 
             // Device info, wallpaper, headphone state — targeted to this
             // connection so each device gets its own data.
             await self.requestSessionData(connectionId: connectionId)
         }
+    }
+
+    /// The phone counts as connected from here on, unless the user has
+    /// disconnected it while it was signing in.
+    @discardableResult
+    func finishSignIn(publicKey: String, connectionId: String) -> Bool {
+        guard !manuallyDisconnected else { return false }
+        let device = keyManager.getPairedDevices().first { $0.publicKeyBase64 == publicKey }
+        upsertDevice(
+            connectionId: connectionId,
+            publicKey: publicKey,
+            name: device?.deviceName ?? "Device",
+            clientIP: Self.hostPart(ofConnectionId: connectionId)
+        )
+        Diag.log("Connection", "phone connected + authenticated: \(device?.deviceName ?? "Device") @ \(Self.hostPart(ofConnectionId: connectionId) ?? "?")")
+        statusMessage = L10n.isPL ? "Połączono z \(connectedDeviceName)" : "Connected to \(connectedDeviceName)"
+        phase = .connected
+        return true
     }
 
     // MARK: - Message Routing
