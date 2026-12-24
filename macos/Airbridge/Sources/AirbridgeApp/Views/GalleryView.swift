@@ -48,10 +48,6 @@ struct GalleryView: View {
     private static let columnRange = 2...9   // as Photos
     /// The toolbar's symbols replace between the grid's and the photo's.
     private static let chromeMorph = Animation.smooth(duration: 0.3)
-    /// One plain replace for every toolbar button: the default (Magic
-    /// Replace) morphs symbols that share parts and swaps the others another
-    /// way, so the three buttons each moved differently.
-    private static let symbolSwap = ContentTransition.symbolEffect(.replace.downUp.wholeSymbol)
 
     var body: some View {
         ZStack {
@@ -291,7 +287,7 @@ struct GalleryView: View {
 
     /// One toolbar for the grid and the open photo, as Photos keeps one:
     /// the same items in the same places, only their symbols and actions
-    /// change (a symbol replace), so the title never moves and AppKit never
+    /// change (a Blur Replace), so the title never moves and AppKit never
     /// rebuilds the toolbar. Back stays in place, unavailable over the grid,
     /// as the Finder's.
     @ToolbarContentBuilder
@@ -306,27 +302,25 @@ struct GalleryView: View {
         }
         // The same three buttons in both: a macOS window toolbar swaps a
         // changed set of items in one frame (no Liquid Glass morph, unlike
-        // iOS's navigation push), so the items stay and their symbols replace.
+        // iOS's navigation push), so the items stay and only their symbols change.
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 if viewer { viewerActions.rotate() } else { zoom(by: -1) }
             } label: {
-                Label(viewer ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
-                      systemImage: viewer ? "rotate.left" : "minus.magnifyingglass")
-                    .contentTransition(Self.symbolSwap)
+                ToolbarSymbolLabel(title: viewer ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
+                                   symbol: viewer ? "rotate.left" : "minus.magnifyingglass")
             }
             .keyboardShortcut(viewer ? "r" : "-", modifiers: .command)
             .disabled(!viewer && columns >= Self.columnRange.upperBound)
             Button {
                 if viewer { viewerActions.download() } else { zoom(by: 1) }
             } label: {
-                Label(viewer
-                      ? (viewerActions.downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"))
-                      : (L10n.isPL ? "Powiększ" : "Zoom In"),
-                      systemImage: viewer
-                      ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
-                      : "plus.magnifyingglass")
-                    .contentTransition(Self.symbolSwap)
+                ToolbarSymbolLabel(title: viewer
+                                   ? (viewerActions.downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"))
+                                   : (L10n.isPL ? "Powiększ" : "Zoom In"),
+                                   symbol: viewer
+                                   ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
+                                   : "plus.magnifyingglass")
             }
             .keyboardShortcut(viewer ? nil : KeyboardShortcut("+", modifiers: .command))
             .help(viewer ? (L10n.isPL ? "Pobierz oryginał do folderu Pobrane" : "Download the original to Downloads") : "")
@@ -334,9 +328,8 @@ struct GalleryView: View {
             Button(role: viewer ? .destructive : nil) {
                 if viewer, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
             } label: {
-                Label(viewer ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
-                      systemImage: viewer ? "trash" : "arrow.clockwise")
-                    .contentTransition(Self.symbolSwap)
+                ToolbarSymbolLabel(title: viewer ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
+                                   symbol: viewer ? "trash" : "arrow.clockwise")
             }
             .keyboardShortcut(viewer ? KeyboardShortcut(.delete, modifiers: .command) : nil)
         }
@@ -984,4 +977,28 @@ private struct ScrollRequest: Equatable {
     /// Nil scrolls minimally.
     var anchor: UnitPoint? = .center
     let token = UUID()
+}
+
+/// A toolbar button whose symbol changes with the page. Blur Replace takes every
+/// symbol through the same blurred crossfade; a symbol replace either shrinks
+/// each one to a dot first or (Magic Replace) moves each in its own way.
+private struct ToolbarSymbolLabel: View {
+    let title: String
+    let symbol: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            ZStack {
+                Image(systemName: symbol)
+                    .id(symbol)
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+            }
+            // Its own animation: the symbol also changes outside any
+            // withAnimation (a photo closed, a download done).
+            .animation(.smooth(duration: 0.3), value: symbol)
+        }
+    }
 }
