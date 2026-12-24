@@ -3,6 +3,17 @@ import Mirror
 
 struct MainWindow: View {
     @State private var selectedTab: NavigationItem = .home
+
+    /// The tab to show once the window is open; see `show(_:)`.
+    private static var requestedTab: NavigationItem?
+
+    /// Opens the main window on a tab from code that has no `openWindow`.
+    /// Opening a running app is the same as clicking it in the Dock.
+    static func show(_ tab: NavigationItem) {
+        requestedTab = tab
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
+        NotificationCenter.default.post(name: .airbridgeSelectTab, object: tab.rawValue)
+    }
     @State private var galleryInspector = GalleryInspector()
     @Environment(\.openWindow) private var openWindow
 
@@ -108,6 +119,10 @@ struct MainWindow: View {
             let minWidth = ScreenMetrics.minDetailWidth + ScreenMetrics.sidebarWidth
             if window.contentMinSize.width < minWidth { window.contentMinSize.width = minWidth }
         }
+        .onAppear {
+            if let tab = Self.requestedTab { select(tab) }
+            Self.requestedTab = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeShowSettings)) { _ in
             select(.settings)
         }
@@ -118,7 +133,10 @@ struct MainWindow: View {
         }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeSelectTab)) { note in
-            if let raw = note.object as? String, let tab = NavigationItem(rawValue: raw) { select(tab) }
+            if let raw = note.object as? String, let tab = NavigationItem(rawValue: raw) {
+                Self.requestedTab = nil
+                select(tab)
+            }
         }
         .navigationTitle(selectedTab.title)
         // Toolbar holds per-tab ACTIONS only (HIG: toolbars are for verbs, not

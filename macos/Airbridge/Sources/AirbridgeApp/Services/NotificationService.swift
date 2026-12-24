@@ -16,6 +16,8 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
     /// Globalny przełącznik.
     private(set) var enabled: Bool = true
 
+    @ObservationIgnored private var savedIcons: Set<String> = []
+
     private let knownKey = "notif.knownApps"
     private let disabledKey = "notif.disabledApps"
     private let enabledKey = "notif.enabled"
@@ -41,7 +43,7 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
         guard !DemoMode.isEnabled else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        // Permission is asked for from a click, see PermissionCenter.
 
         let replyAction = UNTextInputNotificationAction(
             identifier: Self.replyActionId,
@@ -78,11 +80,16 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
     }
 
     func handleMessage(_ message: Message) {
-        guard case let .notificationPosted(packageName, appName, title, text, _, _, notificationKey, canReply) = message else { return }
+        guard case let .notificationPosted(packageName, appName, title, text, _, appIcon, notificationKey, canReply) = message else { return }
 
         if knownApps[packageName] != appName {
             knownApps[packageName] = appName
             UserDefaults.standard.set(knownApps, forKey: knownKey)
+        }
+
+        // For the list in Settings, once per app and launch.
+        if !appIcon.isEmpty, savedIcons.insert(packageName).inserted {
+            NotificationAppIcons.save(appIcon, package: packageName)
         }
 
         guard enabled, !disabledApps.contains(packageName) else { return }
@@ -104,6 +111,20 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
         }
 
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+
+    /// The phone wants the Mac's screen, but Screen Recording is not allowed.
+    /// Says so on the Mac, where only the user can change it.
+    func postScreenRecordingMissing(relaunch: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = L10n.isPL ? "Nie można udostępnić ekranu" : "Can't Share the Screen"
+        content.body = relaunch
+            ? (L10n.isPL ? "Uruchom AirBridge ponownie, aby nagrywanie ekranu zaczęło działać." : "Relaunch AirBridge for Screen Recording to take effect.")
+            : L10n.isPL
+            ? "Telefon chce wyświetlić ekran tego Maca. Zezwól na nagrywanie ekranu w ustawieniach AirBridge."
+            : "Your phone wants to show this Mac's screen. Allow Screen Recording in AirBridge settings."
+        let request = UNNotificationRequest(identifier: "screen-recording-missing", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 

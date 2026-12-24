@@ -333,15 +333,3 @@ struct HomeView: View {
         return f.string(from: Double(eta)) ?? ""
     }
 }
-
-/// Weak handle to the window hosting a view, for occlusion checks.
-@MainActor
-private final class HostWindow {
-    weak var window: NSWindow?
-
-    /// True only while the window is open and at least partly visible.
-    var isOnScreen: Bool {
-        guard let window, window.isVisible else { return false }
-        return window.occlusionState.contains(.visible)
-    }
-}

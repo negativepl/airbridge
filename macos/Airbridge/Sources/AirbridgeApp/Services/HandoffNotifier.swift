@@ -25,13 +25,6 @@ final class HandoffNotifier {
         registerCategory()
     }
 
-    /// Authorization is requested lazily (also already requested by
-    /// `NotificationService` at launch) — harmless to call again here so this
-    /// class works standalone if that ever changes.
-    private func requestAuthorization() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-    }
-
     /// Merges our category into whatever set is already registered instead of
     /// replacing it — `setNotificationCategories` overwrites the whole set,
     /// and `NotificationService` registers its own reply category. Neither
@@ -59,7 +52,6 @@ final class HandoffNotifier {
     /// user taps the Move-back action (routed via `handleAction`).
     func postSwitched(onMoveBack: @escaping () -> Void) {
         moveBackHandler = onMoveBack
-        requestAuthorization()
 
         let content = UNMutableNotificationContent()
         content.title = "AirBridge"

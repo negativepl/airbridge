@@ -36,7 +36,8 @@ fi
 
 echo "--- killing running instance ---"
 killall AirbridgeApp 2>/dev/null || true
-sleep 0.3
+# A new copy gives up while the old one is still quitting.
+for _ in $(seq 50); do pgrep -x AirbridgeApp >/dev/null || break; sleep 0.1; done
 
 echo "--- copying binary ---"
 cp "$(swift build -c "$CONFIG" --show-bin-path)/AirbridgeApp" "$APP/Contents/MacOS/AirbridgeApp"

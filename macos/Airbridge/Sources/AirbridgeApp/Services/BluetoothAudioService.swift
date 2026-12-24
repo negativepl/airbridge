@@ -1,4 +1,5 @@
 import Foundation
+import CoreBluetooth
 import IOBluetooth
 import CoreAudio
 import Observation
@@ -126,7 +127,9 @@ final class BluetoothAudioService {
     }
 
     private func pollOnce() async {
-        guard enabled, let address = selectedAddress else { return }
+        // Without access, polling would make macOS ask at a random moment; the
+        // Settings section asks when the user is there.
+        guard enabled, CBManager.authorization == .allowedAlways, let address = selectedAddress else { return }
         // IOBluetoothDevice isn't Sendable and both isConnected() and
         // closeConnection() are blocking IOBluetooth IPC calls; resolve the
         // device and perform them off the main actor, capturing only the

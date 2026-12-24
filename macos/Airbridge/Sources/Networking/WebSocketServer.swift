@@ -344,9 +344,14 @@ public actor WebSocketServer {
             if let port = listener.port {
                 actualPort = port.rawValue
             }
+            log.notice("listening")
             let cont = readyContinuation
             readyContinuation = nil
             cont?.resume()
+
+        case .waiting(let error):
+            // Not a failure to the framework, but nobody can connect meanwhile.
+            log.error("listener waiting: \(error.localizedDescription, privacy: .public)")
 
         case .failed(let error):
             let cont = readyContinuation

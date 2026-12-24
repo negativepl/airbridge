@@ -49,6 +49,8 @@ enum MacSystemInfo {
     }
 
     private static func captureWallpaperWindow() async -> NSImage? {
+        // A phone connecting must never make macOS ask for Screen Recording.
+        guard await PermissionCenter.shared.canRecordScreen() else { return nil }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else { return nil }
         let mainID = (NSScreen.main ?? NSScreen.screens.first)?
             .deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -80,8 +82,18 @@ enum MacSystemInfo {
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let screen,
               let url = NSWorkspace.shared.desktopImageURL(for: screen),
+              !isInPromptingFolder(url),
               let image = NSImage(contentsOf: url) else { return "" }
         return jpegBase64(image)
+    }
+
+    /// Folders where reading a file makes macOS ask the user, which a phone
+    /// connecting must not cause.
+    static func isInPromptingFolder(_ url: URL) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let path = url.resolvingSymlinksInPath().path
+        let folders = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"].map { "\(home)/\($0)/" }
+        return (folders + ["/Volumes/"]).contains { path.hasPrefix($0) }
     }
 
     /// Downscaled (long edge 900 px) JPEG, base64.

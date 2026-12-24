@@ -9,6 +9,7 @@ struct MirrorTabView: View {
     let connectionService: ConnectionService
 
     @Environment(\.dismissWindow) private var dismissWindow
+    @State private var host = HostWindow()
     /// Indent of the options under a "Heading:" row, as System Settings.
     private static let subIndent: CGFloat = 20
 
@@ -65,6 +66,14 @@ struct MirrorTabView: View {
     /// shows none of them).
     private var startView: some View {
         Form {
+            if !missingPermissions.isEmpty {
+                Section {
+                    PermissionRows(kinds: missingPermissions)
+                } header: {
+                    Text(L10n.isPL ? "Uprawnienia do udostępniania ekranu Maca" : "Permissions for Sharing the Mac's Screen")
+                }
+            }
+
             modeSection(
                 slot: .forward,
                 icon: "iphone.gen3.radiowaves.left.and.right",
@@ -84,6 +93,7 @@ struct MirrorTabView: View {
                 icon: "macbook.and.iphone",
                 title: L10n.isPL ? "Ekran Maca na telefonie" : "Mac Screen on Phone",
                 subtitle: L10n.isPL ? "Lustro głównego ekranu Maca." : "Mirror this Mac's main screen.",
+                needsScreenRecording: true,
                 action: { startReverse(mode: 0) }
             ) {
                 EmptyView()
@@ -94,6 +104,7 @@ struct MirrorTabView: View {
                 icon: "rectangle.portrait.on.rectangle.portrait.angled",
                 title: L10n.isPL ? "Telefon jako drugi monitor" : "Phone as Second Display",
                 subtitle: L10n.isPL ? "Dodatkowy pulpit dopasowany do ekranu telefonu." : "An extra desktop shaped to the phone's screen.",
+                needsScreenRecording: true,
                 action: { startReverse(mode: 1) }
             ) {
                 // Named as in System Settings › Displays.
@@ -105,6 +116,17 @@ struct MirrorTabView: View {
             }
         }
         .formStyle(.grouped)
+        .background(WindowAccessor { [host] window in host.window = window })
+        .task { await PermissionCenter.shared.watch(in: host) }
+    }
+
+    /// What the phone still cannot do with this Mac's screen.
+    private var missingPermissions: [PermissionRows.Kind] {
+        let center = PermissionCenter.shared
+        var kinds: [PermissionRows.Kind] = []
+        if center.screenRecording == .missing || center.screenRecording == .needsRelaunch { kinds.append(.screenRecording) }
+        if center.control == .missing || center.control == .limited { kinds.append(.control) }
+        return kinds
     }
 
     /// One mode: icon, name and a line of explanation with Start on the
@@ -114,6 +136,7 @@ struct MirrorTabView: View {
         icon: String,
         title: String,
         subtitle: String,
+        needsScreenRecording: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder settings: () -> Settings
     ) -> some View {
@@ -130,6 +153,7 @@ struct MirrorTabView: View {
                 Spacer()
                 Button(L10n.isPL ? "Rozpocznij" : "Start", action: action)
                     .buttonStyle(.borderedProminent)
+                    .disabled(needsScreenRecording && missingPermissions.contains(.screenRecording))
             }
             .padding(.vertical, 4)
             settings()

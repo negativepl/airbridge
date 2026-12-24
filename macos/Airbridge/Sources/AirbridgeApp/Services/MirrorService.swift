@@ -45,6 +45,10 @@ public final class MirrorService {
     public private(set) var isStreaming: Bool = false
     /// True while we're sending OUR screen to the phone (reverse mirror).
     public private(set) var isReverseStreaming: Bool = false
+    /// The phone asked for the Mac's screen and Screen Recording is not allowed.
+    @ObservationIgnored var onScreenRecordingMissing: (() -> Void)?
+    /// Tells a late callback of an earlier session from the current one.
+    @ObservationIgnored private var reverseSession = 0
     /// True while the standalone Mirror window is showing the stream. The tab
     /// shows a placeholder instead of rendering the same stream twice (frames
     /// are fanned out per renderer, so this is a UX choice, not a constraint).
@@ -340,21 +344,21 @@ public final class MirrorService {
                 try decoder.decode(avccFrame: avcc, presentationTimestampUs: pts)
 
             case let .reverseInput(type, x, y):
-                if isReverseStreaming {
+                if acceptsPhoneInput {
                     ReverseInputInjector.injectPointer(type: type, xNorm: x, yNorm: y,
                                                        displayID: reverseDisplayID ?? CGMainDisplayID())
                 }
 
             case let .reverseScroll(dx, dy):
-                if isReverseStreaming {
+                if acceptsPhoneInput {
                     ReverseInputInjector.injectScroll(deltaX: dx, deltaY: dy)
                 }
 
             case let .reverseText(text):
-                if isReverseStreaming { ReverseInputInjector.injectText(text) }
+                if acceptsPhoneInput { ReverseInputInjector.injectText(text) }
 
             case let .reverseKey(code, modifiers):
-                if isReverseStreaming { ReverseInputInjector.injectKey(code: code, modifiers: modifiers) }
+                if acceptsPhoneInput { ReverseInputInjector.injectKey(code: code, modifiers: modifiers) }
 
             case let .reverseHello(token, w, h, mode):
                 Diag.log("Mirror", "received REVERSE_HELLO tokenBytes=\(token.count) phone=\(w)x\(h) mode=\(mode)")
@@ -364,7 +368,19 @@ public final class MirrorService {
                     return
                 }
                 authenticatedMirrorConnections.insert(connectionId)
-                startReverseMirror(mode: mode, phoneWidth: Int(w), phoneHeight: Int(h))
+                Task {
+                    // Checked before touching ScreenCaptureKit: a request from
+                    // the phone must not bring up a system prompt on the Mac.
+                    guard await PermissionCenter.shared.canRecordScreen() else {
+                        Diag.log("Mirror", "reverse mirror refused: no Screen Recording permission")
+                        onScreenRecordingMissing?()
+                        // Closing leaves the phone's viewer instead of a black screen.
+                        await server.disconnectClient(connectionId)
+                        return
+                    }
+                    guard authenticatedMirrorConnections.contains(connectionId) else { return }
+                    startReverseMirror(for: connectionId, mode: mode, phoneWidth: Int(w), phoneHeight: Int(h))
+                }
 
             case .status, .helloAck:
                 // Status logging is in Plan B; HELLO_ACK is server→client only — ignore if received.
@@ -373,6 +389,11 @@ public final class MirrorService {
         } catch {
             Diag.log("Mirror", "mirror error: \(error)")
         }
+    }
+
+    /// Without full control macOS drops the events, so they are not sent at all.
+    private var acceptsPhoneInput: Bool {
+        isReverseStreaming && PermissionCenter.shared.allowsControl
     }
 
     private func handleDisconnect(_ connectionId: String) {
@@ -397,7 +418,7 @@ public final class MirrorService {
 
     /// Phone asked us to send our screen. Spin up capture+encode and pump the
     /// resulting packets through a single ordered queue so frames stay in order.
-    private func startReverseMirror(mode: UInt8 = 0, phoneWidth: Int = 0, phoneHeight: Int = 0) {
+    private func startReverseMirror(for connectionId: String, mode: UInt8 = 0, phoneWidth: Int = 0, phoneHeight: Int = 0) {
         guard reversePipeline == nil else { return }
         let (stream, cont) = AsyncStream<Data>.makeStream(bufferingPolicy: .unbounded)
         reverseSendCont = cont
@@ -433,6 +454,8 @@ public final class MirrorService {
         }
         let bitrate = effectiveBitrateBps(width: bw, height: bh, quality: q)
 
+        reverseSession += 1
+        let session = reverseSession
         let pipeline = ReverseMirrorPipeline(
             fps: q.fps,
             bitrate: bitrate,
@@ -442,6 +465,9 @@ public final class MirrorService {
             onLog: { msg in Diag.log("Mirror", msg) },
             onDisplayID: { [weak self] id in
                 Task { @MainActor in self?.reverseDisplayID = id }
+            },
+            onCaptureStopped: { [weak self] in
+                Task { @MainActor in await self?.reverseCaptureStopped(session: session, connectionId: connectionId) }
             }
         )
         reversePipeline = pipeline
@@ -457,8 +483,18 @@ public final class MirrorService {
                 await MainActor.run {
                     if self.reversePipeline === pipeline { self.stopReverseMirror() }
                 }
+                await self.server.disconnectClient(connectionId)
             }
         }
+    }
+
+    /// macOS ended the capture. The phone's viewer closes instead of keeping the
+    /// last frame, and the user hears about it only if the permission is gone.
+    private func reverseCaptureStopped(session: Int, connectionId: String) async {
+        guard session == reverseSession, reversePipeline != nil else { return }
+        stopReverseMirror()
+        await server.disconnectClient(connectionId)
+        if await !PermissionCenter.shared.canRecordScreen() { onScreenRecordingMissing?() }
     }
 
     private func stopReverseMirror() {

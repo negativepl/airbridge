@@ -1,61 +1,59 @@
 import SwiftUI
 import Pairing
-import UserNotifications
-import CoreGraphics
-import ApplicationServices
 
 struct OnboardingView: View {
     let pairingService: PairingService
     let connectionService: ConnectionService
-    let hotkeyService: GlobalHotkeyService
-    let notificationService: NotificationService
+    /// Makes the Mac visible to phones; macOS then asks for Local Network access.
+    let startNetwork: () -> Void
     let onComplete: () -> Void
 
-    private enum Direction { case forward, backward }
-    @State private var page = 0
-    @State private var direction: Direction = .forward
+    static let pageKey = "onboardingPage"
+    private enum Page: Int, CaseIterable { case welcome, howItWorks, permissions, connect }
+    /// Saved, so a restart in the middle returns to the same page: macOS
+    /// quits the app when a permission changes.
+    @AppStorage(Self.pageKey) private var page = Page.welcome
     @State private var showPairing = false
-    @State private var accessibilityGranted = AXIsProcessTrusted()
-    @State private var accessibilityAwaitingRestart = false
-    @State private var screenRecordingGranted = CGPreflightScreenCaptureAccess()
-    @State private var notificationsAuthorized = false
-    @State private var accessibilityPollTimer: Timer?
+    @State private var host = HostWindow()
 
     private var isPL: Bool { L10n.isPL }
 
+    // Laid out like Apple's own welcome windows: a symbol, a large title, one
+    // line of text and a short list, with standard push buttons underneath.
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                switch page {
-                case 0: scrollablePage { welcomePage }.transition(.asymmetric(
-                    insertion: .move(edge: .leading),
-                    removal: .move(edge: .leading)
-                ))
-                case 1: scrollablePage { howItWorksPage }.transition(.asymmetric(
-                    insertion: .move(edge: direction == .forward ? .trailing : .leading),
-                    removal: .move(edge: direction == .forward ? .leading : .trailing)
-                ))
-                case 2: scrollablePage { permissionsPage }.transition(.asymmetric(
-                    insertion: .move(edge: direction == .forward ? .trailing : .leading),
-                    removal: .move(edge: direction == .forward ? .leading : .trailing)
-                ))
-                default: scrollablePage { connectPage }.transition(.asymmetric(
-                    insertion: .move(edge: .trailing),
-                    removal: .move(edge: .trailing)
-                ))
-                }
+            ZStack(alignment: .top) {
+                // Every page laid out invisibly: the stack takes the height of
+                // the tallest one, so the fixed-size window fits all of them in
+                // either language and the buttons never move.
+                ForEach(Page.allCases, id: \.self) { content(for: $0) }
+                    .hidden()
+                    .accessibilityHidden(true)
+
+                content(for: page)
+                    .id(page)
+                    .transition(.opacity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
 
             bottomBar
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { refreshNotificationStatus() }
-        .onDisappear {
-            accessibilityPollTimer?.invalidate()
-            accessibilityPollTimer = nil
+        .frame(width: 620)
+        .fixedSize(horizontal: false, vertical: true)
+        // The page carries its own title; the title bar keeps only the
+        // window buttons.
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            if let action = note.object as? String, action.hasPrefix("onboarding-"),
+               let target = Int(action.dropFirst(11)).flatMap(Page.init(rawValue:)) { page = target }
         }
+        #endif
+        .task(id: page) {
+            // Live while the page is open; the hidden copies must not watch.
+            if page == .permissions { await PermissionCenter.shared.watch(in: host) }
+        }
+        .background(WindowAccessor { [host] window in host.window = window })
         .sheet(isPresented: $showPairing) {
             PairingView(
                 pairingService: pairingService,
@@ -65,429 +63,235 @@ struct OnboardingView: View {
             .onChange(of: connectionService.isConnected) { _, connected in
                 if connected {
                     showPairing = false
-                    onComplete()
+                    finish()
                 }
             }
         }
     }
 
-    // MARK: - Scrollable page wrapper
-
-    /// Centers a page's content when it fits the viewport and lets it scroll
-    /// when it doesn't. This keeps the window (and therefore the pinned
-    /// bottom bar with the Next button) at a constant height across pages,
-    /// instead of the window growing for content-heavy pages and shifting
-    /// the button.
-    private func scrollablePage<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
-        GeometryReader { geo in
-            ScrollView(.vertical, showsIndicators: false) {
-                content()
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
-            }
+    @ViewBuilder
+    private func content(for page: Page) -> some View {
+        switch page {
+        case .welcome: welcomePage
+        case .howItWorks: howItWorksPage
+        case .permissions: permissionsPage
+        case .connect: connectPage
         }
     }
 
     // MARK: - Bottom bar
 
     private var bottomBar: some View {
-        HStack(spacing: 20) {
-            if page > 0 {
-                Button {
-                    direction = .backward
-                    withAnimation(.airbridgeQuick) { page -= 1 }
-                } label: {
-                    Text(isPL ? "Wstecz" : "Back")
-                        .font(.ab(.callout))
-                        .frame(minWidth: 96, minHeight: 40)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-            } else {
-                Color.clear.frame(width: 96, height: 40)
+        HStack {
+            if page != .welcome {
+                Button(isPL ? "Wstecz" : "Back") { move(by: -1) }
             }
-
             Spacer()
-
-            HStack(spacing: 10) {
-                ForEach(0..<4, id: \.self) { i in
-                    Capsule()
-                        .fill(i == page ? Color.accentColor : Color.primary.opacity(0.25))
-                        .frame(width: i == page ? 28 : 10, height: 10)
-                        .animation(.airbridgeQuick, value: page)
+            if page == .connect {
+                Button(isPL ? "Skonfiguruj później" : "Set Up Later", action: finish)
+                Button(isPL ? "Sparuj urządzenie…" : "Pair Device…") {
+                    // The page has explained it by now, so macOS may ask.
+                    startNetwork()
+                    showPairing = true
                 }
-            }
-
-            Spacer()
-
-            if page < 3 {
-                Button {
-                    direction = .forward
-                    withAnimation(.airbridgeQuick) { page += 1 }
-                } label: {
-                    Text(isPL ? "Dalej" : "Next")
-                        .font(.ab(.callout, weight: .semibold))
-                        .frame(minWidth: 96, minHeight: 40)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.accentColor).interactive(), in: .capsule)
-                .keyboardShortcut(.defaultAction)
-            } else {
-                HStack(spacing: 12) {
-                    Button {
-                        onComplete()
-                    } label: {
-                        Text(isPL ? "Pomiń" : "Skip")
-                            .font(.ab(.callout))
-                            .frame(minWidth: 96, minHeight: 40)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-
-                    Button {
-                        showPairing = true
-                    } label: {
-                        Text(isPL ? "Sparuj urządzenie" : "Pair Device")
-                            .font(.ab(.callout, weight: .semibold))
-                            .frame(minWidth: 180, minHeight: 40)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(.accentColor).interactive(), in: .capsule)
                     .keyboardShortcut(.defaultAction)
-                }
+            } else {
+                Button(isPL ? "Dalej" : "Continue") { move(by: 1) }
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(.horizontal, 48)
-        .padding(.top, 24)
-        .padding(.bottom, 40)
+        .padding(20)
     }
 
-    // MARK: - Page 1: Welcome
+    private func finish() {
+        UserDefaults.standard.removeObject(forKey: Self.pageKey)
+        onComplete()
+    }
+
+    private func move(by step: Int) {
+        guard let target = Page(rawValue: page.rawValue + step) else { return }
+        withAnimation(.airbridgeQuick) { page = target }
+    }
+
+    // MARK: - Pages
 
     private var welcomePage: some View {
-        VStack(spacing: 28) {
-            Spacer(minLength: 24)
-
-            if let iconURL = AppResources.bundle.url(forResource: "AppIcon", withExtension: "icns"),
-               let icon = NSImage(contentsOf: iconURL) {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 130, height: 130)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
-                    .symbolEffect(.bounce, value: page)
+        pageLayout(
+            title: "AirBridge",
+            subtitle: isPL
+                ? "Twój telefon i komputer Mac, połączone jak nigdy dotąd."
+                : "Your phone and Mac, finally on the same team."
+        ) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .scaledToFit()
+                .accessibilityHidden(true)
+        } content: {
+            featureList {
+                featureRow(
+                    "doc.on.clipboard",
+                    isPL ? "Wspólny schowek" : "Shared Clipboard",
+                    isPL ? "Kopiuj na jednym urządzeniu i wklejaj na drugim."
+                         : "Copy on one device and paste on the other.")
+                featureRow(
+                    "photo.on.rectangle",
+                    isPL ? "Pliki i zdjęcia" : "Files and Photos",
+                    isPL ? "Przeglądaj i przesyłaj je bezpośrednio, bez chmury."
+                         : "Browse and transfer them directly, without the cloud.")
+                featureRow(
+                    "rectangle.on.rectangle",
+                    isPL ? "Udostępnianie ekranu" : "Screen Sharing",
+                    isPL ? "Wyświetlaj ekran telefonu na Macu i ekran Maca na telefonie."
+                         : "See your phone screen on your Mac, and your Mac screen on your phone.")
+                featureRow(
+                    "bell.badge",
+                    isPL ? "Powiadomienia i wiadomości" : "Notifications and Messages",
+                    isPL ? "Odbieraj na Macu powiadomienia i SMS-y z telefonu."
+                         : "Get your phone's notifications and texts on your Mac.")
             }
-
-            VStack(spacing: 14) {
-                Text("AirBridge")
-                    .font(.abHeroName)
-                    .tracking(3)
-
-                Text(isPL
-                    ? "Twój telefon i komputer Mac, połączone jak nigdy dotąd."
-                    : "Your phone and Mac, finally on the same team.")
-                    .font(.ab(.title2))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                featureRow(
-                    icon: "doc.on.clipboard",
-                    text: isPL
-                        ? "Synchronizuj schowek między telefonem a Makiem"
-                        : "Sync the clipboard between your phone and Mac"
-                )
-                featureRow(
-                    icon: "photo.on.rectangle",
-                    text: isPL
-                        ? "Przeglądaj i przesyłaj pliki oraz zdjęcia, bez chmury"
-                        : "Browse and transfer files and photos without the cloud"
-                )
-                featureRow(
-                    icon: "rectangle.on.rectangle",
-                    text: isPL
-                        ? "Pokaż ekran telefonu na Macu i ekran Maca na telefonie"
-                        : "Show your phone screen on your Mac, and your Mac screen on your phone"
-                )
-                featureRow(
-                    icon: "bell.badge",
-                    text: isPL
-                        ? "Powiadomienia z telefonu na Macu"
-                        : "Your phone notifications on your Mac"
-                )
-                featureRow(
-                    icon: "sparkles",
-                    text: isPL
-                        ? "…i wiele więcej"
-                        : "…and much more"
-                )
-            }
-            .frame(maxWidth: 560, alignment: .leading)
-
-            Spacer(minLength: 24)
         }
-        .padding(.horizontal, 48)
-        .frame(maxWidth: .infinity)
     }
-
-    // MARK: - Page 2: How it works
 
     private var howItWorksPage: some View {
-        VStack(spacing: 40) {
-            Spacer(minLength: 40)
-
-            Image(systemName: "wifi")
-                .font(.system(size: 96, weight: .light))
-                .foregroundStyle(.primary)
-                .symbolEffect(.bounce, value: page)
-                .padding(.bottom, -40)
-
-            VStack(spacing: 14) {
-                Text(isPL ? "Jak to działa?" : "How it works")
-                    .font(.abPageTitle)
-
-                Text(isPL
-                    ? "Kilka rzeczy, które warto wiedzieć:"
-                    : "A few things worth knowing:")
-                    .font(.ab(.title2))
-                    .foregroundStyle(.secondary)
+        pageLayout(
+            title: isPL ? "Jak to działa" : "How It Works",
+            subtitle: isPL
+                ? "Urządzenia łączą się bezpośrednio w sieci lokalnej."
+                : "Your devices connect directly over your local network."
+        ) {
+            headerSymbol("macbook.and.iphone")
+        } content: {
+            featureList {
+                featureRow(
+                    "wifi",
+                    isPL ? "Ta sama sieć Wi-Fi" : "Same Wi-Fi Network",
+                    isPL ? "Telefon i Mac muszą być połączone z tą samą siecią."
+                         : "Your phone and Mac must be connected to the same network.")
+                featureRow(
+                    "magnifyingglass",
+                    isPL ? "Automatyczne wykrywanie" : "Automatic Discovery",
+                    isPL ? "Telefon znajduje Maca samodzielnie, bez wpisywania adresów IP."
+                         : "Your phone finds your Mac on its own, without entering IP addresses.")
+                featureRow(
+                    "lock",
+                    isPL ? "Prywatność" : "Privacy",
+                    isPL ? "Dane nie trafiają do chmury i nie opuszczają Twojej sieci."
+                         : "Your data never goes to the cloud and stays on your network.")
+                featureRow(
+                    "network.slash",
+                    isPL ? "Działa bez internetu" : "Works Offline",
+                    isPL ? "Wystarczy sieć lokalna, połączenie z internetem nie jest potrzebne."
+                         : "A local network is enough. No internet connection is needed.")
             }
-
-            VStack(alignment: .leading, spacing: 18) {
-                numberedRow(
-                    number: "1",
-                    text: isPL
-                        ? "Telefon i Mac muszą być w tej samej sieci Wi-Fi"
-                        : "Your phone and Mac must be on the same Wi-Fi network"
-                )
-                numberedRow(
-                    number: "2",
-                    text: isPL
-                        ? "Mac zostaje wykryty automatycznie, bez wpisywania adresów IP"
-                        : "Your Mac is found automatically, without entering IP addresses"
-                )
-                numberedRow(
-                    number: "3",
-                    text: isPL
-                        ? "Połączenie z internetem nie jest potrzebne, wszystko działa w sieci lokalnej"
-                        : "No internet connection is needed. Everything runs on your local network"
-                )
-                numberedRow(
-                    number: "4",
-                    text: isPL
-                        ? "Dane nie trafiają do chmury i nie opuszczają Twojej sieci"
-                        : "Your data stays on your network and never goes to the cloud"
-                )
-                numberedRow(
-                    number: "5",
-                    text: isPL
-                        ? "Parowanie kodem QR wykonujesz raz, później urządzenia łączą się automatycznie"
-                        : "Pair once with a QR code. After that, your devices connect automatically"
-                )
-            }
-            .frame(maxWidth: 620, alignment: .leading)
-
-            Spacer(minLength: 40)
         }
-        .padding(.horizontal, 48)
-        .frame(maxWidth: .infinity)
     }
-
-    // MARK: - Page 3: Permissions
 
     private var permissionsPage: some View {
-        VStack(spacing: 40) {
-            Spacer(minLength: 40)
-
-            Image(systemName: "checkmark.shield")
-                .font(.system(size: 96, weight: .light))
-                .foregroundStyle(.primary)
-                .symbolEffect(.bounce, value: page)
-                .padding(.bottom, -40)
-
-            VStack(spacing: 14) {
-                Text(isPL ? "Uprawnienia" : "Permissions")
-                    .font(.abPageTitle)
-                Text(isPL ? "Wszystkie poza siecią lokalną są opcjonalne. Możesz je pominąć i włączyć później w Ustawieniach."
-                          : "All except local network are optional. You can skip them and turn them on later in Settings.")
-                    .font(.ab(.title2)).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+        pageLayout(
+            title: isPL ? "Uprawnienia" : "Permissions",
+            subtitle: isPL
+                ? "Te uprawnienia są opcjonalne. Możesz je przyznać później w Ustawieniach."
+                : "These permissions are optional. You can grant them later in Settings."
+        ) {
+            headerSymbol("checkmark.shield")
+        } content: {
+            Form {
+                PermissionRows()
             }
-
-            VStack(alignment: .leading, spacing: 18) {
-            permissionRow(
-                icon: "bell.badge",
-                title: isPL ? "Powiadomienia" : "Notifications",
-                why: isPL ? "Powiadomienia z telefonu na Macu" : "Phone notifications on your Mac",
-                granted: notificationsAuthorized,
-                grant: {
-                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                        Task { @MainActor in
-                            refreshNotificationStatus()
-                        }
-                    }
-                })
-            permissionRow(
-                icon: "hand.tap",
-                title: isPL ? "Dostępność" : "Accessibility",
-                why: isPL ? "Skrót Quick Drop i sterowanie Makiem z telefonu" : "Quick Drop shortcut and controlling your Mac from the phone",
-                granted: accessibilityGranted,
-                awaitingRestart: accessibilityAwaitingRestart,
-                grant: {
-                    hotkeyService.requestAccessibilityAndStart()
-                    accessibilityAwaitingRestart = true
-                    startAccessibilityPolling()
-                })
-            permissionRow(
-                icon: "macwindow",
-                title: isPL ? "Nagrywanie ekranu" : "Screen recording",
-                why: isPL ? "Pokazywanie ekranu Maca na telefonie" : "Show your Mac's screen on your phone",
-                granted: screenRecordingGranted,
-                grant: {
-                    _ = CGRequestScreenCaptureAccess()
-                    screenRecordingGranted = CGPreflightScreenCaptureAccess()
-                })
-            permissionRow(
-                icon: "wifi",
-                title: isPL ? "Sieć lokalna" : "Local network",
-                why: isPL ? "Wykrywanie telefonu w Wi-Fi (systemowo przy 1. połączeniu)" : "Discover your phone on Wi-Fi (granted on first connect)",
-                granted: true,
-                grant: nil)
-            }
-            .frame(maxWidth: 620, alignment: .leading)
-
-            Spacer(minLength: 40)
-        }
-        .padding(.horizontal, 48)
-        .frame(maxWidth: .infinity)
-        .onAppear {
-            accessibilityGranted = AXIsProcessTrusted()
-            screenRecordingGranted = CGPreflightScreenCaptureAccess()
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 40)
         }
     }
-
-    @ViewBuilder
-    private func permissionRow(icon: String, title: String, why: String, granted: Bool, awaitingRestart: Bool = false, grant: (() -> Void)?) -> some View {
-        HStack(spacing: 18) {
-            Image(systemName: icon)
-                .font(.ab(.title2))
-                .foregroundStyle(.white)
-                .frame(width: 46, height: 46)
-                .glassEffect(.regular.tint(.accentColor), in: .rect(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ab(.headline))
-                Text(why).font(.ab(.subheadline)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            if granted {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.ab(.title3)).foregroundStyle(.green)
-            } else if awaitingRestart {
-                // macOS caches AXIsProcessTrusted() per-process — a freshly granted
-                // Accessibility permission only applies after a relaunch.
-                Button(isPL ? "Zrestartuj, aby zastosować" : "Restart to apply") { AppRelauncher.relaunch() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-            } else if let grant {
-                Button(isPL ? "Przyznaj" : "Grant", action: grant)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func refreshNotificationStatus() {
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            let authorized = settings.authorizationStatus == .authorized
-            Task { @MainActor in
-                notificationsAuthorized = authorized
-            }
-        }
-    }
-
-    private func startAccessibilityPolling() {
-        accessibilityPollTimer?.invalidate()
-        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            guard AXIsProcessTrusted() else { return }
-            Task { @MainActor in
-                accessibilityGranted = true
-                accessibilityPollTimer?.invalidate()
-                accessibilityPollTimer = nil
-            }
-        }
-    }
-
-    // MARK: - Page 4: Connect
 
     private var connectPage: some View {
-        VStack(spacing: 32) {
-            Spacer(minLength: 40)
-
-            Image(systemName: "qrcode")
-                .font(.system(size: 112, weight: .light))
-                .foregroundStyle(.primary)
-                .symbolEffect(.bounce, value: page)
-                .padding(.bottom, 8)
-
-            Text(isPL ? "Sparuj z telefonem" : "Pair with your phone")
-                .font(.abPageTitle)
-
-            VStack(spacing: 14) {
-                Text(isPL
-                    ? "Otwórz AirBridge na telefonie i zeskanuj kod QR."
-                    : "Open AirBridge on your phone and scan the QR code.")
-                    .font(.ab(.title2))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                Text(isPL
-                    ? "Oba urządzenia muszą być w tej samej sieci Wi-Fi."
-                    : "Both devices must be on the same Wi-Fi network.")
-                    .font(.ab(.callout))
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
+        pageLayout(
+            title: isPL ? "Sparuj z telefonem" : "Pair with Your Phone",
+            subtitle: isPL
+                ? "Parowanie wykonujesz tylko raz."
+                : "You only need to pair once."
+        ) {
+            headerSymbol("qrcode")
+        } content: {
+            featureList {
+                featureRow(
+                    "iphone",
+                    isPL ? "Otwórz AirBridge na telefonie" : "Open AirBridge on Your Phone",
+                    isPL ? "Telefon musi być w tej samej sieci Wi-Fi co Mac."
+                         : "Your phone must be on the same Wi-Fi network as your Mac.")
+                featureRow(
+                    "qrcode.viewfinder",
+                    isPL ? "Zeskanuj kod QR" : "Scan the QR Code",
+                    isPL ? "Kliknij „Sparuj urządzenie…”, aby wyświetlić kod na Macu."
+                         : "Click “Pair Device…” to show the code on your Mac.")
+                featureRow(
+                    "network",
+                    isPL ? "Zezwól na dostęp do sieci lokalnej" : "Allow Local Network Access",
+                    isPL ? "macOS zapyta o to podczas parowania. Bez tej zgody telefon nie znajdzie Maca automatycznie."
+                         : "macOS asks for this during pairing. Without it, your phone cannot find your Mac automatically.")
             }
-            .frame(maxWidth: 580)
-
-            Spacer(minLength: 40)
         }
-        .padding(.horizontal, 48)
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Components
 
-    private func featureRow(icon: String, text: String) -> some View {
-        HStack(spacing: 18) {
-            Image(systemName: icon)
-                .font(.ab(.title2))
-                .foregroundStyle(.white)
-                .frame(width: 46, height: 46)
-                .glassEffect(.regular.tint(.accentColor), in: .rect(cornerRadius: 12, style: .continuous))
-            Text(text)
-                .font(.ab(.headline))
-                .fixedSize(horizontal: false, vertical: true)
+    /// The shared page frame: the symbol, title and text sit in the same place
+    /// on every page.
+    private func pageLayout<Header: View, Content: View>(
+        title: String,
+        subtitle: String,
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(spacing: 0) {
+            header()
+                .frame(height: 80)
+            Text(title)
+                .font(.largeTitle.bold())
+                .padding(.top, 12)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 6)
+            content()
+                .padding(.top, 28)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
     }
 
+    private func headerSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 56))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+    }
 
-    private func numberedRow(number: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            Text(number)
-                .font(.ab(.title3, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .glassEffect(.regular.tint(.accentColor), in: .circle)
-            Text(text)
-                .font(.ab(.headline))
-                .padding(.top, 8)
-                .fixedSize(horizontal: false, vertical: true)
+    private func featureList<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 20) { rows() }
+            .frame(width: 420, alignment: .leading)
+    }
+
+    private func featureRow(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: icon)
+                .font(.title)
+                .foregroundStyle(.tint)
+                .frame(width: 40)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 }

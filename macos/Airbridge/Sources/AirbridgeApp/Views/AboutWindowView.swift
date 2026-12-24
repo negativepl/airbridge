@@ -25,7 +25,6 @@ struct AboutWindowView: View {
             VStack(spacing: 4) {
                 Text("AirBridge")
                     .font(.abAppName)
-                    .tracking(2)
 
                 Text(L10n.isPL ? "Wersja \(version)" : "Version \(version)")
                     .font(.ab(.footnote))

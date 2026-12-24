@@ -10,13 +10,14 @@ public enum ScreenCaptureError: Error, Sendable {
 /// Captures the Mac's main display via ScreenCaptureKit and hands raw
 /// CVPixelBuffers to a callback (for the reverse-mirror encoder). Requires the
 /// Screen Recording permission. Mirror of Android's MediaProjection capture.
-public final class ScreenCaptureService: NSObject, SCStreamOutput {
+public final class ScreenCaptureService: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Cap the long edge so we don't stream a full 3.5K retina panel to a phone.
     public static let defaultMaxLongEdge = 1920
 
     private var stream: SCStream?
     private let onConfigured: @Sendable (Int, Int) -> Void          // output width, height (px)
     private let onFrame: @Sendable (CVPixelBuffer, UInt64) -> Void   // pixelBuffer, ptsUs
+    private let onStopped: @Sendable (Error) -> Void
     private let queue = DispatchQueue(label: "com.airbridge.screencapture")
     private let targetDisplayID: CGDirectDisplayID?
     private let capLongEdge: Int?
@@ -34,13 +35,15 @@ public final class ScreenCaptureService: NSObject, SCStreamOutput {
                 capLongEdge: Int? = ScreenCaptureService.defaultMaxLongEdge,
                 forcedOutputSize: (Int, Int)? = nil,
                 onConfigured: @escaping @Sendable (Int, Int) -> Void,
-                onFrame: @escaping @Sendable (CVPixelBuffer, UInt64) -> Void) {
+                onFrame: @escaping @Sendable (CVPixelBuffer, UInt64) -> Void,
+                onStopped: @escaping @Sendable (Error) -> Void = { _ in }) {
         self.fps = fps
         self.targetDisplayID = targetDisplayID
         self.capLongEdge = capLongEdge
         self.forcedOutputSize = forcedOutputSize
         self.onConfigured = onConfigured
         self.onFrame = onFrame
+        self.onStopped = onStopped
         super.init()
     }
 
@@ -75,7 +78,7 @@ public final class ScreenCaptureService: NSObject, SCStreamOutput {
         config.queueDepth = 8
         config.showsCursor = true
 
-        let stream = SCStream(filter: filter, configuration: config, delegate: nil)
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         self.stream = stream
@@ -92,6 +95,13 @@ public final class ScreenCaptureService: NSObject, SCStreamOutput {
         let longEdge = max(width, height)
         let scale = (cap != nil && longEdge > cap!) ? Double(cap!) / Double(longEdge) : 1.0
         return (max(2, even(Double(width) * scale)), max(2, even(Double(height) * scale)))
+    }
+
+    // MARK: - SCStreamDelegate
+
+    /// macOS ended the capture: permission withdrawn, or "Stop Sharing" clicked.
+    public func stream(_ stream: SCStream, didStopWithError error: Error) {
+        onStopped(error)
     }
 
     // MARK: - SCStreamOutput

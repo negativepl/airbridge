@@ -1857,6 +1857,14 @@ class AirbridgeService : Service() {
 
     // --- Message handling ---
 
+    /** What the user can do about a [Message.MirrorError], or null for an unknown reason. */
+    @androidx.annotation.StringRes
+    private fun mirrorErrorText(reason: String): Int? = when (reason) {
+        "screen_recording_denied" -> com.airbridge.R.string.mac_screen_needs_permission
+        "screen_recording_needs_relaunch" -> com.airbridge.R.string.mac_screen_needs_relaunch
+        else -> null
+    }
+
     private fun handleIncomingMessage(message: Message) {
         when (message) {
             is Message.ClipboardUpdate -> {
@@ -2254,6 +2262,13 @@ class AirbridgeService : Service() {
             }
             is Message.MirrorError -> {
                 Log.w(TAG, "Mac reported mirror error: ${message.reason}")
+                // The Mac closes the viewer right after this, so the reason has
+                // to outlive it: a toast, not something inside the viewer.
+                mirrorErrorText(message.reason)?.let { text ->
+                    mainHandler.post {
+                        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
             }
             is Message.PhoneRing -> startRinging()
             is Message.PhoneRingStop -> stopRinging()

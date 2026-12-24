@@ -364,7 +364,7 @@ The sections above detail the representative messages. The full set of **52** co
 
 ## Mirror Binary Protocol
 
-The screen-mirror channel does **not** use JSON. It is a binary WebSocket (port 8767) where every message is framed as `[1-byte type][payload]`. The control WebSocket only carries the start/stop/error messages (`mirror_start_request`, `reverse_mirror_start`, `mirror_stop`, `mirror_error`); pixels and input flow over this binary channel.
+The screen-mirror channel does **not** use JSON. It is a binary WebSocket (port 8767) where every message is framed as `[1-byte type][payload]`. The control WebSocket only carries the start/stop/error messages (`mirror_start_request`, `reverse_mirror_start`, `mirror_stop`, `mirror_error`); pixels and input flow over this binary channel. `mirror_error` carries a `reason`; the phone explains `screen_recording_denied` and `screen_recording_needs_relaunch` to the user and only logs any other.
 
 | Byte | Frame | Direction | Purpose |
 |---|---|---|---|

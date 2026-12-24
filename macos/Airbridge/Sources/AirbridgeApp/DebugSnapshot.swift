@@ -51,12 +51,12 @@ enum DebugSnapshot {
             TransferPopup.shared.closeShelf()
             return
         }
-        // "shot:<name>": the main window as it is, without switching tabs.
+        // "shot:<name>": the main window as it is, or its open sheet.
         if target.hasPrefix("shot:") {
             NSApp.activate(ignoringOtherApps: true)
             mainWindow()?.makeKeyAndOrderFront(nil)
             try? await Task.sleep(nanoseconds: 400_000_000)
-            if let main = mainWindow() { await capture(main, name: String(target.dropFirst(5))) }
+            if let main = mainWindow() { await capture(main.attachedSheet ?? main, name: String(target.dropFirst(5))) }
             return
         }
         // "action:gallery-open" — runs a debug action without capturing.

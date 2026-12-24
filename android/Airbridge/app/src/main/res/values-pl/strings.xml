@@ -285,6 +285,8 @@
     <string name="quick_scan">Skanuj dokument</string>
     <string name="quick_clipboard">Schowek</string>
     <string name="quick_mac_screen">Ekran Maca</string>
+    <string name="mac_screen_needs_permission">Zezwól na nagrywanie ekranu w AirBridge na Macu</string>
+    <string name="mac_screen_needs_relaunch">Uruchom ponownie AirBridge na Macu, aby wyświetlić jego ekran</string>
     <string name="clipboard_copied">Skopiowano do schowka</string>
     <string name="home_section_headphones">Słuchawki</string>
     <string name="headphones_on_mac">Grają na Macu</string>

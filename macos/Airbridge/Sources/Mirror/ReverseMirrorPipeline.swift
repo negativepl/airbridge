@@ -31,6 +31,8 @@ public actor ReverseMirrorPipeline {
     private let onLog: @Sendable (String) -> Void
     /// The CGDirectDisplayID being captured — for mapping reverse-control input.
     private let onDisplayID: @Sendable (UInt32) -> Void
+    /// macOS ended the capture on its own.
+    private let onCaptureStopped: @Sendable () -> Void
 
     private var capture: ScreenCaptureService?
     private var virtualDisplay: ABVirtualDisplay?
@@ -61,7 +63,8 @@ public actor ReverseMirrorPipeline {
                 virtualSize: (Int, Int)? = nil,
                 onPacket: @escaping @Sendable (Data) -> Void,
                 onLog: @escaping @Sendable (String) -> Void = { _ in },
-                onDisplayID: @escaping @Sendable (UInt32) -> Void = { _ in }) {
+                onDisplayID: @escaping @Sendable (UInt32) -> Void = { _ in },
+                onCaptureStopped: @escaping @Sendable () -> Void = {}) {
         self.fps = fps
         self.bitrate = bitrate
         self.useHEVC = useHEVC
@@ -69,6 +72,7 @@ public actor ReverseMirrorPipeline {
         self.onPacket = onPacket
         self.onLog = onLog
         self.onDisplayID = onDisplayID
+        self.onCaptureStopped = onCaptureStopped
     }
 
     public func start() async throws {
@@ -164,6 +168,10 @@ public actor ReverseMirrorPipeline {
                     return
                 }
                 encoder.encode(pixelBuffer: pixelBuffer, ptsUs: pts)
+            },
+            onStopped: { [onLog, onCaptureStopped] error in
+                onLog("reverse capture ended by macOS: \(error)")
+                onCaptureStopped()
             }
         )
         self.capture = capture

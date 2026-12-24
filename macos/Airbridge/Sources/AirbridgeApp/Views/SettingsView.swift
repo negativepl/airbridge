@@ -13,8 +13,6 @@ struct SettingsView: View {
 
     @State private var viewModel: SettingsViewModel
     @State private var pairedAudio: [BluetoothAudioService.PairedAudioDevice] = []
-    @State private var accessibilityGranted: Bool = Self.accessibilityTrusted
-    @State private var accessibilityAwaitingRestart = false
     @AppStorage("launchAtLogin") private var launchAtLogin = false
     @AppStorage("playSound") private var playSound = true
     @AppStorage("clipboardReceipt") private var clipboardReceipt = true
@@ -30,7 +28,8 @@ struct SettingsView: View {
     @State private var isRecordingShortcut = false
     @State private var shortcutDisplay: String = GlobalHotkeyService.currentShortcutDisplay()
     @State private var shortcutMonitor: Any?
-    @State private var accessibilityPollTimer: Timer?
+    @State private var shortcutRefused = false
+    @State private var host = HostWindow()
     @State private var launchAtLoginError: String?
 
     init(connectionService: ConnectionService, pairingService: PairingService, hotkeyService: GlobalHotkeyService, notificationService: NotificationService, updateService: UpdateService, bluetoothAudio: BluetoothAudioService) {
@@ -53,6 +52,7 @@ struct SettingsView: View {
         Form {
             pairedDevicesSection(vm)
             generalSection
+            permissionsSection
             headphoneSection
             notificationsSection
             quickDropSection
@@ -65,14 +65,8 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             pairingService.refreshPairedDevices()
-            accessibilityGranted = Self.accessibilityTrusted
-            if !accessibilityGranted {
-                startAccessibilityPolling()
-            }
         }
         .onDisappear {
-            accessibilityPollTimer?.invalidate()
-            accessibilityPollTimer = nil
             // Leaving the view mid-recording must always remove the local
             // NSEvent monitor, or it would keep intercepting key events.
             isRecordingShortcut = false
@@ -84,37 +78,33 @@ struct SettingsView: View {
         .onChange(of: connectionService.isConnected) { _, _ in
             pairingService.refreshPairedDevices()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            let granted = Self.accessibilityTrusted
-            accessibilityGranted = granted
-            if granted {
-                accessibilityPollTimer?.invalidate()
-                accessibilityPollTimer = nil
-                hotkeyService.start()
-            }
+        .background(WindowAccessor { [host] window in host.window = window })
+        .task { await PermissionCenter.shared.watch(in: host) }
+        // The shortcut is off while a new one is recorded, so a recording left
+        // behind in the background ends.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            endRecordingShortcut()
         }
         .sheet(isPresented: $showPairing) {
             PairingView(pairingService: pairingService, connectionService: connectionService, isPresented: $showPairing)
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
+            if note.object as? String == "settings-apps" { showNotificationApps = true }
+        }
+        #endif
         .sheet(isPresented: $showNotificationApps) {
             NotificationAppsSheet(notificationService: notificationService)
         }
     }
 
-    /// Demo mode shows the shortcut as set up (it registers none).
-    nonisolated private static var accessibilityTrusted: Bool { DemoMode.isEnabled || AXIsProcessTrusted() }
-
-    private func startAccessibilityPolling() {
-        accessibilityPollTimer?.invalidate()
-        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            let granted = Self.accessibilityTrusted
-            Task { @MainActor in
-                accessibilityGranted = granted
-                if granted {
-                    accessibilityPollTimer?.invalidate()
-                    accessibilityPollTimer = nil
-                }
-            }
+    private var permissionsSection: some View {
+        Section {
+            PermissionRows()
+        } header: {
+            sectionHeader(L10n.isPL ? "Uprawnienia" : "Permissions",
+                          L10n.isPL ? "Wszystkie są opcjonalne. Możesz je zmienić w dowolnym momencie w Ustawieniach systemowych."
+                                    : "All of them are optional. You can change them at any time in System Settings.")
         }
     }
 
@@ -164,7 +154,14 @@ struct SettingsView: View {
         Section {
             Toggle(L10n.isPL ? "Pokazuj powiadomienia z telefonu" : "Show notifications from the phone", isOn: Binding(
                 get: { notificationService.enabled },
-                set: { notificationService.setEnabled($0) }
+                set: { on in
+                    notificationService.setEnabled(on)
+                    // Turning it on is the moment to ask; a refusal is shown,
+                    // with the way back, under Permissions.
+                    if on, PermissionCenter.shared.notifications == .notAsked {
+                        PermissionCenter.shared.requestNotifications()
+                    }
+                }
             ))
             Toggle(isOn: $showIncomingCalls) {
                 Text(L10n.isPL ? "Pokazuj połączenia przychodzące" : "Show incoming calls")
@@ -179,8 +176,9 @@ struct SettingsView: View {
                     Button(L10n.isPL ? "Wybierz…" : "Choose…") { showNotificationApps = true }
                         .disabled(!notificationService.enabled)
                 } label: {
-                    Text(L10n.isPL ? "Aplikacje" : "Apps")
-                    Text(notificationAppsSummary)
+                    Text(L10n.isPL ? "Aplikacje" : "Apps").dimmed(!notificationService.enabled)
+                    NotificationAppsSummary(notificationService: notificationService)
+                        .dimmed(!notificationService.enabled)
                 }
             }
         } header: {
@@ -191,13 +189,6 @@ struct SettingsView: View {
                               : (L10n.isPL ? "Powiadomienia pojawiają się na bieżąco, gdy telefon je otrzymuje."
                                      : "Notifications appear live, as the phone receives them."))
         }
-    }
-
-    /// "Włączone: 62 z 80", counted over the apps the phones have reported.
-    private var notificationAppsSummary: String {
-        let known = notificationService.knownApps.keys
-        let on = known.filter { !notificationService.disabledApps.contains($0) }.count
-        return L10n.isPL ? "Włączone: \(on) z \(known.count)" : "\(on) of \(known.count) on"
     }
 
     /// An app icon at menu size; NSWorkspace hands it out at 32 pt.
@@ -289,7 +280,11 @@ struct SettingsView: View {
                               : (L10n.isPL ? "Przenosi słuchawki Bluetooth między telefonem a tym Makiem."
                                      : "Moves Bluetooth headphones between the phone and this Mac."))
         }
-        .task { pairedAudio = await BluetoothAudioService.pairedAudioDevices() }
+        // Reading the headphones makes macOS ask for Bluetooth, so only once the
+        // user has turned the feature on.
+        .task(id: bluetoothAudio.enabled) {
+            if bluetoothAudio.enabled { pairedAudio = await BluetoothAudioService.pairedAudioDevices() }
+        }
     }
 
     private var quickDropSection: some View {
@@ -303,8 +298,8 @@ struct SettingsView: View {
                     }
                 }
             Toggle(isOn: $clipboardHistoryEnabled) {
-                Text(L10n.clipboardHistorySetting)
-                Text(L10n.clipboardHistorySettingCaption)
+                Text(L10n.clipboardHistorySetting).dimmed(!shelfEnabled)
+                Text(L10n.clipboardHistorySettingCaption).dimmed(!shelfEnabled)
             }
             .disabled(!shelfEnabled)
             .onChange(of: clipboardHistoryEnabled) { _, enabled in
@@ -314,35 +309,12 @@ struct SettingsView: View {
                 IslandShelfTrigger.shared.refresh()
             }
             Toggle(isOn: $basketEnabled) {
-                Text(L10n.basketSetting)
-                Text(L10n.basketSettingCaption)
+                Text(L10n.basketSetting).dimmed(!shelfEnabled)
+                Text(L10n.basketSettingCaption).dimmed(!shelfEnabled)
             }
             .disabled(!shelfEnabled)
             .onChange(of: basketEnabled) { _, enabled in
                 if !enabled { IslandBasket.shared.hide() }
-            }
-            LabeledContent(L10n.isPL ? "Dostęp do Dostępności" : "Accessibility Access") {
-                HStack(spacing: 10) {
-                    Label {
-                        Text(accessibilityGranted ? (L10n.isPL ? "Nadany" : "Granted")
-                                                  : (L10n.isPL ? "Nie nadano" : "Not Granted"))
-                    } icon: {
-                        Image(systemName: "circle.fill")
-                            .imageScale(.small)
-                            .foregroundStyle(accessibilityGranted ? .green : .red)
-                    }
-                    if !accessibilityGranted && accessibilityAwaitingRestart {
-                        // AXIsProcessTrusted() is cached per-process — a freshly granted
-                        // Accessibility permission only applies after a relaunch.
-                        Button(L10n.isPL ? "Uruchom ponownie" : "Relaunch") { AppRelauncher.relaunch() }
-                    } else if !accessibilityGranted {
-                        Button(L10n.isPL ? "Nadaj…" : "Grant…") {
-                            hotkeyService.requestAccessibilityAndStart()
-                            accessibilityAwaitingRestart = true
-                            startAccessibilityPolling()
-                        }
-                    }
-                }
             }
             LabeledContent(L10n.isPL ? "Skrót" : "Shortcut") {
                 HStack(spacing: 10) {
@@ -357,17 +329,22 @@ struct SettingsView: View {
                         isRecordingShortcut.toggle()
                         if !isRecordingShortcut { stopRecordingShortcut() }
                     }
-                    if UserDefaults.standard.integer(forKey: "dropZoneShortcutKeyCode") != 0 {
+                    if UserDefaults.standard.integer(forKey: "dropZoneShortcutModifiers") != 0 {
                         Button(L10n.resetToDefault) {
-                            UserDefaults.standard.removeObject(forKey: "dropZoneShortcutKeyCode")
-                            UserDefaults.standard.removeObject(forKey: "dropZoneShortcutModifiers")
+                            endRecordingShortcut()
+                            hotkeyService.resetToDefault()
+                            shortcutRefused = false
                             shortcutDisplay = GlobalHotkeyService.currentShortcutDisplay()
                         }
                     }
                 }
             }
+            if shortcutRefused {
+                Text(L10n.isPL ? "Ten skrót jest już używany przez system lub inną aplikację. Wybierz inny."
+                               : "This shortcut is already used by the system or another app. Choose a different one.")
+                    .foregroundStyle(.red)
+            }
         } header: {
-            // Accessibility needs no sentence here: its own row shows it.
             sectionHeader(L10n.quickDropShortcut, L10n.shelfSettingFooter)
         }
     }
@@ -437,120 +414,60 @@ struct SettingsView: View {
     }
 
     private func startRecordingShortcut() {
+        shortcutRefused = false
+        // Otherwise pressing the current shortcut would run it.
+        hotkeyService.stop()
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard modifiers.contains(.command) || modifiers.contains(.control) else {
+            if event.keyCode == 53, modifiers.isEmpty {   // Escape
+                endRecordingShortcut()
+                return nil
+            }
+            // The hot key takes the keys away from every app, so ⌘W or ⌘A
+            // alone must not become one.
+            guard GlobalHotkeyService.isAllowed(modifiers) else {
+                if modifiers.contains(.command) { endRecordingShortcut() }
                 return event
             }
-            UserDefaults.standard.set(Int(event.keyCode), forKey: "dropZoneShortcutKeyCode")
-            UserDefaults.standard.set(Int(modifiers.rawValue), forKey: "dropZoneShortcutModifiers")
+            shortcutRefused = !hotkeyService.change(keyCode: event.keyCode, modifiers: modifiers)
             shortcutDisplay = GlobalHotkeyService.currentShortcutDisplay()
-            isRecordingShortcut = false
-            stopRecordingShortcut()
+            endRecordingShortcut()
             return nil
         }
+    }
+
+    private func endRecordingShortcut() {
+        isRecordingShortcut = false
+        stopRecordingShortcut()
     }
 
     private func stopRecordingShortcut() {
         if let monitor = shortcutMonitor {
             NSEvent.removeMonitor(monitor)
             shortcutMonitor = nil
+            // The saved shortcut: the new one, or the old one after a cancel.
+            hotkeyService.start()
         }
     }
 }
 
-/// The apps whose notifications the phones have sent, each with its switch,
-/// laid out like an app list in System Settings › Privacy & Security: a title
-/// and explanation, a search field, a bordered list with the switch at the
-/// trailing edge and Done underneath. A `List`, so rows are created as they
-/// scroll into view.
-private struct NotificationAppsSheet: View {
+private extension View {
+    /// The text of a row whose control is unavailable. A form disables the
+    /// control alone and leaves its label at full strength, so the row looks
+    /// available; System Settings dims the text with it.
+    func dimmed(_ isDimmed: Bool) -> some View {
+        opacity(isDimmed ? 0.4 : 1)
+    }
+}
+
+/// "Włączone: 62 z 80", counted over the apps the phones have reported. A view
+/// of its own: a switch flipped in the sheet updates this line, not the page.
+private struct NotificationAppsSummary: View {
     let notificationService: NotificationService
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var searchText = ""
-
-    private var apps: [(package: String, name: String)] {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        return notificationService.knownApps
-            .map { (package: $0.key, name: $0.value) }
-            .filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.isPL ? "Powiadomienia aplikacji" : "App Notifications")
-                    .font(.headline)
-                Text(L10n.isPL ? "Wybierz aplikacje, których powiadomienia z telefonu mają być pokazywane na tym Macu."
-                               : "Choose the apps whose notifications from the phone are shown on this Mac.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            SearchField(text: $searchText, prompt: L10n.isPL ? "Szukaj" : "Search")
-
-            List(apps, id: \.package) { app in
-                LabeledContent(app.name) {
-                    Toggle(app.name, isOn: Binding(
-                        get: { !notificationService.disabledApps.contains(app.package) },
-                        set: { notificationService.setAppEnabled(app.package, $0) }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                }
-            }
-            // The box of a grouped form section, as on the Settings page
-            // behind the sheet: the system's fill, rounded, rows parted by
-            // separators. The bordered list style is a square-cornered table.
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10, style: .continuous))
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            .overlay {
-                if apps.isEmpty { ContentUnavailableView.search(text: searchText) }
-            }
-
-            HStack {
-                Spacer()
-                Button(L10n.isPL ? "Gotowe" : "Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 460, height: 560)
-    }
-}
-
-/// AppKit's search field. `.searchable` needs a toolbar to live in, and in a
-/// sheet that toolbar is a bar of its own with the field alone in a corner.
-private struct SearchField: NSViewRepresentable {
-    @Binding var text: String
-    let prompt: String
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = prompt
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        if field.stringValue != text { field.stringValue = text }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        private let text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
-            text.wrappedValue = field.stringValue
-        }
+        let known = notificationService.knownApps.keys
+        let on = known.count { !notificationService.disabledApps.contains($0) }
+        Text(L10n.isPL ? "Włączone: \(on) z \(known.count)" : "\(on) of \(known.count) on")
     }
 }

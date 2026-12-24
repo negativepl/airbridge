@@ -21,11 +21,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         IslandDebugRecorder.start()
         #endif
+
+        PermissionCenter.shared.start()
+
+        // A menu bar app starts in the background. The onboarding has to be
+        // seen, also when macOS reopens the app in the middle of it.
+        if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
+            NSApp.activate()
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // "Quit & Reopen" does not always reopen a menu bar app.
+        if AppRelauncher.isQuitFromSystemSettings { AppRelauncher.openAgainAfterExit() }
+        return .terminateNow
     }
 }
 
 
-@main
+/// Started by `Main`.
 struct AirbridgeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var connectionService: ConnectionService
@@ -74,7 +88,6 @@ struct AirbridgeApp: App {
         sms.configure(connectionService: connection)
         notifications.configure(connectionService: connection)
         filesBrowser.configure(connectionService: connection, fileTransferService: fileTransfer)
-        hotkey.configure(connectionService: connection, fileTransferService: fileTransfer)
         TransferPopup.shared.configure(connectionService: connection, fileTransferService: fileTransfer, clipboardService: clipboard)
         #if DEBUG
         IslandDebugRecorder.simulate = { [weak fileTransfer] kind in fileTransfer?.debugSimulate(kind) }
@@ -120,15 +133,27 @@ struct AirbridgeApp: App {
         _updateService = State(initialValue: update)
         _bluetoothAudioService = State(initialValue: bluetoothAudio)
 
-        if !DemoMode.isEnabled {
-            Task { @MainActor in
-                // The mirror listener needs the TLS identity before it starts;
-                // ConnectionService owns the TLSIdentityManager.
-                connection.provideMirrorTLSIdentity()
-                try? await mirror.start()
-                connection.startServer()
+        mirror.onScreenRecordingMissing = { [weak connection, weak notifications] in
+            let relaunch = PermissionCenter.shared.screenRecording == .needsRelaunch
+            // The phone shows its own text for each of these reasons.
+            let reason = relaunch ? "screen_recording_needs_relaunch" : "screen_recording_denied"
+            Task { try? await connection?.broadcast(.mirrorError(reason: reason)) }
+            // Without notifications the window itself has to say it.
+            if PermissionCenter.shared.notifications == .granted {
+                notifications?.postScreenRecordingMissing(relaunch: relaunch)
+            } else {
+                MainWindow.show(.mirror)
             }
         }
+
+        // Appearing on the network makes macOS ask for Local Network access, so
+        // a new user first gets to the page that explains it.
+        let startNetwork = Self.networkStarter(connection: connection, mirror: mirror)
+        _startNetwork = State(initialValue: startNetwork)
+        if UserDefaults.standard.bool(forKey: "onboardingCompleted") { startNetwork() }
+
+        // Once the app runs: the shortcut works from launch, in any window state.
+        Task { @MainActor in hotkey.start() }
         clipboard.startMonitoring()
         #if DEBUG
         Task { @MainActor in
@@ -142,8 +167,6 @@ struct AirbridgeApp: App {
             }
         }
         #endif
-        // hotkey.start() is called from body .onAppear to avoid blocking init
-
         // Set app icon from bundled icns
         if let iconURL = AppResources.bundle.url(forResource: "AppIcon", withExtension: "icns"),
            let icon = NSImage(contentsOf: iconURL) {
@@ -152,6 +175,23 @@ struct AirbridgeApp: App {
     }
 
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
+    @State private var startNetwork: @MainActor () -> Void
+
+    /// Starts the servers and Bonjour, once however often it is called.
+    private static func networkStarter(connection: ConnectionService, mirror: MirrorService) -> @MainActor () -> Void {
+        var started = false
+        return {
+            guard !DemoMode.isEnabled, !started else { return }
+            started = true
+            Task { @MainActor in
+                // The mirror listener needs the TLS identity before it starts;
+                // ConnectionService owns the TLSIdentityManager.
+                connection.provideMirrorTLSIdentity()
+                try? await mirror.start()
+                connection.startServer()
+            }
+        }
+    }
 
     /// Tekst baterii w ikonie paska menu. Przy ładowaniu ze znanym czasem
     /// dokłada pozostały czas do pełna, np. „⚡85%, 45 min".
@@ -161,6 +201,24 @@ struct AirbridgeApp: App {
             return "\(base), \(formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL))"
         }
         return base
+    }
+
+    private static let mainWindowSize = CGSize(width: 920, height: 680)
+
+    /// Gives the main window its default size, around its current centre and
+    /// within the screen.
+    private static func growMainWindow() {
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { return }
+        let old = window.frame
+        var frame = CGRect(x: old.midX - mainWindowSize.width / 2, y: old.midY - mainWindowSize.height / 2,
+                           width: mainWindowSize.width, height: mainWindowSize.height)
+        if let visible = window.screen?.visibleFrame {
+            frame.size.width = min(frame.width, visible.width)
+            frame.size.height = min(frame.height, visible.height)
+            frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+            frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+        }
+        window.setFrame(frame, display: true)
     }
 
     var body: some Scene {
@@ -181,23 +239,31 @@ struct AirbridgeApp: App {
                         updateService: updateService,
                         bluetoothAudioService: bluetoothAudioService
                     )
-                    .onAppear { hotkeyService.start() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     OnboardingView(
                         pairingService: pairingService,
                         connectionService: connectionService,
-                        hotkeyService: hotkeyService,
-                        notificationService: notificationService,
-                        onComplete: { onboardingCompleted = true }
+                        startNetwork: startNetwork,
+                        onComplete: {
+                            startNetwork()
+                            onboardingCompleted = true
+                        }
                     )
-                    .frame(minWidth: 900, minHeight: 700)
                 }
+            }
+            // The onboarding is smaller than the main window, which would
+            // otherwise open squeezed to its minimum size right after it.
+            .onChange(of: onboardingCompleted) { _, completed in
+                if completed { Task { @MainActor in Self.growMainWindow() } }
             }
         }
         // Sidebar plus the width of a grouped form: the Home and Settings pages
         // fill it without empty bands on both sides, as in System Settings.
-        .defaultSize(width: 920, height: 680)
-        .windowResizability(.contentMinSize)
+        .defaultSize(Self.mainWindowSize)
+        // The content sets the limits: the onboarding has one fixed size, so
+        // nothing on it is ever cut off, and the main window resizes freely.
+        .windowResizability(.contentSize)
         .commands {
             // Remove "New Window" and related document commands we don't use.
             CommandGroup(replacing: .newItem) { }

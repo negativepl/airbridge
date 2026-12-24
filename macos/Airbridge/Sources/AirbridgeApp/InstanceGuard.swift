@@ -23,6 +23,17 @@ enum InstanceGuard {
         running.first { $0.bundleId == bundleId && $0.pid != selfPID }?.pid
     }
 
+    /// Czeka, aż proces się zakończy. `true`, jeśli zakończył się w tym czasie.
+    /// Pyta jądro, bo lista `runningApplications` nie odświeża się bez run loopa.
+    static func waitForExit(of pid: Int32, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while kill(pid, 0) == 0 {
+            if Date() >= deadline { return false }
+            usleep(50_000)
+        }
+        return true
+    }
+
     /// Jeśli inna instancja AirBridge już działa: aktywuje ją i kończy bieżący proces.
     /// Musi być wywołane jako pierwsza rzecz przy starcie, ZANIM wystartują serwery.
     static func terminateIfAlreadyRunning() {
@@ -41,6 +52,12 @@ enum InstanceGuard {
 
         // Przekaż fokus już działającej instancji, żeby klik użytkownika coś robił.
         NSRunningApplication(processIdentifier: otherPID)?.activate()
+
+        // „Zakończ i otwórz ponownie” w Ustawieniach systemowych potrafi
+        // uruchomić nową kopię, zanim stara się zamknie. Zakończenie się tutaj
+        // od razu zostawiłoby użytkownika bez żadnej działającej kopii, więc
+        // najpierw dajemy starej chwilę na wyjście.
+        if waitForExit(of: otherPID, timeout: 3) { return }
         exit(0)
     }
 }
