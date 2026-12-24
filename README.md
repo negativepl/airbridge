@@ -38,6 +38,7 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 - [Features](#features)
 - [Security and privacy](#security-and-privacy)
 - [Download](#download)
+- [FAQ](#faq)
 - [Tested on](#tested-on)
 - [How it works](#how-it-works)
 - [Building from source](#building-from-source)
@@ -49,7 +50,7 @@ It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, bu
 
 ### Getting started
 
-A short setup on the Mac explains what AirBridge does, asks for the optional permissions and pairs the phone with a QR code. Every permission can be skipped and granted later in Settings, and each one takes effect as soon as it is turned on.
+A short setup on the Mac explains what AirBridge does, asks for the optional permissions and pairs the phone with a QR code. Every permission can be skipped and granted later in Settings, and AirBridge notices the change right away.
 
 <p align="center">
   <img src="docs/screenshots/macos/setup.jpg" alt="Setup on the Mac: welcome, permissions and pairing" width="100%" />
@@ -155,7 +156,7 @@ Read and reply to SMS conversations on the Mac, with contact names and search. S
 - **Phone screen on the Mac:** the Android screen appears in a Mac window for viewing. Capturing the phone screen always goes through the Android system consent prompt.
 - **Mac screen on the phone:** the Mac's main screen streams to the phone, where it can be zoomed and panned. The Mac is controlled from a trackpad panel (one finger clicks, two fingers right-click, a two-finger drag scrolls) and the phone's keyboard.
 - **Phone as a second display:** macOS gets a virtual Retina display shaped to the phone's screen.
-- **Low latency:** hardware H.264 encoding, with HEVC as an option. Each mode has its own resolution, frame rate and bitrate settings.
+- **Low latency:** hardware HEVC encoding, with H.264 as an option. Each mode has its own frame rate, bitrate and codec settings. The resolution of the phone's screen and the interface size of the second display can be changed too.
 
 <table>
   <tr>
@@ -239,6 +240,29 @@ Installing over ADB from a computer is not affected by this check:
    ```
 
 The command prints `Success` when the app is installed. Use the same command to install later versions; `-r` keeps the app's data and pairing. USB debugging can be turned off again afterwards.
+
+---
+
+## FAQ
+
+### Why does screen sharing stutter about twice a second?
+
+On Wi-Fi, the usual cause is macOS, not AirBridge. AirDrop, AirPlay, Handoff and similar Apple features use a direct wireless link called AWDL. It meets other Apple devices on fixed Wi-Fi channels (6, 44 and 149), and the Mac has to leave the router's channel to reach them. Each time, the network connection pauses.
+
+On a MacBook Pro (M5 Max) with macOS 27.3.1, these pauses came every 524 ms and lasted up to about 80 ms. They also appeared between the Mac and the router with no phone involved, while the phone's own connection to the router stayed steady. With AWDL turned off, the pauses were gone, and the Mac's screen on the phone went from about 48 to 54 frames per second. The codec makes no difference.
+
+What you can do:
+
+- **Connect the Mac to the router with an Ethernet cable.** The Mac's traffic then no longer goes through Wi-Fi.
+- **Turn AWDL off for a while.** Run this in Terminal:
+
+  ```bash
+  sudo ifconfig awdl0 down
+  ```
+
+  AirDrop, AirPlay, Handoff, Sidecar and Universal Control stop working until it is on again. macOS can turn it back on by itself, for example after sleep or a restart. To turn it on yourself, run `sudo ifconfig awdl0 up`.
+
+Turning off AirDrop, Handoff, AirPlay Receiver, Continuity Camera and iPhone widgets in System Settings did not stop the pauses on the Mac tested above.
 
 ---
 
