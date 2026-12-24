@@ -153,6 +153,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
     func downloadPhoto(photoId: String) {
         guard let connectionService else { return }
         let message = Message.galleryDownloadRequest(photoId: photoId)
+        connectionService.fileTransferService?.expectFiles(1)
         Task {
             try? await connectionService.sendToActive(message)
         }

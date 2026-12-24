@@ -441,6 +441,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     func download(_ entry: FileEntry) {
         guard let connectionService else { return }
         let transferId = UUID().uuidString
+        fileTransferService?.expectFiles(1)
         Task { try? await connectionService.sendToActive(.fileDownloadRequest(transferId: transferId, path: entry.relativePath)) }
     }
 
@@ -451,9 +452,8 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     func upload(urls: [URL]) {
         guard let fileTransferService else { return }
-        for url in urls {
-            fileTransferService.sendFile(url: url, destinationDir: currentPath)
-        }
+        // Together: one question on the phone and one sound here.
+        fileTransferService.sendFiles(urls, destinationDir: currentPath)
     }
 
     // MARK: - ActiveDeviceObserver

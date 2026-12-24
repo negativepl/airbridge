@@ -138,6 +138,13 @@ final class FileTransferService: MessageHandler {
     /// How long the rejected state stays up. Internal so tests can shorten it.
     @ObservationIgnored var rejectedHold: TimeInterval = 2
 
+    /// One sound for a series of received files. Internal so tests can listen.
+    @ObservationIgnored lazy var receiveChime = ReceiveChime { [weak self] in self?.playReceiveSound() }
+
+    /// The Mac asked the phone for files (gallery, file browser): they come
+    /// without an offer, and count towards the same series.
+    func expectFiles(_ count: Int) { receiveChime.expect(count) }
+
     /// Something new takes the island: the result still on it goes, and its
     /// pending hide and cleanup no longer count.
     private func claimIsland() {
@@ -284,6 +291,7 @@ final class FileTransferService: MessageHandler {
         claimIsland()
         isReceivingFile = true
         isAwaitingAcceptedTransfer = true
+        receiveChime.expect(offers.count)
         for offer in offers { acceptedIncomingTransferIds.insert(offer.transferId) }
         let connectionService = self.connectionService
         Task {
@@ -357,6 +365,7 @@ final class FileTransferService: MessageHandler {
         // An outgoing offer can't be answered over a dead session either —
         // fail its wait instead of leaving the island stuck on "waiting".
         failPendingOutgoingWait()
+        receiveChime.connectionLost()
         let wasReceiving = receivingOwnerKey != nil
         receivingOwnerKey = nil
         acceptedIncomingTransferIds.removeAll()
@@ -896,7 +905,8 @@ final class FileTransferService: MessageHandler {
                 TransferPopup.shared.hide()
                 // The island lands its result after the ring closes; the chime lands with it.
                 try? await Task.sleep(for: TransferPopupView.landingHold)
-                self.playReceiveSound()
+                // More files are waiting their turn: one sound, after the last.
+                if self.sendQueue.isEmpty { self.playReceiveSound() }
                 try? await Task.sleep(for: .seconds(3) - TransferPopupView.landingHold)
             } else {
                 // Transport error or stall — drop the registration so a late
@@ -937,6 +947,7 @@ final class FileTransferService: MessageHandler {
                 let ownerKey = "\(senderHost)|\(filename)"
                 // A preview has its own window and never touches the island.
                 let isPreview = self.pendingPreview?.filename == filename
+                var isSaved = false
                 let ownsPopup = !isPreview && (self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey)
                 if self.receivingOwnerKey == nil, !isPreview {
                     // So small that no progress was reported: it takes the
@@ -984,7 +995,7 @@ final class FileTransferService: MessageHandler {
                     do {
                         try FileManager.default.moveItem(at: tempURL, to: safeDest)
                         if ownsPopup { self.lastReceivedFileURL = safeDest }
-                        self.playReceiveSound()
+                        isSaved = true
                     } catch {
                         #if DEBUG
                         print("[FileTransferService] X-Destination-Dir save failed: \(error); falling back to Downloads")
@@ -993,7 +1004,7 @@ final class FileTransferService: MessageHandler {
                         do {
                             let saved = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
                             if ownsPopup { self.lastReceivedFileURL = saved }
-                            self.playReceiveSound()
+                            isSaved = true
                         } catch {
                             #if DEBUG
                             print("[FileTransferService] Downloads fallback also failed: \(error)")
@@ -1005,7 +1016,7 @@ final class FileTransferService: MessageHandler {
                     do {
                         let saved = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
                         if ownsPopup { self.lastReceivedFileURL = saved }
-                        self.playReceiveSound()
+                        isSaved = true
                     } catch {
                         #if DEBUG
                         print("[FileTransferService] HTTP file save failed: \(error)")
@@ -1013,6 +1024,8 @@ final class FileTransferService: MessageHandler {
                         try? FileManager.default.removeItem(at: tempURL)
                     }
                 }
+
+                if !isPreview { self.receiveChime.settled(ownerKey, saved: isSaved) }
 
                 guard ownsPopup else { return }
                 if self.receivingCapture {
@@ -1059,6 +1072,7 @@ final class FileTransferService: MessageHandler {
                     return
                 }
                 let ownerKey = "\(senderHost)|\(filename)"
+                self.receiveChime.settled(ownerKey, saved: false)
                 // nil owner + isReceivingFile covers aborts that land before
                 // the first progress callback claimed the popup — the accept
                 // flow already flipped isReceivingFile on, and it must not
@@ -1095,6 +1109,7 @@ final class FileTransferService: MessageHandler {
         // concurrent upload from another phone runs headless until
         // the owner finishes.
         let ownerKey = "\(senderHost)|\(filename)"
+        receiveChime.progressed(ownerKey)
         var followsResult = false
         if self.receivingOwnerKey == nil {
             self.receivingOwnerKey = ownerKey
