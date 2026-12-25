@@ -332,6 +332,13 @@ struct AirbridgeApp: App {
                     .disabled(!connectionService.isConnected)
             }
 
+            // View ▸ the shortcut other apps have for hiding their sidebar.
+            CommandGroup(after: .sidebar) {
+                Button(SidebarToggle.title(.shared)) { SidebarColumn.shared.toggle() }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                    .disabled(!onboardingCompleted)
+            }
+
             // Replace Apple menu → About with our custom SwiftUI About window
             // (a Window scene registered below with id "about"). Openable via
             // the openWindow environment action, which must be captured inside

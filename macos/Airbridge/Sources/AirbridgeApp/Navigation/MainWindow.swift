@@ -16,6 +16,7 @@ struct MainWindow: View {
     }
     @State private var galleryInspector = GalleryInspector()
     @State private var galleryViewer = GalleryViewer()
+    private let sidebar = SidebarColumn.shared
     @Environment(\.openWindow) private var openWindow
 
     let connectionService: ConnectionService
@@ -34,7 +35,7 @@ struct MainWindow: View {
         // A tab switch is instant, so the gallery's Info column goes and comes
         // with its tab instead of sliding over the next one.
         TabView(selection: Binding(get: { selectedTab }, set: { select($0) })) {
-            Tab(NavigationItem.home.title, systemImage: "house.fill", value: .home) {
+            Tab(value: NavigationItem.home) {
                 ScreenContainer(scroll: false) {
                     HomeView(
                         connectionService: connectionService,
@@ -48,9 +49,11 @@ struct MainWindow: View {
                         }
                     )
                 }
+            } label: {
+                Label(NavigationItem.home.title, systemImage: NavigationItem.home.iconName)
             }
 
-            Tab(NavigationItem.gallery.title, systemImage: "photo.on.rectangle", value: .gallery) {
+            Tab(value: NavigationItem.gallery) {
                 // In a NavigationStack, as Apple's sidebarAdaptable samples: the
                 // Info column belongs to the tab (it comes and goes with it),
                 // and here it also slides in, which it did not when attached
@@ -64,28 +67,37 @@ struct MainWindow: View {
                 .inspector(isPresented: $galleryInspector.shown) {
                     PhotoInfo(photo: galleryInspector.photo)
                         .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
+                        .labelStyle(.automatic)
                 }
+            } label: {
+                Label(NavigationItem.gallery.title, systemImage: NavigationItem.gallery.iconName)
             }
 
-            Tab(NavigationItem.files.title, systemImage: "folder.fill", value: .files) {
+            Tab(value: NavigationItem.files) {
                 ScreenContainer(scroll: false) {
                     FilesBrowserView(filesBrowserService: filesBrowserService, connectionService: connectionService)
                 }
+            } label: {
+                Label(NavigationItem.files.title, systemImage: NavigationItem.files.iconName)
             }
 
-            Tab(NavigationItem.messages.title, systemImage: "message.fill", value: .messages) {
+            Tab(value: NavigationItem.messages) {
                 ScreenContainer(scroll: false) {
                     MessagesView(smsService: smsService, connectionService: connectionService)
                 }
+            } label: {
+                Label(NavigationItem.messages.title, systemImage: NavigationItem.messages.iconName)
             }
 
-            Tab(NavigationItem.mirror.title, systemImage: "iphone.gen3.radiowaves.left.and.right", value: .mirror) {
+            Tab(value: NavigationItem.mirror) {
                 ScreenContainer(scroll: false) {
                     MirrorTabView(mirrorService: mirrorService, connectionService: connectionService)
                 }
+            } label: {
+                Label(NavigationItem.mirror.title, systemImage: NavigationItem.mirror.iconName)
             }
 
-            Tab(NavigationItem.settings.title, systemImage: "gearshape.fill", value: .settings) {
+            Tab(value: NavigationItem.settings) {
                 ScreenContainer(scroll: false) {
                     SettingsView(
                         connectionService: connectionService,
@@ -96,19 +108,24 @@ struct MainWindow: View {
                         bluetoothAudio: bluetoothAudioService
                     )
                 }
+            } label: {
+                Label(NavigationItem.settings.title, systemImage: NavigationItem.settings.iconName)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        // The sidebar never gets narrower than its longest tab title, so a
-        // label such as "Udostępnianie ekranu" is never cut to "Udostępn…".
+        .labelStyle(SidebarLabelStyle())
+        // Its place is taken by SidebarToggle. Only from inside the sidebar
+        // does the system give the button up.
+        .tabViewSidebarFooter { Color.clear.frame(height: 0).toolbar(removing: .sidebarToggle) }
+        .overlay(alignment: .bottomLeading) { SidebarToggle(column: sidebar) }
         .background(WindowAccessor { window in
             guard window.identifier?.rawValue.hasPrefix("main") == true else { return }
-            Self.fitSidebar(in: window)
+            sidebar.adopt(window)
         })
-        // The window keeps room for the sidebar even while it is hidden, so
-        // showing it never has to grow a squeezed window in one jump. SwiftUI
-        // sets the window's minimum to the detail minimum alone whenever the
-        // sidebar hides, so it is raised again as a resize begins.
+        // The window keeps room for the full sidebar even while it is a strip
+        // of icons, so expanding it never has to grow a squeezed window in one
+        // jump. SwiftUI sets the minimum on its own, so it is raised again as a
+        // resize begins.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { note in
             guard let window = note.object as? NSWindow, window.identifier?.rawValue.hasPrefix("main") == true else { return }
             let minWidth = ScreenMetrics.minDetailWidth + ScreenMetrics.sidebarWidth
@@ -127,6 +144,7 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
             if let action = note.object as? String, action.hasPrefix("tab-"),
                let tab = NavigationItem(rawValue: String(action.dropFirst(4))) { select(tab) }
+            if note.object as? String == "sidebar" { sidebar.toggle() }
         }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeSelectTab)) { note in
@@ -142,6 +160,10 @@ struct MainWindow: View {
         // Liquid Glass scroll edge effect works on every tab without a filler
         // item here.
         .toolbar {
+            // Pages without actions of their own keep the window's toolbar too:
+            // without any item it goes, and the title and the window's buttons
+            // jumped up on Home and Settings.
+            ToolbarSpacer(.flexible)
             // Active-device switcher — drives which phone Gallery/Files/SMS/send
             // target. Trailing edge (right), shown only when more than one phone
             // is connected; with one, everything just targets it.
@@ -205,38 +227,6 @@ struct MainWindow: View {
                 }
             }
         }
-    }
-
-    /// Raises the sidebar column's minimum width to fit the widest tab title
-    /// (icon, gaps and insets included). `TabView(.sidebarAdaptable)` exposes no
-    /// width modifier, so this sets it on the split view item AppKit uses.
-    private static func fitSidebar(in window: NSWindow) {
-        guard let contentView = window.contentView,
-              let splitView = firstSplitView(in: contentView),
-              let controller = splitView.delegate as? NSSplitViewController,
-              let sidebar = controller.splitViewItems.first,
-              sidebar.behavior == .sidebar else { return }
-        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let widestTitle = NavigationItem.topItems
-            .map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
-            .max() ?? 0
-        // Row insets, icon column and the gap after it, measured on macOS 27.
-        let needed = (widestTitle + 76).rounded(.up)
-        if sidebar.minimumThickness < needed { sidebar.minimumThickness = needed }
-        // A width restored from an earlier launch can already be narrower; the
-        // new minimum only limits dragging, so widen an open sidebar once here.
-        if !sidebar.isCollapsed, let sidebarView = splitView.arrangedSubviews.first,
-           sidebarView.frame.width < needed {
-            splitView.setPosition(needed, ofDividerAt: 0)
-        }
-    }
-
-    private static func firstSplitView(in view: NSView) -> NSSplitView? {
-        if let split = view as? NSSplitView { return split }
-        for sub in view.subviews {
-            if let found = firstSplitView(in: sub) { return found }
-        }
-        return nil
     }
 
     private func select(_ tab: NavigationItem) {

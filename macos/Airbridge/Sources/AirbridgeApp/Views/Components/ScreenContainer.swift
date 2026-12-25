@@ -29,6 +29,8 @@ struct ScreenContainer<Content: View>: View {
         // open and then snapped. The window's own minimum is set in MainWindow.
         content_
             .frame(minWidth: ScreenMetrics.minDetailWidth, minHeight: 520)
+            // The sidebar's own style (SidebarLabelStyle) stays in the sidebar.
+            .labelStyle(.automatic)
     }
 
     @ViewBuilder private var content_: some View {
