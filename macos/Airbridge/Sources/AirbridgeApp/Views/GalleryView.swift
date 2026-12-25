@@ -68,6 +68,10 @@ struct GalleryView: View {
                         guard opening == viewer.opening else { return }
                         withAnimation(Self.chromeMorph) { viewer.chrome = on }
                     },
+                    onClosing: {
+                        guard opening == viewer.opening else { return }
+                        viewer.leave()
+                    },
                     // At rest on the tile: the viewer goes, the tile and its
                     // outline show, and the grid's chrome returns, in one still frame.
                     onClosed: {
@@ -266,17 +270,19 @@ struct GalleryView: View {
                 guard let request else { return }
                 proxy.scrollTo(request.id, anchor: request.anchor)
             }
-            // Over an open photo the grid's edge effect drew a darker band
-            // under the toolbar, but only while the Info column was hidden:
-            // the photo's header now looks the same either way.
-            .scrollEdgeEffectHidden(showsViewerChrome, for: .top)
+            // The photos blur under the title and buttons as the icons do in a
+            // Finder window. Left to itself, macOS draws a weaker strip here
+            // that dark photos show through, until the Info column is shown.
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectHidden(hidesHeaderBackground, for: .top)
         }
         // Open photo: "28 czerwca 2025 o 17:11:27" over "23 z 147", as Photos.
         .navigationTitle(viewerTitle ?? (L10n.isPL ? "Galeria" : "Gallery"))
-        // One header for the grid and the open photo, never redrawn between
-        // them: no toolbar background in either (over a photo it showed a
-        // lighter band that blinked whenever the Info column was toggled).
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // The system's background over the grid: hiding it takes the edge
+        // effect away too, and the title lay on bare photos. An open photo has
+        // plain window background up there, where toggling the Info column
+        // left a lighter band.
+        .toolbarBackgroundVisibility(hidesHeaderBackground ? .hidden : .automatic, for: .windowToolbar)
         .navigationSubtitle(showsViewerChrome ? (openPhotoPosition ?? visibleRange) : visibleRange)
         .focusable()
         .focusEffectDisabled()
@@ -300,6 +306,10 @@ struct GalleryView: View {
 
     /// The viewer's title and toolbar, while its photo still exists.
     private var showsViewerChrome: Bool { viewer.chrome && openPhotoMeta != nil }
+
+    /// Only while the photo is at rest: as it leaves, the grid shows under
+    /// the toolbar at once, well before the title and buttons change.
+    private var hidesHeaderBackground: Bool { showsViewerChrome && !viewer.leaving }
 
     /// One toolbar for the grid and the open photo, as Photos keeps one:
     /// the same items in the same places, only their symbols and actions
@@ -616,6 +626,8 @@ private struct PhotoViewer: View {
     /// The gallery's toolbar buttons, pointed at this photo.
     let actions: ViewerActions
     let onChrome: (Bool) -> Void
+    /// The photo starts its way back to the grid.
+    let onClosing: () -> Void
     let onClosed: () -> Void
 
     /// The zooming image's frame in window coordinates; nil once settled.
@@ -653,7 +665,7 @@ private struct PhotoViewer: View {
          sourceFrame: @escaping (String) -> CGRect?, onStep: @escaping (Int) -> Void,
          prepareClose: @escaping (String) -> Void,
          actions: ViewerActions, onChrome: @escaping (Bool) -> Void,
-         onClosed: @escaping () -> Void) {
+         onClosing: @escaping () -> Void, onClosed: @escaping () -> Void) {
         self.photo = photo
         self.galleryService = galleryService
         self.reduceMotion = reduceMotion
@@ -662,6 +674,7 @@ private struct PhotoViewer: View {
         self.prepareClose = prepareClose
         self.actions = actions
         self.onChrome = onChrome
+        self.onClosing = onClosing
         self.onClosed = onClosed
         _area = State(initialValue: area)
         // First frame exactly over the tile. Reduce Motion: no flight, the
@@ -897,6 +910,7 @@ private struct PhotoViewer: View {
     private func zoomOut() {
         guard !closing else { return }
         closing = true
+        onClosing()
         takesPreview = sharp != nil
         flight &+= 1   // an open still in flight never hands over or swaps chrome now
         let id = photo.id

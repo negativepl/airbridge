@@ -15,6 +15,8 @@ final class GalleryViewer {
     /// the photo is at rest, in both directions: the AppKit toolbar rebuild
     /// (~160-205 ms of main thread) must never land on a moving photo.
     var chrome = false
+    /// The photo is on its way back to the grid.
+    private(set) var leaving = false
     /// The photo has landed on its tile (near the end of the zoom back), so
     /// its selection outline shows; never over the photo still in flight.
     private(set) var landed = true
@@ -39,6 +41,7 @@ final class GalleryViewer {
         photo = id
         chrome = !zooms
         landed = false
+        leaving = false
         opening += 1
     }
 
@@ -46,6 +49,11 @@ final class GalleryViewer {
     func step(to id: String) {
         guard photo != nil else { return }
         photo = id
+    }
+
+    /// The photo sets off for its tile (or starts to fade).
+    func leave() {
+        leaving = true
     }
 
     /// Back at the tile: the grid shows the photo again. The title and toolbar
