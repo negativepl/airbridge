@@ -20,7 +20,46 @@ enum DebugSnapshot {
     static let requestName = Notification.Name("com.airbridge.debug.snapshot")
     static let directory = URL(fileURLWithPath: "/tmp/airbridge-snap")
 
+    /// A demo copy works behind the desktop picture: checking the interface
+    /// must never take the screen or the keyboard from whoever is working on
+    /// this Mac. `-AirbridgeDemoFront YES` shows it as a normal app, for
+    /// screenshots that need an active window. Start it with `open -g -j -n`,
+    /// hidden, so it does not flash before the window is moved.
+    static let isBackstage = DemoMode.isEnabled && !UserDefaults.standard.bool(forKey: "AirbridgeDemoFront")
+
+    private static func goBackstage() {
+        NSApp.setActivationPolicy(.prohibited)
+        // Drawn in the colors of the window in use, though it never is.
+        let always: @convention(block) (AnyObject) -> Bool = { _ in true }
+        for name in ["hasKeyAppearance", "_hasKeyAppearance", "hasMainAppearance", "_hasMainAppearance", "_hasActiveAppearance", "_hasActiveControls"] {
+            guard let method = class_getInstanceMethod(NSWindow.self, NSSelectorFromString(name)) else { continue }
+            method_setImplementation(method, imp_implementationWithBlock(always))
+        }
+        Task { @MainActor in
+            while mainWindowEvenHidden() == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            for window in NSApp.windows where window.canBecomeMain {
+                window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+                window.ignoresMouseEvents = true
+                window.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces]
+            }
+            NSApp.unhideWithoutActivation()
+            mainWindowEvenHidden()?.orderBack(nil)
+        }
+    }
+
+    private static func mainWindowEvenHidden() -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
+    /// In front and key, so the window is drawn active; a backstage copy stays put.
+    private static func showMainWindow() {
+        guard !isBackstage else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        mainWindow()?.makeKeyAndOrderFront(nil)
+    }
+
     static func start() {
+        if isBackstage { goBackstage() }
         DistributedNotificationCenter.default().addObserver(
             forName: requestName, object: nil, queue: .main
         ) { note in
@@ -58,8 +97,7 @@ enum DebugSnapshot {
         }
         // "shot:<name>": the main window as it is, or its open sheet.
         if target.hasPrefix("shot:") {
-            NSApp.activate(ignoringOtherApps: true)
-            mainWindow()?.makeKeyAndOrderFront(nil)
+            showMainWindow()
             try? await Task.sleep(nanoseconds: 400_000_000)
             if let main = mainWindow() { await capture(main.attachedSheet ?? main, name: String(target.dropFirst(5))) }
             return
@@ -109,9 +147,7 @@ enum DebugSnapshot {
             return
         }
         NotificationCenter.default.post(name: .airbridgeSelectTab, object: target)
-        NSApp.activate(ignoringOtherApps: true)
-        // Key, so the window is drawn active (traffic lights, sidebar tint).
-        mainWindow()?.makeKeyAndOrderFront(nil)
+        showMainWindow()
         try? await Task.sleep(nanoseconds: 700_000_000)
         if let main = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             await capture(main, name: target)
@@ -123,7 +159,7 @@ enum DebugSnapshot {
     }
 
     private static func record(name: String, action: String, milliseconds: Int) async {
-        NSApp.activate(ignoringOtherApps: true)
+        showMainWindow()
         try? await Task.sleep(nanoseconds: 300_000_000)
         guard let window = mainWindow() else {
             Diag.log("Snapshot", "record \(name): no main window (" + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }.joined(separator: ", ") + ")")
