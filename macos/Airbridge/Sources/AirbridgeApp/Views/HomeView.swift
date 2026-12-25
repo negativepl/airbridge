@@ -327,7 +327,14 @@ struct HomeView: View {
             }
         }
         .padding(.vertical, 2)
-        .onGeometryChange(for: Int.self) { min(max(Int(($0.size.width + 6) / 100), 4), 12) } action: { photoCount = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            // As many as fit beside the full sidebar: narrowing it to its icons
+            // makes the photos larger, and none comes or goes on the way.
+            let sidebar = SidebarColumn.shared
+            guard !sidebar.isMoving else { return }
+            let room = width + sidebar.currentWidth - sidebar.expandedWidth
+            photoCount = min(max(Int((room + 6) / 100), 4), 12)
+        }
     }
 
     // MARK: - Batteries and storage

@@ -18,14 +18,16 @@ final class SidebarColumn {
     private(set) var isCompact: Bool
     /// The column's width right now, for what is drawn over it.
     private(set) var currentWidth: CGFloat
+    /// How far the column is on its way: 0 for the strip of icons, 1 for the
+    /// full sidebar. The rows follow this one value.
+    private(set) var openness: Double
 
     /// As much room to the right of the window's buttons as to their left.
     static let compactWidth: CGFloat = 98
-    /// How much wider than the strip the titles are fully shown.
-    private static let titleRoom: CGFloat = 90
     private static let key = "sidebar.compact"
     private static let fullWidthKey = "sidebar.fullWidth"
-    private static let duration: CFTimeInterval = 0.25
+    /// Without a bounce, as the system's own sidebar.
+    private static let spring = Spring(duration: 0.28, bounce: 0)
 
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private weak var item: NSSplitViewItem?
@@ -37,7 +39,8 @@ final class SidebarColumn {
         didSet { UserDefaults.standard.set(Double(fullWidth), forKey: Self.fullWidthKey) }
     }
     @ObservationIgnored private var link: CADisplayLink?
-    @ObservationIgnored private var start: (time: CFTimeInterval?, width: CGFloat)?
+    /// The move under way; its speed carries over when clicked again.
+    @ObservationIgnored private var motion: (width: Double, velocity: Double, time: CFTimeInterval?) = (0, 0, nil)
 
     private init() {
         let compact = UserDefaults.standard.bool(forKey: Self.key)
@@ -46,12 +49,16 @@ final class SidebarColumn {
         let full = saved > 0 ? saved : ScreenMetrics.sidebarWidth
         fullWidth = full
         currentWidth = compact ? Self.compactWidth : full
+        openness = compact ? 0 : 1
     }
 
-    /// 0 for the strip of icons, 1 once the titles have room.
-    static func openness(forWidth width: CGFloat) -> Double {
-        min(max((width - compactWidth) / titleRoom, 0), 1)
+    /// The width at rest once expanded, whatever the column is now.
+    var expandedWidth: CGFloat {
+        link == nil && !isCompact ? currentWidth : max(fullWidth, minimumFullWidth)
     }
+
+    /// On the way between the strip and the full sidebar.
+    var isMoving: Bool { link != nil }
 
     /// Takes over the sidebar once the window has it. Repeated on every update
     /// of the main window, as SwiftUI may set its own limits again.
@@ -101,35 +108,39 @@ final class SidebarColumn {
         UserDefaults.standard.set(isCompact, forKey: Self.key)
         guard let window, let width else {
             currentWidth = isCompact ? Self.compactWidth : fullWidth
+            openness = isCompact ? 0 : 1
             return
         }
         guard let screen = window.screen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return finish() }
-        // Clicked again on the way: back from where it is.
-        start = (nil, width)
+        // Clicked again on the way: it turns back from where it is, without a stop.
         guard link == nil else { return }
+        motion = (width, 0, nil)
         let link = screen.displayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        guard let start, item != nil else { return finish() }
+        guard item != nil else { return finish() }
         // Timed from the first frame, not the click: a slow first layout
         // would otherwise swallow the start of the move.
-        let began = start.time ?? link.timestamp
-        self.start?.time = began
-        let t = (link.targetTimestamp - began) / Self.duration
-        guard t < 1 else { return finish() }
-        let target = isCompact ? Self.compactWidth : max(fullWidth, minimumFullWidth)
-        // Ease-out: under way from the first frame after the click.
-        hold(at: (start.width + (target - start.width) * (1 - pow(1 - t, 3))).rounded())
+        var (width, velocity, time) = motion
+        let elapsed = link.targetTimestamp - (time ?? link.timestamp)
+        time = link.targetTimestamp
+        let target = Double(isCompact ? Self.compactWidth : expandedWidth)
+        Self.spring.update(value: &width, velocity: &velocity, target: target, deltaTime: elapsed)
+        motion = (width, velocity, time)
+        guard abs(target - width) > 0.25 || abs(velocity) > 5 else { return finish() }
+        // Whole pixels, not points: the slow end of the move would tick.
+        let scale = window?.backingScaleFactor ?? 2
+        hold(at: (width * scale).rounded() / scale)
     }
 
     private func finish() {
         link?.invalidate()
         link = nil
-        start = nil
         if !isCompact { hold(at: max(fullWidth, minimumFullWidth)) }
+        openness = isCompact ? 0 : 1
         settle()
     }
 
@@ -170,6 +181,7 @@ final class SidebarColumn {
         }
         split.setPosition(width, ofDividerAt: 0)
         currentWidth = width
+        if isMoving { openness = min(max((width - Self.compactWidth) / (expandedWidth - Self.compactWidth), 0), 1) }
     }
 
     /// The titles as tooltips while only the icons are shown.
@@ -189,7 +201,7 @@ final class SidebarColumn {
             .map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
             .max() ?? 0
         // Short titles, as in English: still wide enough to show them in full.
-        return max((widest + 76).rounded(.up), Self.compactWidth + Self.titleRoom)
+        return max((widest + 76).rounded(.up), Self.compactWidth + 90)
     }()
 
     private static func first<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
@@ -201,25 +213,51 @@ final class SidebarColumn {
     }
 }
 
-/// A tab's row in the sidebar. The icon and the title follow from the row's
-/// own width, so they move with the column, on the same frame.
+/// A tab's row in the sidebar. The icon goes straight between its two places,
+/// and the title melts into the row's end as it closes in, a long one first:
+/// no word is cut by the edge, and none is gone while it still has room.
 struct SidebarLabelStyle: LabelStyle {
     /// The table's margins around a row, both sides together.
     private static let margins: CGFloat = 32
     /// Half of the column the system gives a row's icon.
     private static let iconCenter: CGFloat = 13
+    /// From the system's place for the icon to the middle of the strip.
+    private static let iconShift = (SidebarColumn.compactWidth - margins) / 2 - iconCenter
+
+    /// Where the system starts the title, after the icon and the gap.
+    private static let titleStart: CGFloat = 30
+    /// The widest the soft end gets, half way; none at rest.
+    private static let softEnd: CGFloat = 32
+
+    /// What is left of the titles goes before they are down to a letter or two.
+    static func titleOpacity(at openness: Double) -> Double {
+        let t = min(max((openness - 0.2) / 0.4, 0), 1)
+        return t * t * (3 - 2 * t)
+    }
 
     func makeBody(configuration: Configuration) -> some View {
+        let openness = SidebarColumn.shared.openness
+        // Takes the row as it is: a title wider than the strip stays in place.
         GeometryReader { row in
-            let openness = SidebarColumn.openness(forWidth: row.size.width + Self.margins)
+            let shift = (1 - openness) * Self.iconShift
             Label {
-                configuration.title.lineLimit(1).fixedSize().opacity(openness)
+                configuration.title.lineLimit(1).fixedSize()
+                    // The title alone: a mask takes the tint off the icons.
+                    .mask(alignment: .leading) {
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: Self.softEnd * 4 * openness * (1 - openness))
+                        }
+                        .frame(width: max(row.size.width - Self.titleStart - shift, 0))
+                    }
+                    .opacity(Self.titleOpacity(at: openness))
             } icon: {
                 configuration.icon
             }
             .labelStyle(.automatic)
-            .offset(x: (1 - openness) * (row.size.width / 2 - Self.iconCenter))
-            .frame(maxHeight: .infinity)
+            .offset(x: shift)
+            .frame(width: row.size.width, height: row.size.height, alignment: .leading)
         }
         // VoiceOver skips a title that is not visible, and the icons alone
         // would lose their names.
