@@ -50,7 +50,10 @@ class MainActivity : ComponentActivity() {
             hold
         }
         // Exit: the icon grows and fades, uncovering the home screen underneath.
+        // Android 12 and 12L: the library resets the system bar icons to the
+        // window theme's, white, both before this call and in remove().
         splash.setOnExitAnimationListener { view ->
+            restoreSystemBarIcons()
             val icon = view.iconView
             val duration = 380L
             icon.animate()
@@ -62,7 +65,10 @@ class MainActivity : ComponentActivity() {
                 .alpha(0f)
                 .setStartDelay(duration / 3)
                 .setDuration(duration * 2 / 3)
-                .withEndAction { view.remove() }
+                .withEndAction {
+                    view.remove()
+                    restoreSystemBarIcons()
+                }
                 .start()
         }
         enableEdgeToEdge()

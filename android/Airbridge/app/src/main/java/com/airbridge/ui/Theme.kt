@@ -1,6 +1,11 @@
 package com.airbridge.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.view.Window
+import android.view.WindowInsetsController
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -39,11 +44,7 @@ fun AirbridgeTheme(
     themeMode: String = "system",
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeMode) {
-        "light" -> false
-        "dark" -> true
-        else -> isSystemInDarkTheme()
-    }
+    val darkTheme = isDarkTheme(themeMode, systemDark = isSystemInDarkTheme())
 
     // SPIKE: black and white by default. With dynamic colour on (Android 12+)
     // the scheme is the phone's own Material You: "System" takes Android's
@@ -78,9 +79,7 @@ fun AirbridgeTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+            setSystemBarIcons((view.context as Activity).window, darkTheme)
         }
     }
 
@@ -198,6 +197,37 @@ fun rememberThemeMode(): String {
     }
     return state
 }
+
+internal fun isDarkTheme(themeMode: String, systemDark: Boolean): Boolean = when (themeMode) {
+    "light" -> false
+    "dark" -> true
+    else -> systemDark
+}
+
+private fun setSystemBarIcons(window: Window, darkTheme: Boolean) {
+    WindowCompat.getInsetsController(window, window.decorView).run {
+        isAppearanceLightStatusBars = !darkTheme
+        isAppearanceLightNavigationBars = !darkTheme
+    }
+    // Up to Android 14 the line above only sets the legacy flags, which the
+    // system ignores once anything has used the newer call, as the splash
+    // screen does on Android 12.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (darkTheme) 0 else light, light)
+    }
+}
+
+/** The system bar icons for the theme in use, for code that runs outside the composition. */
+internal fun Activity.restoreSystemBarIcons() {
+    val mode = getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE)
+        .getString(PREF_THEME_MODE, DEFAULT_THEME_MODE) ?: DEFAULT_THEME_MODE
+    setSystemBarIcons(window, isDarkTheme(mode, resources.configuration.isNight()))
+}
+
+private fun Configuration.isNight(): Boolean =
+    uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
 const val PREF_THEME_MODE = "theme_mode"
 const val DEFAULT_THEME_MODE = "dark"
