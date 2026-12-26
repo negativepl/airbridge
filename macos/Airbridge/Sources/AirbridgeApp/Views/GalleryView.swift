@@ -150,11 +150,11 @@ struct GalleryView: View {
             if connectionService.isConnected, !galleryService.isCurrent { galleryService.refreshNewest() }
         }
         .alert(
-            photoPendingDeletion.map { L10n.isPL ? "Usunąć „\($0.filename)” z telefonu?" : "Delete \"\($0.filename)\" from the phone?" } ?? "",
+            photoPendingDeletion.map { String(localized: "Delete \"\($0.filename)\" from the phone?") } ?? "",
             isPresented: Binding(get: { photoPendingDeletion != nil }, set: { if !$0 { photoPendingDeletion = nil } }),
             presenting: photoPendingDeletion
         ) { photo in
-            Button(L10n.isPL ? "Usuń" : "Delete", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 // Deleting the open photo shows its neighbour, as Photos does;
                 // the last one left closes the viewer.
                 if viewer.photo == photo.id {
@@ -172,21 +172,19 @@ struct GalleryView: View {
                 galleryService.deletePhoto(photoId: photo.id)
                 photoPendingDeletion = nil
             }
-            Button(L10n.isPL ? "Anuluj" : "Cancel", role: .cancel) { photoPendingDeletion = nil }
+            Button("Cancel", role: .cancel) { photoPendingDeletion = nil }
         } message: { _ in
-            Text(L10n.isPL
-                 ? "Zdjęcie zostanie usunięte z biblioteki telefonu. Tej operacji nie można cofnąć."
-                 : "The photo will be removed from the phone's library. This cannot be undone.")
+            Text("The photo will be removed from the phone's library. This cannot be undone.")
         }
         .alert(
-            L10n.isPL ? "Nie udało się usunąć zdjęcia" : "Could Not Delete Photo",
+            String(localized: "Could Not Delete Photo"),
             isPresented: Binding(get: { galleryService.deleteError != nil }, set: { if !$0 { galleryService.deleteError = nil } })
         ) {
             Button("OK") { galleryService.deleteError = nil }
         } message: {
             Text(galleryService.deleteError == "declined"
-                 ? (L10n.isPL ? "Usunięcie zostało odrzucone na telefonie." : "The deletion was declined on the phone.")
-                 : (L10n.isPL ? "Telefon nie mógł usunąć tego zdjęcia." : "The phone could not delete this photo."))
+                 ? String(localized: "The deletion was declined on the phone.")
+                 : String(localized: "The phone could not delete this photo."))
         }
     }
 
@@ -194,26 +192,26 @@ struct GalleryView: View {
     private var content: some View {
         if !connectionService.isConnected {
             ContentUnavailableView {
-                Label(L10n.isPL ? "Brak połączenia" : "Not Connected", systemImage: "wifi.slash")
+                Label("Not Connected", systemImage: "wifi.slash")
             } description: {
-                Text(L10n.isPL ? "Połącz się z telefonem, aby przeglądać zdjęcia." : "Connect to your phone to browse photos.")
+                Text("Connect to your phone to browse photos.")
             }
         } else if galleryService.photos.isEmpty && galleryService.isLoading {
-            ProgressView(L10n.isPL ? "Ładowanie zdjęć…" : "Loading Photos…")
+            ProgressView(String(localized: "Loading Photos…"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if galleryService.photos.isEmpty && galleryService.loadFailed {
             ContentUnavailableView {
-                Label(L10n.isPL ? "Nie udało się załadować zdjęć" : "Could Not Load Photos",
+                Label("Could Not Load Photos",
                       systemImage: "exclamationmark.triangle")
             } description: {
-                Text(L10n.isPL ? "Telefon nie odpowiedział. Spróbuj ponownie." : "The phone did not respond. Please try again.")
+                Text("The phone did not respond. Please try again.")
             } actions: {
-                Button(L10n.isPL ? "Spróbuj ponownie" : "Try Again") { galleryService.clearAndReload() }
+                Button("Try Again") { galleryService.clearAndReload() }
             }
         } else if galleryService.photos.isEmpty {
-            ContentUnavailableView(L10n.isPL ? "Brak zdjęć" : "No Photos",
+            ContentUnavailableView("No Photos",
                                    systemImage: "photo.on.rectangle",
-                                   description: Text(L10n.isPL ? "Na telefonie nie ma zdjęć." : "There are no photos on the phone."))
+                                   description: Text("There are no photos on the phone."))
         } else {
             grid
         }
@@ -277,7 +275,7 @@ struct GalleryView: View {
             .scrollEdgeEffectHidden(hidesHeaderBackground, for: .top)
         }
         // Open photo: "28 czerwca 2025 o 17:11:27" over "23 z 147", as Photos.
-        .navigationTitle(viewerTitle ?? (L10n.isPL ? "Galeria" : "Gallery"))
+        .navigationTitle(viewerTitle ?? String(localized: "Gallery"))
         // The system's background over the grid: hiding it takes the edge
         // effect away too, and the title lay on bare photos. An open photo has
         // plain window background up there, where toggling the Info column
@@ -321,9 +319,9 @@ struct GalleryView: View {
         let isOpen = showsViewerChrome
         ToolbarItem(placement: .navigation) {
             Button { viewerActions.back() } label: {
-                Label(L10n.isPL ? "Wstecz" : "Back", systemImage: "chevron.backward")
+                Label("Back", systemImage: "chevron.backward")
             }
-            .help(L10n.isPL ? "Wróć do zdjęć" : "Back to photos")
+            .help("Back to photos")
             .disabled(!isOpen)
         }
         // The same three buttons in both: a macOS window toolbar swaps a
@@ -333,7 +331,7 @@ struct GalleryView: View {
             Button {
                 if isOpen { viewerActions.rotate() } else { zoom(by: -1) }
             } label: {
-                ToolbarSymbolLabel(title: isOpen ? (L10n.isPL ? "Obróć" : "Rotate") : (L10n.isPL ? "Pomniejsz" : "Zoom Out"),
+                ToolbarSymbolLabel(title: isOpen ? String(localized: "Rotate") : String(localized: "Zoom Out"),
                                    symbol: isOpen ? "rotate.left" : "minus.magnifyingglass")
             }
             .keyboardShortcut(isOpen ? "r" : "-", modifiers: .command)
@@ -342,19 +340,19 @@ struct GalleryView: View {
                 if isOpen { viewerActions.download() } else { zoom(by: 1) }
             } label: {
                 ToolbarSymbolLabel(title: isOpen
-                                   ? (viewerActions.downloaded ? (L10n.isPL ? "Pobrano" : "Downloaded") : (L10n.isPL ? "Pobierz" : "Download"))
-                                   : (L10n.isPL ? "Powiększ" : "Zoom In"),
+                                   ? (viewerActions.downloaded ? String(localized: "Downloaded") : String(localized: "Download"))
+                                   : String(localized: "Zoom In"),
                                    symbol: isOpen
                                    ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
                                    : "plus.magnifyingglass")
             }
             .keyboardShortcut(isOpen ? nil : KeyboardShortcut("+", modifiers: .command))
-            .help(isOpen ? (L10n.isPL ? "Pobierz oryginał na tego Maca" : "Download the original to this Mac") : "")
+            .help(isOpen ? String(localized: "Download the original to this Mac") : "")
             .disabled(!isOpen && columns <= Self.columnRange.lowerBound)
             Button(role: isOpen ? .destructive : nil) {
                 if isOpen, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
             } label: {
-                ToolbarSymbolLabel(title: isOpen ? (L10n.isPL ? "Usuń z telefonu" : "Delete from Phone") : (L10n.isPL ? "Odśwież" : "Refresh"),
+                ToolbarSymbolLabel(title: isOpen ? String(localized: "Delete from Phone") : String(localized: "Refresh"),
                                    symbol: isOpen ? "trash" : "arrow.clockwise")
             }
             .keyboardShortcut(isOpen ? KeyboardShortcut(.delete, modifiers: .command) : nil)
@@ -364,10 +362,10 @@ struct GalleryView: View {
 
     @ViewBuilder
     private func contextMenu(_ photo: GalleryPhotoMeta) -> some View {
-        Button(L10n.isPL ? "Otwórz" : "Open") { open(photo.id) }
-        Button(L10n.isPL ? "Pobierz" : "Download") { galleryService.downloadPhoto(photoId: photo.id) }
+        Button("Open") { open(photo.id) }
+        Button("Download") { galleryService.downloadPhoto(photoId: photo.id) }
         Divider()
-        Button(L10n.isPL ? "Usuń z telefonu…" : "Delete from Phone…", role: .destructive) {
+        Button("Delete from Phone…", role: .destructive) {
             photoPendingDeletion = photo
         }
     }
@@ -397,7 +395,7 @@ struct GalleryView: View {
     private var openPhotoPosition: String? {
         guard let id = viewer.photo, let index = galleryService.photos.firstIndex(where: { $0.id == id }) else { return nil }
         let total = max(galleryService.totalCount, galleryService.photos.count)
-        return L10n.isPL ? "\(index + 1) z \(total)" : "\(index + 1) of \(total)"
+        return String(localized: "\(index + 1) of \(total)")
     }
 
     private var openPhotoMeta: GalleryPhotoMeta? {
@@ -529,10 +527,10 @@ private struct InfoButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(L10n.isPL ? "Informacje" : "Info", systemImage: "info.circle")
+            Label("Info", systemImage: "info.circle")
         }
         .keyboardShortcut("i", modifiers: .command)
-        .help(L10n.isPL ? "Pokaż lub ukryj informacje o zdjęciu" : "Show or hide photo info")
+        .help("Show or hide photo info")
     }
 }
 
@@ -567,7 +565,7 @@ struct PhotoInfo: View {
         if let photo {
             PhotoInfoForm(photo: photo)
         } else {
-            ContentUnavailableView(L10n.isPL ? "Brak zaznaczenia" : "No Selection", systemImage: "photo")
+            ContentUnavailableView("No Selection", systemImage: "photo")
         }
     }
 }
@@ -589,19 +587,19 @@ private struct PhotoInfoForm: View {
                     .help(photo.filename)
                     .textSelection(.enabled)
                 if let taken = photo.takenDate {
-                    LabeledContent(L10n.isPL ? "Data" : "Date",
+                    LabeledContent("Date",
                                    value: taken.formatted(date: .long, time: .shortened))
                 }
             }
             Section {
                 if photo.width > 0, photo.height > 0 {
-                    LabeledContent(L10n.isPL ? "Wymiary" : "Dimensions", value: "\(photo.width) × \(photo.height)")
+                    LabeledContent("Dimensions", value: "\(photo.width) × \(photo.height)")
                 }
                 if photo.size > 0 {
-                    LabeledContent(L10n.isPL ? "Rozmiar" : "Size",
+                    LabeledContent("Size",
                                    value: ByteCountFormatter.string(fromByteCount: photo.size, countStyle: .file))
                 }
-                LabeledContent(L10n.isPL ? "Format" : "Format",
+                LabeledContent("Format",
                                value: photo.mimeType.replacingOccurrences(of: "image/", with: "").uppercased())
             }
         }

@@ -864,20 +864,20 @@ class ReverseMirrorActivity : ComponentActivity(), SurfaceHolder.Callback {
                     ) {
                         if (trackpadActive.value) {
                             FilledIconButton(onClick = { showTrackpad(false) }) {
-                                Icon(Icons.Filled.Mouse, contentDescription = "Gładzik")
+                                Icon(Icons.Filled.Mouse, contentDescription = getString(R.string.screen_sharing_trackpad))
                             }
                         } else {
                             FilledTonalIconButton(onClick = { showTrackpad(true) }) {
-                                Icon(Icons.Filled.Mouse, contentDescription = "Gładzik")
+                                Icon(Icons.Filled.Mouse, contentDescription = getString(R.string.screen_sharing_trackpad))
                             }
                         }
                         if (keyboardActive.value) {
                             FilledIconButton(onClick = { toggleKeyboard() }) {
-                                Icon(Icons.Filled.Keyboard, contentDescription = "Klawiatura")
+                                Icon(Icons.Filled.Keyboard, contentDescription = getString(R.string.screen_sharing_keyboard))
                             }
                         } else {
                             FilledTonalIconButton(onClick = { toggleKeyboard() }) {
-                                Icon(Icons.Filled.Keyboard, contentDescription = "Klawiatura")
+                                Icon(Icons.Filled.Keyboard, contentDescription = getString(R.string.screen_sharing_keyboard))
                             }
                         }
                     }

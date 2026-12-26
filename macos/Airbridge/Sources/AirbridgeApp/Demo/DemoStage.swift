@@ -206,8 +206,8 @@ private struct DemoWidgets: View {
         ZStack {
             DemoWallpaper()
             HStack(spacing: 24) {
-                widget(BatteryWidgetView(devices: Array(devices.prefix(2)), isWide: false, polish: false), width: 164)
-                widget(BatteryWidgetView(devices: devices, isWide: true, polish: false), width: 344)
+                widget(BatteryWidgetView(devices: Array(devices.prefix(2)), isWide: false), width: 164)
+                widget(BatteryWidgetView(devices: devices, isWide: true), width: 344)
             }
         }
         .environment(\.colorScheme, .dark)

@@ -215,9 +215,9 @@ struct AirbridgeApp: App {
     /// Tekst baterii w ikonie paska menu. Przy ładowaniu ze znanym czasem
     /// dokłada pozostały czas do pełna, np. „⚡85%, 45 min".
     private func menuBarBatteryText(_ info: DeviceInfo) -> String {
-        let base = "\(info.batteryCharging ? "⚡" : "")\(info.batteryPercent)%"
+        let base = "\(info.batteryCharging ? "⚡" : "")\(info.batteryPercent.formatted(.percent))"
         if info.batteryCharging, info.chargeTimeRemainingMs > 0 {
-            return "\(base), \(formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL))"
+            return "\(base), \(formatChargeTime(info.chargeTimeRemainingMs))"
         }
         return base
     }
@@ -358,12 +358,12 @@ struct AirbridgeApp: App {
             // for AirBridge") with a single link to the GitHub repo — actual
             // documentation lives there.
             CommandGroup(replacing: .help) {
-                Button(L10n.isPL ? "Pomoc AirBridge" : "AirBridge Help") {
+                Button("AirBridge Help") {
                     if let url = URL(string: "https://github.com/negativepl/airbridge") {
                         NSWorkspace.shared.open(url)
                     }
                 }
-                Button(L10n.isPL ? "Zgłoś problem" : "Report an Issue") {
+                Button("Report an Issue") {
                     if let url = URL(string: "https://github.com/negativepl/airbridge/issues") {
                         NSWorkspace.shared.open(url)
                     }
@@ -383,7 +383,7 @@ struct AirbridgeApp: App {
 
         // Mirror window — shows the live screen stream from the paired phone.
         // Opened programmatically when a mirror session starts.
-        Window(L10n.isPL ? "Udostępnianie ekranu AirBridge" : "AirBridge Screen Sharing", id: "mirror") {
+        Window(String(localized: "AirBridge Screen Sharing"), id: "mirror") {
             MirrorWindow(mirrorService: mirrorService)
         }
         .defaultSize(width: 540, height: 900)
@@ -413,7 +413,7 @@ private struct AboutMenuButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button(L10n.isPL ? "O aplikacji AirBridge" : "About AirBridge") {
+        Button("About AirBridge") {
             openWindow(id: "about")
             NSApp.activate(ignoringOtherApps: true)
         }

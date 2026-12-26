@@ -23,12 +23,12 @@ enum NavigationItem: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: return L10n.isPL ? "Główna" : "Home"
-        case .gallery: return L10n.isPL ? "Galeria" : "Gallery"
-        case .files: return L10n.isPL ? "Pliki" : "Files"
-        case .messages: return L10n.isPL ? "Wiadomości" : "Messages"
-        case .mirror: return L10n.isPL ? "Udostępnianie ekranu" : "Screen Sharing"
-        case .settings: return L10n.isPL ? "Ustawienia" : "Settings"
+        case .home: return String(localized: "Home")
+        case .gallery: return String(localized: "Gallery")
+        case .files: return String(localized: "Files")
+        case .messages: return String(localized: "Messages")
+        case .mirror: return String(localized: "Screen Sharing")
+        case .settings: return String(localized: "Settings")
         }
     }
 

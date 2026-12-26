@@ -56,10 +56,9 @@ enum SendProblem: Equatable {
     case notPacked(folder: String)
 
     var message: String {
-        let isPL = L10n.isPL
-        return switch self {
-        case .notConnected: isPL ? "Telefon nie jest połączony" : "The phone is not connected"
-        case .notPacked(let folder): isPL ? "Nie udało się spakować folderu „\(folder)”" : "The folder “\(folder)” could not be packed"
+        switch self {
+        case .notConnected: String(localized: "The phone is not connected")
+        case .notPacked(let folder): String(localized: "The folder “\(folder)” could not be packed")
         }
     }
 }

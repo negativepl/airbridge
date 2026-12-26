@@ -37,9 +37,9 @@ struct FilesBrowserView: View {
         Group {
             if !connectionService.isConnected {
                 ContentUnavailableView {
-                    Label(L10n.isPL ? "Brak połączenia" : "Not Connected", systemImage: "wifi.slash")
+                    Label("Not Connected", systemImage: "wifi.slash")
                 } description: {
-                    Text(L10n.isPL ? "Połącz się z telefonem, aby przeglądać pliki." : "Connect to your phone to browse files.")
+                    Text("Connect to your phone to browse files.")
                 }
             } else {
                 VStack(spacing: 0) {
@@ -51,7 +51,7 @@ struct FilesBrowserView: View {
                 .searchable(
                     text: $searchText,
                     placement: .toolbar,
-                    prompt: L10n.isPL ? "Szukaj wszędzie" : "Search everywhere"
+                    prompt: String(localized: "Search everywhere")
                 )
             }
         }
@@ -59,7 +59,7 @@ struct FilesBrowserView: View {
 
     private func withLifecycle(_ view: some View) -> some View {
         view
-            .navigationTitle(service.breadcrumbs.last ?? (L10n.isPL ? "Pliki" : "Files"))
+            .navigationTitle(service.breadcrumbs.last ?? String(localized: "Files"))
             .toolbar { toolbar }
             .onChange(of: searchText) { _, new in
                 service.setSearchQuery(new)
@@ -121,32 +121,30 @@ struct FilesBrowserView: View {
                 isPresented: Binding(get: { !entriesPendingDeletion.isEmpty },
                                      set: { if !$0 { entriesPendingDeletion = [] } })
             ) {
-                Button(L10n.isPL ? "Usuń" : "Delete", role: .destructive) {
+                Button("Delete", role: .destructive) {
                     entriesPendingDeletion.forEach { service.delete($0) }
                     entriesPendingDeletion = []
                 }
-                Button(L10n.isPL ? "Anuluj" : "Cancel", role: .cancel) { entriesPendingDeletion = [] }
+                Button("Cancel", role: .cancel) { entriesPendingDeletion = [] }
             } message: {
-                Text(L10n.isPL ? "Tej operacji nie można cofnąć." : "This cannot be undone.")
+                Text("This cannot be undone.")
             }
             .alert(
-                L10n.isPL ? "Nie udało się usunąć" : "Delete Failed",
+                String(localized: "Delete Failed"),
                 isPresented: Binding(get: { service.deleteError != nil }, set: { if !$0 { service.deleteError = nil } })
             ) {
                 Button("OK", role: .cancel) { service.deleteError = nil }
             } message: {
-                Text(L10n.isPL ? "Nie można było usunąć tego elementu. Spróbuj ponownie."
-                               : "This item could not be deleted. Please try again.")
+                Text("This item could not be deleted. Please try again.")
             }
             .alert(
-                L10n.isPL ? "Nie udało się otworzyć pliku" : "Could Not Open the File",
+                String(localized: "Could Not Open the File"),
                 isPresented: Binding(get: { service.isPreviewPresented && service.previewFailed },
                                      set: { if !$0 { service.dismissPreview() } })
             ) {
                 Button("OK", role: .cancel) { service.dismissPreview() }
             } message: {
-                Text(L10n.isPL ? "Nie udało się pobrać pliku z telefonu do podglądu."
-                               : "The file could not be fetched from the phone for preview.")
+                Text("The file could not be fetched from the phone for preview.")
             }
     }
 
@@ -156,26 +154,26 @@ struct FilesBrowserView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             Button { service.goBack() } label: {
-                Label(L10n.isPL ? "Wstecz" : "Back", systemImage: "chevron.backward")
+                Label("Back", systemImage: "chevron.backward")
             }
             .keyboardShortcut("[", modifiers: .command)
             .disabled(service.backStack.isEmpty)
             Button { service.goForward() } label: {
-                Label(L10n.isPL ? "Dalej" : "Forward", systemImage: "chevron.forward")
+                Label("Forward", systemImage: "chevron.forward")
             }
             .keyboardShortcut("]", modifiers: .command)
             .disabled(service.forwardStack.isEmpty)
         }
         ToolbarItem(placement: .primaryAction) {
-            Picker(L10n.isPL ? "Widok" : "View", selection: $viewModeRaw) {
-                Label(L10n.isPL ? "Lista" : "List", systemImage: "list.bullet").tag(FileViewMode.list.rawValue)
-                Label(L10n.isPL ? "Ikony" : "Icons", systemImage: "square.grid.2x2").tag(FileViewMode.grid.rawValue)
+            Picker("View", selection: $viewModeRaw) {
+                Label("List", systemImage: "list.bullet").tag(FileViewMode.list.rawValue)
+                Label("Icons", systemImage: "square.grid.2x2").tag(FileViewMode.grid.rawValue)
             }
             .pickerStyle(.segmented)
         }
         ToolbarItem(placement: .primaryAction) {
             Button { service.reload() } label: {
-                Label(L10n.isPL ? "Odśwież" : "Refresh", systemImage: "arrow.clockwise")
+                Label("Refresh", systemImage: "arrow.clockwise")
             }
         }
     }
@@ -238,14 +236,12 @@ struct FilesBrowserView: View {
         switch contentKind {
         case .permission:
             ContentUnavailableView {
-                Label(L10n.isPL ? "Przyznaj dostęp do plików na telefonie" : "Grant File Access on Your Phone",
+                Label("Grant File Access on Your Phone",
                       systemImage: "folder.badge.questionmark")
             } description: {
-                Text(L10n.isPL
-                     ? "Na telefonie otwórz AirBridge → uprawnienia → „Pliki” i zezwól na dostęp do pamięci wewnętrznej."
-                     : "On your phone open AirBridge → permissions → \"Files\" and allow access to internal storage.")
+                Text("On your phone open AirBridge → Settings → Permissions → Files and allow access to internal storage.")
             } actions: {
-                Button(L10n.isPL ? "Odśwież" : "Refresh") { service.reload() }
+                Button("Refresh") { service.reload() }
             }
         case .waiting:
             if waitKey != nil && spinnerDueFor == waitKey {
@@ -255,22 +251,21 @@ struct FilesBrowserView: View {
             }
         case .failed:
             ContentUnavailableView {
-                Label(L10n.isPL ? "Nie udało się załadować plików" : "Could Not Load Files",
+                Label("Could Not Load Files",
                       systemImage: "exclamationmark.triangle")
             } description: {
-                Text(L10n.isPL ? "Telefon nie odpowiedział. Spróbuj ponownie." : "The phone did not respond. Please try again.")
+                Text("The phone did not respond. Please try again.")
             } actions: {
-                Button(L10n.isPL ? "Spróbuj ponownie" : "Try Again") { service.reload() }
+                Button("Try Again") { service.reload() }
             }
         case .empty:
             if service.isSearching {
                 ContentUnavailableView.search(text: service.searchQuery)
             } else {
                 ContentUnavailableView(
-                    L10n.isPL ? "Ten folder jest pusty" : "This Folder Is Empty",
+                    String(localized: "This Folder Is Empty"),
                     systemImage: "folder",
-                    description: Text(L10n.isPL ? "Przeciągnij tu pliki, aby wysłać je do tego folderu."
-                                                : "Drag files here to send them to this folder."))
+                    description: Text("Drag files here to send them to this folder."))
             }
         case .rows:
             EmptyView()
@@ -286,7 +281,7 @@ struct FilesBrowserView: View {
     private func table(_ proxy: ScrollViewProxy) -> some View {
         Table(service.entries, selection: $selection, sortOrder: $sortOrder,
               columnCustomization: $columnCustomization) {
-            TableColumn(L10n.isPL ? "Nazwa" : "Name", value: \.name) { entry in
+            TableColumn(String(localized: "Name"), value: \.name) { entry in
                 HStack(spacing: 6) {
                     FileIcon(entry: entry, thumbnail: service.thumbnail(for: entry.relativePath), size: 18)
                     Text(service.isSearching ? entry.relativePath : entry.name)
@@ -301,23 +296,23 @@ struct FilesBrowserView: View {
             .width(min: 200, ideal: 320)
             .customizationID("name")
             .disabledCustomizationBehavior(.visibility)
-            TableColumn(L10n.isPL ? "Data modyfikacji" : "Date Modified", value: \.modified) { entry in
+            TableColumn(String(localized: "Date Modified"), value: \.modified) { entry in
                 Text(Self.date(entry.modified)).foregroundStyle(.secondary)
             }
             .width(min: 160, ideal: 170)
             .customizationID("modified")
-            TableColumn(L10n.isPL ? "Rozmiar" : "Size", value: \.size) { entry in
+            TableColumn(String(localized: "Size"), value: \.size) { entry in
                 Text(sizeText(entry))
                     .foregroundStyle(.secondary)
             }
             .width(min: 80, ideal: 90)
             .customizationID("size")
-            TableColumn(L10n.isPL ? "Rodzaj" : "Kind", value: \.mimeType) { entry in
+            TableColumn(String(localized: "Kind"), value: \.mimeType) { entry in
                 Text(kindText(entry)).foregroundStyle(.secondary)
             }
             .width(min: 110, ideal: 130)
             .customizationID("kind")
-            TableColumn(L10n.isPL ? "Zawartość" : "Contents") { entry in
+            TableColumn(String(localized: "Contents")) { entry in
                 Text(contentsText(entry))
                     .foregroundStyle(.secondary)
             }
@@ -400,7 +395,7 @@ struct FilesBrowserView: View {
     private var pathBar: some View {
         HStack(spacing: 4) {
             Button { service.open(path: "") } label: {
-                Label(L10n.isPL ? "Telefon" : "Phone", systemImage: "smartphone")
+                Label("Phone", systemImage: "smartphone")
             }
             .buttonStyle(.borderless)
 
@@ -453,15 +448,15 @@ struct FilesBrowserView: View {
     @ViewBuilder
     private func contextMenu(for entries: [FileEntry]) -> some View {
         if entries.count == 1, let entry = entries.first {
-            Button(L10n.isPL ? "Otwórz" : "Open") { service.activate(entry) }
+            Button("Open") { service.activate(entry) }
         }
         let files = entries.filter { !$0.isDirectory }
         if !files.isEmpty {
-            Button(L10n.isPL ? "Pobierz" : "Download") { files.forEach { service.download($0) } }
+            Button("Download") { files.forEach { service.download($0) } }
         }
         if !entries.isEmpty {
             Divider()
-            Button(L10n.isPL ? "Usuń…" : "Delete…", role: .destructive) { entriesPendingDeletion = entries }
+            Button("Delete…", role: .destructive) { entriesPendingDeletion = entries }
         }
     }
 
@@ -482,9 +477,9 @@ struct FilesBrowserView: View {
     private var deletionTitle: String {
         guard let first = entriesPendingDeletion.first else { return "" }
         if entriesPendingDeletion.count > 1 {
-            return L10n.isPL ? "Usunąć \(entriesPendingDeletion.count) elementy?" : "Delete \(entriesPendingDeletion.count) items?"
+            return String(localized: "Delete \(entriesPendingDeletion.count) items?")
         }
-        return L10n.isPL ? "Usunąć \u{201E}\(first.name)\u{201D}?" : "Delete \"\(first.name)\"?"
+        return String(localized: "Delete \"\(first.name)\"?")
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -547,13 +542,7 @@ struct FilesBrowserView: View {
         return Self.itemCount(stats.dirCount + stats.fileCount)
     }
 
-    private static func itemCount(_ n: Int) -> String {
-        guard L10n.isPL else { return n == 1 ? "1 item" : "\(n) items" }
-        let mod10 = n % 10, mod100 = n % 100
-        if n == 1 { return "1 element" }
-        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) elementy" }
-        return "\(n) elementów"
-    }
+    private static func itemCount(_ n: Int) -> String { String(localized: "\(n) items") }
 
     private static func date(_ millis: Int64) -> String {
         if let known = dates[millis] { return known }

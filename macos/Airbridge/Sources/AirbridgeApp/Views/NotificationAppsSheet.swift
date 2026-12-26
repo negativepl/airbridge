@@ -27,17 +27,16 @@ struct NotificationAppsSheet: View {
         let apps = matching(known)
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.isPL ? "Powiadomienia aplikacji" : "App Notifications")
+                Text("App Notifications")
                     .font(.headline)
-                Text(L10n.isPL ? "Wybierz aplikacje, których powiadomienia z telefonu mają być pokazywane na tym Macu."
-                               : "Choose the apps whose notifications from the phone are shown on this Mac.")
+                Text("Choose the apps whose notifications from the phone are shown on this Mac.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if known.count > Self.searchThreshold {
-                SearchField(text: $searchText, prompt: L10n.isPL ? "Szukaj" : "Search")
+                SearchField(text: $searchText, prompt: String(localized: "Search"))
             }
 
             // A List, so rows exist only while they are in view.
@@ -62,7 +61,7 @@ struct NotificationAppsSheet: View {
 
             HStack {
                 Spacer()
-                Button(L10n.isPL ? "Gotowe" : "Done") { dismiss() }
+                Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }

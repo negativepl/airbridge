@@ -47,10 +47,10 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
 
         let replyAction = UNTextInputNotificationAction(
             identifier: Self.replyActionId,
-            title: L10n.isPL ? "Odpowiedz" : "Reply",
+            title: String(localized: "Reply"),
             options: [],
-            textInputButtonTitle: L10n.isPL ? "Wyślij" : "Send",
-            textInputPlaceholder: L10n.isPL ? "Odpowiedź…" : "Reply…"
+            textInputButtonTitle: String(localized: "Send"),
+            textInputPlaceholder: String(localized: "Reply…")
         )
         let category = UNNotificationCategory(
             identifier: Self.replyCategoryId,
@@ -118,12 +118,10 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
     /// Says so on the Mac, where only the user can change it.
     func postScreenRecordingMissing(relaunch: Bool) {
         let content = UNMutableNotificationContent()
-        content.title = L10n.isPL ? "Nie można udostępnić ekranu" : "Can't Share the Screen"
+        content.title = String(localized: "Can't Share the Screen")
         content.body = relaunch
-            ? (L10n.isPL ? "Uruchom AirBridge ponownie, aby nagrywanie ekranu zaczęło działać." : "Relaunch AirBridge for Screen Recording to take effect.")
-            : L10n.isPL
-            ? "Telefon chce wyświetlić ekran tego Maca. Zezwól na nagrywanie ekranu w ustawieniach AirBridge."
-            : "Your phone wants to show this Mac's screen. Allow Screen Recording in AirBridge settings."
+            ? String(localized: "Relaunch AirBridge for Screen Recording to take effect.")
+            : String(localized: "Your phone wants to show this Mac's screen. Allow Screen Recording in AirBridge settings.")
         let request = UNNotificationRequest(identifier: "screen-recording-missing", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }

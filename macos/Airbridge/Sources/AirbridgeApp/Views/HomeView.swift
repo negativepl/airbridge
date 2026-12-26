@@ -144,9 +144,9 @@ struct HomeView: View {
                     photoRow
                 } header: {
                     HStack {
-                        Text(L10n.isPL ? "Ostatnie zdjęcia" : "Recent Photos")
+                        Text("Recent Photos")
                         Spacer()
-                        Button(L10n.isPL ? "Pokaż wszystkie" : "Show All") { openGallery(nil) }
+                        Button("Show All") { openGallery(nil) }
                             .buttonStyle(.link)
                             .font(.callout)
                     }
@@ -154,7 +154,7 @@ struct HomeView: View {
             }
 
             if let info = active?.deviceInfo {
-                Section(L10n.isPL ? "Baterie" : "Batteries") {
+                Section("Batteries") {
                     batteries(info)
                 }
                 if info.totalStorageBytes > 0 {
@@ -167,9 +167,7 @@ struct HomeView: View {
                     headphonesRow
                 } footer: {
                     if connectionService.headphoneHandoffPhase == .failed {
-                        Text(L10n.isPL
-                            ? "Przeniesienie słuchawek nie powiodło się. Upewnij się, że słuchawki są włączone i sparowane z oboma urządzeniami."
-                            : "Headphone handoff failed. Make sure the headphones are on and paired with both devices.")
+                        Text("Headphone handoff failed. Make sure the headphones are on and paired with both devices.")
                             .foregroundStyle(.red)
                     }
                 }
@@ -179,7 +177,7 @@ struct HomeView: View {
                 Section {
                     ForEach(others) { device in
                         LabeledContent {
-                            Button(L10n.isPL ? "Używaj tego telefonu" : "Use This Phone") {
+                            Button("Use This Phone") {
                                 connectionService.setActiveDevice(device.connectionId)
                             }
                         } label: {
@@ -188,11 +186,9 @@ struct HomeView: View {
                         }
                     }
                 } header: {
-                    Text(L10n.isPL ? "Pozostałe urządzenia" : "Other Devices")
+                    Text("Other Devices")
                 } footer: {
-                    Text(L10n.isPL
-                        ? "Galeria, Pliki, Wiadomości i wysyłanie plików dotyczą wybranego telefonu."
-                        : "Gallery, Files, Messages and sending files use the selected phone.")
+                    Text("Gallery, Files, Messages and sending files use the selected phone.")
                 }
             }
         }
@@ -226,18 +222,18 @@ struct HomeView: View {
                 Text(displayName(device))
                     .font(.title2.weight(.semibold))
                 if let info = device.deviceInfo {
-                    Text(L10n.isPL ? "Android \(info.androidVersion), połączono" : "Android \(info.androidVersion), connected")
+                    Text(String(localized: "Android \(info.androidVersion), connected"))
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
             Button { showInfo = true } label: {
-                Label(L10n.isPL ? "Informacje o telefonie" : "Phone Info", systemImage: "info.circle")
+                Label("Phone Info", systemImage: "info.circle")
                     .labelStyle(.iconOnly)
                     .font(.title3)
             }
             .buttonStyle(.borderless)
-            .help(L10n.isPL ? "Pokaż informacje o telefonie" : "Show phone info")
+            .help("Show phone info")
             .popover(isPresented: $showInfo, arrowEdge: .bottom) { phoneInfo(device) }
         }
         .padding(.vertical, 4)
@@ -256,9 +252,9 @@ struct HomeView: View {
                     LabeledContent("Android", value: info.androidVersion)
                 }
                 if let ip = device.clientIP {
-                    LabeledContent(L10n.isPL ? "Adres IP" : "IP Address", value: ip)
+                    LabeledContent("IP Address", value: ip)
                 }
-                LabeledContent(L10n.isPL ? "Połączenie" : "Connection") {
+                LabeledContent("Connection") {
                     Button(L10n.disconnect) {
                         showInfo = false
                         viewModel.disconnect()
@@ -279,12 +275,12 @@ struct HomeView: View {
         let canCapture = connectionService.phoneCanCapture
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                ActionButton(title: L10n.isPL ? "Wyślij plik…" : "Send File…", symbol: "paperplane") {
+                ActionButton(title: String(localized: "Send File…"), symbol: "paperplane") {
                     sender.chooseFiles()
                 }
-                .help(L10n.isPL ? "Wybierz pliki albo przeciągnij je na tę stronę" : "Choose files, or drag them onto this page")
-                ActionButton(title: ringing ? (L10n.isPL ? "Zatrzymaj" : "Stop Ringing")
-                                            : (L10n.isPL ? "Zadzwoń na telefon" : "Ring Phone"),
+                .help("Choose files, or drag them onto this page")
+                ActionButton(title: ringing ? (String(localized: "Stop Ringing (short)", defaultValue: "Stop Ringing"))
+                                            : String(localized: "Ring Phone (short)", defaultValue: "Ring Phone"),
                              symbol: ringing ? "bell.slash" : "bell.and.waves.left.and.right") {
                     if ringing { connectionService.stopRingPhone() } else { connectionService.ringPhone() }
                 }
@@ -351,7 +347,7 @@ struct HomeView: View {
                 HStack(spacing: 10) {
                     BatteryRing(device: device, size: 44)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: "\(device.percent)%")
+                        Text(device.percent, format: .percent)
                             .font(.title3.weight(.medium))
                             .monospacedDigit()
                             .contentTransition(.numericText())
@@ -366,7 +362,7 @@ struct HomeView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(device.name)
-                .accessibilityValue("\(device.percent)%" + (device.isCharging ? ", \(chargingText(info))" : ""))
+                .accessibilityValue(spokenBattery(device, info))
             }
         }
         .padding(.vertical, 2)
@@ -377,10 +373,8 @@ struct HomeView: View {
     private func storageRow(_ info: DeviceInfo) -> some View {
         let used = Double(info.totalStorageBytes - info.freeStorageBytes) / Double(info.totalStorageBytes)
         return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(L10n.isPL ? "Pamięć" : "Storage") {
-                Text(L10n.isPL
-                     ? "\(Self.bytes(info.freeStorageBytes)) wolne z \(Self.bytes(info.totalStorageBytes))"
-                     : "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))")
+            LabeledContent("Storage") {
+                Text(String(localized: "\(Self.bytes(info.freeStorageBytes)) available of \(Self.bytes(info.totalStorageBytes))"))
                     .contentTransition(.numericText())
             }
             ProgressView(value: min(max(used, 0), 1))
@@ -416,11 +410,11 @@ struct HomeView: View {
         return LabeledContent {
             HStack(spacing: 10) {
                 Text(phase == .inProgress
-                     ? (L10n.isPL ? "Przenoszenie…" : "Moving…")
-                     : (onPhone ? (L10n.isPL ? "Na telefonie" : "On the phone")
-                                : (L10n.isPL ? "Na tym Macu" : "On this Mac")))
-                Button(toMac ? (L10n.isPL ? "Przenieś na Maca" : "Move to Mac")
-                             : (L10n.isPL ? "Przenieś na telefon" : "Move to Phone")) {
+                     ? String(localized: "Moving…")
+                     : (onPhone ? String(localized: "On the phone")
+                                : String(localized: "On this Mac")))
+                Button(toMac ? String(localized: "Move to Mac")
+                             : String(localized: "Move to Phone")) {
                     if toMac {
                         connectionService.takeoverHeadphones()
                     } else {
@@ -437,7 +431,7 @@ struct HomeView: View {
     private var headphoneName: String {
         if let n = connectionService.phoneHeadphoneState?.name, !n.isEmpty { return n }
         if let n = bluetoothAudio.selectedName, !n.isEmpty { return n }
-        return L10n.isPL ? "Słuchawki" : "Headphones"
+        return String(localized: "Headphones")
     }
 
     // MARK: - Not connected
@@ -446,30 +440,29 @@ struct HomeView: View {
     private func unavailableView(_ vm: HomeViewModel) -> some View {
         if !vm.hasPairedDevices {
             ContentUnavailableView {
-                Label(L10n.isPL ? "Brak sparowanych urządzeń" : "No Paired Devices", systemImage: "smartphone")
+                Label("No Paired Devices", systemImage: "smartphone")
             } description: {
-                Text(L10n.isPL ? "Sparuj telefon, aby rozpocząć." : "Pair your phone to get started.")
+                Text("Pair your phone to get started.")
             } actions: {
                 Button(L10n.pairDevice) { showPairing = true }
                     .buttonStyle(.borderedProminent)
             }
         } else if vm.phase == .disconnected || vm.phase == .error {
             ContentUnavailableView {
-                Label(vm.phase == .error ? vm.statusMessage : (L10n.isPL ? "Rozłączono" : "Disconnected"),
+                Label(vm.phase == .error ? vm.statusMessage : String(localized: "Disconnected"),
                       systemImage: "smartphone.slash")
             } description: {
-                Text(L10n.isPL ? "Połącz ponownie, aby wznowić." : "Reconnect to resume.")
+                Text("Reconnect to resume.")
             } actions: {
                 Button(L10n.reconnect) { vm.reconnect() }
                     .buttonStyle(.borderedProminent)
             }
         } else {
             ContentUnavailableView {
-                Label(L10n.isPL ? "Szukam telefonu" : "Looking for Your Phone", systemImage: "smartphone")
+                Label("Looking for Your Phone", systemImage: "smartphone")
             } description: {
                 VStack(spacing: 12) {
-                    Text(L10n.isPL ? "Otwórz AirBridge na telefonie w tej samej sieci Wi-Fi."
-                                   : "Open AirBridge on the phone on the same Wi-Fi network.")
+                    Text("Open AirBridge on the phone on the same Wi-Fi network.")
                     ProgressView().controlSize(.small)
                 }
             }
@@ -485,22 +478,25 @@ struct HomeView: View {
 
     /// "Połączono, 61%": the one line under a phone that is not the active one.
     private func statusText(_ device: ConnectedDevice) -> String {
-        let connected = L10n.isPL ? "Połączono" : "Connected"
+        let connected = String(localized: "Connected")
         guard let info = device.deviceInfo else { return connected }
-        return "\(connected), \(info.batteryPercent)%"
+        return "\(connected), \(info.batteryPercent.formatted(.percent))"
     }
 
     /// "Ładowanie" or "Do pełna za 33 min".
     private func chargingText(_ info: DeviceInfo) -> String {
         if info.chargeTimeRemainingMs > 0 {
-            let f = DateComponentsFormatter()
-            f.unitsStyle = .short
-            f.allowedUnits = [.hour, .minute]
-            if let left = f.string(from: Double(info.chargeTimeRemainingMs) / 1000) {
-                return L10n.isPL ? "Do pełna za \(left)" : "Full in \(left)"
-            }
+            let left = formatChargeTime(info.chargeTimeRemainingMs)
+            return String(localized: "Full in \(left)")
         }
-        return L10n.isPL ? "Ładowanie" : "Charging"
+        return String(localized: "Charging")
+    }
+
+    private func spokenBattery(_ device: BatteryDevice, _ info: DeviceInfo) -> String {
+        guard device.isCharging else { return device.percent.formatted(.percent) }
+        guard info.chargeTimeRemainingMs > 0 else { return String(localized: "\(device.percent)%, charging") }
+        let left = formatChargeTime(info.chargeTimeRemainingMs)
+        return String(localized: "\(device.percent)%, full in \(left)")
     }
 
     /// "samsung" → "Samsung": manufacturers report their name in any case.
@@ -575,7 +571,7 @@ private struct PhotoTile: View {
         // then usually here when the photo opens.
         .onHover { if $0 { galleryService.requestPreview(photoId: photo.id) } }
         .accessibilityLabel(photo.takenDate.map {
-            (L10n.isPL ? "Zdjęcie, " : "Photo, ") + $0.formatted(date: .long, time: .shortened)
+            String(localized: "Photo, \($0.formatted(date: .long, time: .shortened))")
         } ?? photo.filename)
         .help(photo.takenDate?.formatted(date: .long, time: .shortened) ?? photo.filename)
     }

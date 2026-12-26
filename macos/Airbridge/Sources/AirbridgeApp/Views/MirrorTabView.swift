@@ -17,9 +17,9 @@ struct MirrorTabView: View {
         Group {
             if !connectionService.isConnected {
                 ContentUnavailableView {
-                    Label(L10n.isPL ? "Brak połączenia" : "Not Connected", systemImage: "wifi.slash")
+                    Label("Not Connected", systemImage: "wifi.slash")
                 } description: {
-                    Text(L10n.isPL ? "Połącz się z telefonem, aby udostępniać ekran." : "Connect to your phone to share screens.")
+                    Text("Connect to your phone to share screens.")
                 }
             } else if mirrorService.isStreaming {
                 if mirrorService.presentedInWindow {
@@ -37,12 +37,12 @@ struct MirrorTabView: View {
 
     private var poppedOutView: some View {
         ContentUnavailableView {
-            Label(L10n.isPL ? "Udostępnianie w osobnym oknie" : "Sharing in a Separate Window",
+            Label("Sharing in a Separate Window",
                   systemImage: "macwindow.on.rectangle")
         } description: {
-            Text(L10n.isPL ? "Ekran telefonu jest wyświetlany w osobnym oknie." : "The phone's screen is showing in its own window.")
+            Text("The phone's screen is showing in its own window.")
         } actions: {
-            Button(L10n.isPL ? "Pokaż tutaj" : "Show Here") { dismissWindow(id: "mirror") }
+            Button("Show Here") { dismissWindow(id: "mirror") }
                 .buttonStyle(.borderedProminent)
         }
     }
@@ -70,19 +70,19 @@ struct MirrorTabView: View {
                 Section {
                     PermissionRows(kinds: missingPermissions)
                 } header: {
-                    Text(L10n.isPL ? "Uprawnienia do udostępniania ekranu Maca" : "Permissions for Sharing the Mac's Screen")
+                    Text("Permissions for Sharing the Mac's Screen")
                 }
             }
 
             modeSection(
                 slot: .forward,
                 icon: "iphone.gen3.radiowaves.left.and.right",
-                title: L10n.isPL ? "Ekran telefonu na Macu" : "Phone Screen on Mac",
-                subtitle: L10n.isPL ? "Wyświetl ekran telefonu na Macu." : "Show the phone's screen on your Mac.",
+                title: String(localized: "Phone Screen on Mac"),
+                subtitle: String(localized: "Show the phone's screen on your Mac."),
                 action: { start() }
             ) {
-                Picker(L10n.isPL ? "Rozdzielczość" : "Resolution", selection: scaleBinding(.forward, choices: [1.0, 0.75, 0.5])) {
-                    Text(L10n.isPL ? "Pełna" : "Full").tag(1.0)
+                Picker("Resolution", selection: scaleBinding(.forward, choices: [1.0, 0.75, 0.5])) {
+                    Text("Full").tag(1.0)
                     Text("75%").tag(0.75)
                     Text("50%").tag(0.5)
                 }
@@ -91,8 +91,8 @@ struct MirrorTabView: View {
             modeSection(
                 slot: .reverseMirror,
                 icon: "macbook.and.iphone",
-                title: L10n.isPL ? "Ekran Maca na telefonie" : "Mac Screen on Phone",
-                subtitle: L10n.isPL ? "Lustro głównego ekranu Maca." : "Mirror this Mac's main screen.",
+                title: String(localized: "Mac Screen on Phone"),
+                subtitle: String(localized: "Mirror this Mac's main screen."),
                 needsScreenRecording: true,
                 action: { startReverse(mode: 0) }
             ) {
@@ -102,16 +102,16 @@ struct MirrorTabView: View {
             modeSection(
                 slot: .reverseVirtual,
                 icon: "rectangle.portrait.on.rectangle.portrait.angled",
-                title: L10n.isPL ? "Telefon jako drugi monitor" : "Phone as Second Display",
-                subtitle: L10n.isPL ? "Dodatkowy pulpit dopasowany do ekranu telefonu." : "An extra desktop shaped to the phone's screen.",
+                title: String(localized: "Phone as Second Display"),
+                subtitle: String(localized: "An extra desktop shaped to the phone's screen."),
                 needsScreenRecording: true,
                 action: { startReverse(mode: 1) }
             ) {
                 // Named as in System Settings › Displays.
-                Picker(L10n.isPL ? "Wielkość interfejsu" : "Interface Size", selection: scaleBinding(.reverseVirtual, choices: [0.8, 1.0, 1.4])) {
-                    Text(L10n.isPL ? "Większy tekst" : "Larger Text").tag(0.8)
-                    Text(L10n.isPL ? "Standardowa" : "Default").tag(1.0)
-                    Text(L10n.isPL ? "Więcej miejsca" : "More Space").tag(1.4)
+                Picker("Interface Size", selection: scaleBinding(.reverseVirtual, choices: [0.8, 1.0, 1.4])) {
+                    Text("Larger Text").tag(0.8)
+                    Text("Default").tag(1.0)
+                    Text("More Space").tag(1.4)
                 }
             }
         }
@@ -152,10 +152,10 @@ struct MirrorTabView: View {
                 }
                 Spacer()
                 if mirrorService.reverseSlot == slot {
-                    Button(L10n.isPL ? "Zakończ" : "Stop") { mirrorService.endReverseMirror() }
-                        .help(L10n.isPL ? "Zakończ udostępnianie" : "Stop sharing")
+                    Button("Stop") { mirrorService.endReverseMirror() }
+                        .help("Stop sharing")
                 } else {
-                    Button(L10n.isPL ? "Rozpocznij" : "Start", action: action)
+                    Button("Start", action: action)
                         .buttonStyle(.borderedProminent)
                         // The phone shows one of the Mac's two modes at a time.
                         .disabled(needsScreenRecording && (missingPermissions.contains(.screenRecording) || mirrorService.isReverseStreaming))
@@ -165,7 +165,7 @@ struct MirrorTabView: View {
             settings()
             // The encoder's settings as System Settings groups related
             // options: a "Heading:" row with the options indented below it.
-            Text(L10n.isPL ? "Zaawansowane:" : "Advanced:")
+            Text("Advanced:")
             Picker(selection: fpsBinding(slot)) {
                 Text("30").tag(30)
                 Text("60").tag(60)
@@ -174,20 +174,20 @@ struct MirrorTabView: View {
                 // be sent faster.
                 if slot == .forward { Text("120").tag(120) }
             } label: {
-                Text(L10n.isPL ? "Klatki na sekundę" : "Frame rate").padding(.leading, Self.subIndent)
+                Text("Frame rate").padding(.leading, Self.subIndent)
             }
             Picker(selection: bitrateBinding(slot)) {
-                Text(L10n.isPL ? "Automatyczna" : "Automatic").tag(0)
+                Text("Automatic").tag(0)
                 Text("8 Mb/s").tag(8_000_000)
                 Text("12 Mb/s").tag(12_000_000)
                 Text("20 Mb/s").tag(20_000_000)
                 Text("30 Mb/s").tag(30_000_000)
                 Text("40 Mb/s").tag(40_000_000)
             } label: {
-                Text(L10n.isPL ? "Przepływność" : "Bitrate").padding(.leading, Self.subIndent)
+                Text("Bitrate").padding(.leading, Self.subIndent)
             }
             Toggle(isOn: hevcBinding(slot)) {
-                Text(L10n.isPL ? "Kodek HEVC (H.265)" : "HEVC (H.265) codec").padding(.leading, Self.subIndent)
+                Text("HEVC (H.265) codec").padding(.leading, Self.subIndent)
             }
         }
     }

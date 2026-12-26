@@ -8,7 +8,6 @@ struct PermissionRows: View {
     var kinds = Kind.allCases
 
     private let center = PermissionCenter.shared
-    private var isPL: Bool { L10n.isPL }
 
     var body: some View {
         ForEach(kinds, id: \.self) { kind in
@@ -24,12 +23,12 @@ struct PermissionRows: View {
 
     private var notificationsRow: some View {
         row(icon: "bell.badge",
-            title: isPL ? "Powiadomienia" : "Notifications",
-            why: isPL ? "Powiadomienia z telefonu na Macu" : "Phone notifications on your Mac") {
+            title: String(localized: "Notifications"),
+            why: String(localized: "Phone notifications on your Mac")) {
             switch center.notifications {
             case .unknown: EmptyView()
             case .granted: grantedMark
-            case .notAsked: Button(isPL ? "Przyznaj…" : "Grant…") { center.requestNotifications() }
+            case .notAsked: Button("Grant…") { center.requestNotifications() }
             case .denied: Button(openSettingsTitle) { center.requestNotifications() }
             }
         }
@@ -37,33 +36,33 @@ struct PermissionRows: View {
 
     private var screenRecordingRow: some View {
         row(icon: "record.circle",
-            title: isPL ? "Nagrywanie ekranu" : "Screen Recording",
+            title: String(localized: "Screen Recording"),
             why: center.screenRecording == .needsRelaunch
-                ? (isPL ? "Przyznano. Uruchom AirBridge ponownie." : "Granted. Relaunch AirBridge.")
-                : (isPL ? "Wyświetlanie ekranu Maca na telefonie" : "Showing your Mac screen on your phone")) {
+                ? String(localized: "Granted. Relaunch AirBridge.")
+                : String(localized: "Showing your Mac screen on your phone")) {
             switch center.screenRecording {
             case .unknown: EmptyView()
             case .granted: grantedMark
             case .missing:
                 PermissionHelp(text: screenRecordingHelp)
-                Button(isPL ? "Przyznaj…" : "Grant…") { center.requestScreenRecording() }
-            case .needsRelaunch: Button(isPL ? "Uruchom ponownie" : "Relaunch") { AppRelauncher.relaunch() }
+                Button("Grant…") { center.requestScreenRecording() }
+            case .needsRelaunch: Button("Relaunch") { AppRelauncher.relaunch() }
             }
         }
     }
 
     private var controlRow: some View {
         row(icon: "cursorarrow.click",
-            title: isPL ? "Sterowanie Makiem" : "Mac Control",
+            title: String(localized: "Mac Control"),
             why: center.control == .limited
-                ? (isPL ? "Dostęp tylko do wybranych aplikacji" : "Access to chosen apps only")
-                : (isPL ? "Mysz i klawiatura Maca z telefonu" : "Your Mac's mouse and keyboard from the phone")) {
+                ? String(localized: "Access to chosen apps only")
+                : String(localized: "Your Mac's mouse and keyboard from the phone")) {
             switch center.control {
             case .unknown: EmptyView()
             case .granted: grantedMark
             case .missing, .limited:
                 PermissionHelp(text: controlHelp)
-                Button(isPL ? "Przyznaj…" : "Grant…") { center.requestControl() }
+                Button("Grant…") { center.requestControl() }
             }
         }
     }
@@ -74,27 +73,24 @@ struct PermissionRows: View {
     // click, so text in the row would only push the others down unread.
 
     private var screenRecordingHelp: String {
-        isPL ? "Włącz AirBridge na górnej liście w Ustawieniach systemowych. Jeśli go tam nie ma, kliknij + i wybierz AirBridge z folderu Aplikacje."
-             : "Turn on AirBridge in the upper list in System Settings. If it is not there, click + and choose AirBridge from Applications."
+        String(localized: "Turn on AirBridge in the upper list in System Settings. If it is not there, click + and choose AirBridge from Applications.")
     }
 
     private var controlHelp: String {
         if #available(macOS 27.3, *) {
-            return isPL ? "W Ustawieniach systemowych kliknij +, wybierz AirBridge, a następnie „Obejście ochrony systemowej”. Daje to aplikacji kontrolę nad całym Makiem. Wyświetlanie ekranu działa bez tej zgody."
-                        : "In System Settings, click +, choose AirBridge, then “Override System Protections”. This gives the app control of your whole Mac. Viewing the screen works without it."
+            return String(localized: "In System Settings, click +, choose AirBridge, then “Override System Protections”. This gives the app control of your whole Mac. Viewing the screen works without it.")
         }
-        return isPL ? "Włącz AirBridge na liście w Ustawieniach systemowych. Wyświetlanie ekranu działa bez tej zgody."
-                    : "Turn on AirBridge in the list in System Settings. Viewing the screen works without it."
+        return String(localized: "Turn on AirBridge in the list in System Settings. Viewing the screen works without it.")
     }
 
     // MARK: - Pieces
 
-    private var openSettingsTitle: String { isPL ? "Otwórz Ustawienia…" : "Open Settings…" }
+    private var openSettingsTitle: String { String(localized: "Open Settings…") }
 
     private var grantedMark: some View {
         Image(systemName: "checkmark.circle.fill")
             .foregroundStyle(.green)
-            .accessibilityLabel(isPL ? "Przyznano" : "Granted")
+            .accessibilityLabel("Granted")
     }
 
     private func row<Trailing: View>(icon: String, title: String, why: String,

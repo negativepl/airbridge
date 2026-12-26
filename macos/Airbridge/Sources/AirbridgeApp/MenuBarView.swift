@@ -26,7 +26,7 @@ struct MenuBarView: View {
 
             if connectionService.isConnected {
                 if connectionService.isRinging {
-                    MenuRow(title: L10n.isPL ? "Zatrzymaj dzwonienie" : "Stop Ringing") {
+                    MenuRow(title: String(localized: "Stop Ringing")) {
                         connectionService.stopRingPhone()
                     }
                 } else {
@@ -80,7 +80,7 @@ struct MenuBarView: View {
 
             // Settings in a group of its own; opening and quitting the app
             // close the menu, as in the system's own menu bar extras.
-            MenuRow(title: L10n.isPL ? "Ustawienia…" : "Settings…") {
+            MenuRow(title: String(localized: "Settings…")) {
                 openMainWindow()
                 NotificationCenter.default.post(name: .airbridgeShowSettings, object: nil)
             }
@@ -121,20 +121,20 @@ struct MenuBarView: View {
     /// Bluetooth menu lists devices: a round icon, the name, one line of state.
     @ViewBuilder
     private var phoneSection: some View {
-        MenuSectionHeader(title: L10n.isPL ? "Telefon" : "Phone")
+        MenuSectionHeader(title: String(localized: "Phone"))
 
         let devices = connectionService.connectedDevices
         if connectionService.manuallyDisconnected {
             DeviceRow(systemImage: "smartphone",
                       active: false,
-                      title: L10n.isPL ? "Rozłączono" : "Disconnected",
-                      subtitle: L10n.isPL ? "Połącz ponownie, aby wznowić" : "Reconnect to resume")
+                      title: String(localized: "Disconnected"),
+                      subtitle: String(localized: "Reconnect to resume"))
             MenuRow(title: L10n.reconnect) { connectionService.reconnect() }
         } else if devices.isEmpty {
             DeviceRow(systemImage: "smartphone",
                       active: false,
                       title: L10n.notConnected,
-                      subtitle: L10n.isPL ? "Otwórz AirBridge na telefonie" : "Open AirBridge on the phone")
+                      subtitle: String(localized: "Open AirBridge on the phone"))
         } else {
             let activeId = connectionService.activeDeviceId
             ForEach(devices) { device in
@@ -159,7 +159,7 @@ struct MenuBarView: View {
                       active: true,
                       title: accessory.name,
                       // Connected to the phone, not to this Mac: said in the line.
-                      subtitle: L10n.isPL ? "\(accessory.percent)%, połączono z telefonem" : "\(accessory.percent)%, connected to the phone")
+                      subtitle: String(localized: "\(accessory.percent)%, connected to the phone"))
         }
 
         // The headphones as a device, and right under them the move as a
@@ -174,9 +174,9 @@ struct MenuBarView: View {
                       active: onMac || showHandoffSuccess,
                       title: headphoneName,
                       subtitle: onPhone && !showHandoffSuccess
-                          ? (battery.map { L10n.isPL ? "\($0)%, na telefonie" : "\($0)%, on the phone" }
-                             ?? (L10n.isPL ? "Na telefonie" : "On the phone"))
-                          : (L10n.isPL ? "Na tym Macu" : "On this Mac"))
+                          ? (battery.map { String(localized: "\($0)%, on the phone") }
+                             ?? String(localized: "On the phone"))
+                          : String(localized: "On this Mac"))
             if !showHandoffSuccess {
                 MenuRow(title: headphoneActionTitle(onPhone: onPhone, phase: phase),
                         loading: phase == .inProgress) {
@@ -198,13 +198,13 @@ struct MenuBarView: View {
 
     /// "78%", "78%, ładowanie" or "78%, do pełna za 33 min".
     private func batterySubtitle(_ info: DeviceInfo?) -> String {
-        guard let info else { return L10n.isPL ? "Połączono" : "Connected" }
-        guard info.batteryCharging else { return "\(info.batteryPercent)%" }
+        guard let info else { return String(localized: "Connected") }
+        guard info.batteryCharging else { return info.batteryPercent.formatted(.percent) }
         if info.chargeTimeRemainingMs > 0 {
-            let t = formatChargeTime(info.chargeTimeRemainingMs, isPL: L10n.isPL)
-            return L10n.isPL ? "\(info.batteryPercent)%, do pełna za \(t)" : "\(info.batteryPercent)%, full in \(t)"
+            let t = formatChargeTime(info.chargeTimeRemainingMs)
+            return String(localized: "\(info.batteryPercent)%, full in \(t)")
         }
-        return L10n.isPL ? "\(info.batteryPercent)%, ładowanie" : "\(info.batteryPercent)%, charging"
+        return String(localized: "\(info.batteryPercent)%, charging")
     }
 
     private var showsHeadphones: Bool {
@@ -216,17 +216,17 @@ struct MenuBarView: View {
     private var headphoneName: String {
         if let n = connectionService.phoneHeadphoneState?.name, !n.isEmpty { return n }
         if let n = bluetoothAudio.selectedName, !n.isEmpty { return n }
-        return L10n.isPL ? "Słuchawki" : "Headphones"
+        return String(localized: "Headphones")
     }
 
     private func headphoneActionTitle(onPhone: Bool, phase: HeadphoneHandoffPhase) -> String {
         switch phase {
-        case .inProgress: return L10n.isPL ? "Przełączanie…" : "Switching…"
-        case .failed: return L10n.isPL ? "Nie udało się przełączyć, spróbuj ponownie" : "Couldn’t switch, try again"
+        case .inProgress: return String(localized: "Switching…")
+        case .failed: return String(localized: "Couldn’t switch, try again")
         default: break
         }
-        return onPhone ? (L10n.isPL ? "Przełącz na Maca" : "Switch to Mac")
-                       : (L10n.isPL ? "Przełącz na telefon" : "Switch to Phone")
+        return onPhone ? String(localized: "Switch to Mac")
+                       : String(localized: "Switch to Phone")
     }
 
     /// Marketing name from device info ("Galaxy Z Fold7") with a fallback to the
@@ -241,25 +241,25 @@ struct MenuBarView: View {
     private var ringTitle: String {
         if connectionService.connectedDevices.count > 1, let active = connectionService.activeDevice {
             let name = menuDeviceName(active)
-            return L10n.isPL ? "Zadzwoń: \(name)" : "Ring \(name)"
+            return String(localized: "Ring \(name)")
         }
-        return L10n.isPL ? "Zadzwoń na telefon" : "Ring phone"
+        return String(localized: "Ring phone")
     }
 
     private var updateRowTitle: String {
         switch updateService.phase {
         case .checking:
-            return L10n.isPL ? "Sprawdzanie aktualizacji…" : "Checking for updates…"
+            return String(localized: "Checking for updates…")
         case .upToDate where showUpToDateBeat:
-            return L10n.isPL ? "Aplikacja jest aktualna" : "App is up to date"
+            return String(localized: "App is up to date")
         case .available(let manifest):
-            return L10n.isPL ? "Dostępna aktualizacja \(manifest.version)" : "Update \(manifest.version) available"
+            return String(localized: "Update \(manifest.version) available")
         case .downloading, .installing:
-            return L10n.isPL ? "Instalowanie aktualizacji…" : "Installing update…"
+            return String(localized: "Installing update…")
         case .failed:
-            return L10n.isPL ? "Sprawdzanie nie powiodło się. Spróbuj ponownie." : "Check failed. Try again."
+            return String(localized: "Check failed. Try again.")
         default:
-            return L10n.isPL ? "Sprawdź aktualizacje" : "Check for updates"
+            return String(localized: "Check for updates")
         }
     }
 

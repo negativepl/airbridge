@@ -6,12 +6,10 @@ import WidgetKit
 public struct BatteryWidgetView: View {
     let devices: [BatteryDevice]
     let isWide: Bool
-    let polish: Bool
 
-    public init(devices: [BatteryDevice], isWide: Bool, polish: Bool) {
+    public init(devices: [BatteryDevice], isWide: Bool) {
         self.devices = devices
         self.isWide = isWide
-        self.polish = polish
     }
 
     public var body: some View {
@@ -20,7 +18,7 @@ public struct BatteryWidgetView: View {
                 Image(systemName: BatteryDeviceKind.phone.symbol)
                     .font(.title2)
                     .foregroundStyle(.secondary)
-                Text(polish ? "Telefon niepołączony" : "Phone not connected")
+                Text("Phone not connected")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -50,7 +48,7 @@ public struct BatteryWidgetView: View {
             name(device)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .modifier(Spoken(device: device, polish: polish))
+        .modifier(Spoken(device: device))
     }
 
     private func row(_ device: BatteryDevice) -> some View {
@@ -61,7 +59,7 @@ public struct BatteryWidgetView: View {
                 name(device, lines: devices.count == 2 ? 2 : 1)
             }
         }
-        .modifier(Spoken(device: device, polish: polish))
+        .modifier(Spoken(device: device))
     }
 
     private func column(_ device: BatteryDevice) -> some View {
@@ -73,11 +71,11 @@ public struct BatteryWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .modifier(Spoken(device: device, polish: polish))
+        .modifier(Spoken(device: device))
     }
 
     private func percent(_ device: BatteryDevice) -> some View {
-        Text(verbatim: "\(device.percent)%").monospacedDigit().lineLimit(1)
+        Text(device.percent, format: .percent).monospacedDigit().lineLimit(1)
     }
 
     /// A long name takes a second line. Three rows leave no height for one,
@@ -92,12 +90,11 @@ public struct BatteryWidgetView: View {
 
     private struct Spoken: ViewModifier {
         let device: BatteryDevice
-        let polish: Bool
         func body(content: Content) -> some View {
             content
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(device.name)
-                .accessibilityValue("\(device.percent)%" + (device.isCharging ? (polish ? ", ładowanie" : ", charging") : ""))
+                .accessibilityValue(device.isCharging ? String(localized: "\(device.percent)%, charging") : device.percent.formatted(.percent))
         }
     }
 }

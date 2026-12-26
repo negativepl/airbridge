@@ -16,7 +16,6 @@ struct OnboardingView: View {
     @State private var showPairing = false
     @State private var host = HostWindow()
 
-    private var isPL: Bool { L10n.isPL }
 
     // Laid out like Apple's own welcome windows: a symbol, a large title, one
     // line of text and a short list, with standard push buttons underneath.
@@ -84,19 +83,19 @@ struct OnboardingView: View {
     private var bottomBar: some View {
         HStack {
             if page != .welcome {
-                Button(isPL ? "Wstecz" : "Back") { move(by: -1) }
+                Button("Back") { move(by: -1) }
             }
             Spacer()
             if page == .connect {
-                Button(isPL ? "Skonfiguruj później" : "Set Up Later", action: onComplete)
-                Button(isPL ? "Sparuj urządzenie…" : "Pair Device…") {
+                Button("Set Up Later", action: onComplete)
+                Button("Pair Device…") {
                     // The page has explained it by now, so macOS may ask.
                     startNetwork()
                     showPairing = true
                 }
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button(isPL ? "Dalej" : "Continue") { move(by: 1) }
+                Button("Continue") { move(by: 1) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -113,9 +112,7 @@ struct OnboardingView: View {
     private var welcomePage: some View {
         pageLayout(
             title: "AirBridge",
-            subtitle: isPL
-                ? "Twój telefon i komputer Mac, połączone jak nigdy dotąd."
-                : "Your phone and Mac, finally on the same team."
+            subtitle: String(localized: "Your phone and Mac, finally on the same team.")
         ) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable()
@@ -125,68 +122,56 @@ struct OnboardingView: View {
             featureList {
                 featureRow(
                     "doc.on.clipboard",
-                    isPL ? "Wspólny schowek" : "Shared Clipboard",
-                    isPL ? "Kopiuj na jednym urządzeniu i wklejaj na drugim."
-                         : "Copy on one device and paste on the other.")
+                    String(localized: "Shared Clipboard"),
+                    String(localized: "Copy on one device and paste on the other."))
                 featureRow(
                     "photo.on.rectangle",
-                    isPL ? "Pliki i zdjęcia" : "Files and Photos",
-                    isPL ? "Przeglądaj i przesyłaj je bezpośrednio, bez chmury."
-                         : "Browse and transfer them directly, without the cloud.")
+                    String(localized: "Files and Photos"),
+                    String(localized: "Browse and transfer them directly, without the cloud."))
                 featureRow(
                     "rectangle.on.rectangle",
-                    isPL ? "Udostępnianie ekranu" : "Screen Sharing",
-                    isPL ? "Wyświetlaj ekran telefonu na Macu i ekran Maca na telefonie."
-                         : "See your phone screen on your Mac, and your Mac screen on your phone.")
+                    String(localized: "Screen Sharing"),
+                    String(localized: "See your phone screen on your Mac, and your Mac screen on your phone."))
                 featureRow(
                     "bell.badge",
-                    isPL ? "Powiadomienia i wiadomości" : "Notifications and Messages",
-                    isPL ? "Odbieraj na Macu powiadomienia i SMS-y z telefonu."
-                         : "Get your phone's notifications and texts on your Mac.")
+                    String(localized: "Notifications and Messages"),
+                    String(localized: "Get your phone's notifications and texts on your Mac."))
             }
         }
     }
 
     private var howItWorksPage: some View {
         pageLayout(
-            title: isPL ? "Jak to działa" : "How It Works",
-            subtitle: isPL
-                ? "Urządzenia łączą się bezpośrednio w sieci lokalnej."
-                : "Your devices connect directly over your local network."
+            title: String(localized: "How It Works"),
+            subtitle: String(localized: "Your devices connect directly over your local network.")
         ) {
             headerSymbol("macbook.and.iphone")
         } content: {
             featureList {
                 featureRow(
                     "wifi",
-                    isPL ? "Ta sama sieć Wi-Fi" : "Same Wi-Fi Network",
-                    isPL ? "Telefon i Mac muszą być połączone z tą samą siecią."
-                         : "Your phone and Mac must be connected to the same network.")
+                    String(localized: "Same Wi-Fi Network"),
+                    String(localized: "Your phone and Mac must be connected to the same network."))
                 featureRow(
                     "magnifyingglass",
-                    isPL ? "Automatyczne wykrywanie" : "Automatic Discovery",
-                    isPL ? "Telefon znajduje Maca samodzielnie, bez wpisywania adresów IP."
-                         : "Your phone finds your Mac on its own, without entering IP addresses.")
+                    String(localized: "Automatic Discovery"),
+                    String(localized: "Your phone finds your Mac on its own, without entering IP addresses."))
                 featureRow(
                     "lock",
-                    isPL ? "Prywatność" : "Privacy",
-                    isPL ? "Dane nie trafiają do chmury i nie opuszczają Twojej sieci."
-                         : "Your data never goes to the cloud and stays on your network.")
+                    String(localized: "Privacy"),
+                    String(localized: "Your data never goes to the cloud and stays on your network."))
                 featureRow(
                     "network.slash",
-                    isPL ? "Działa bez internetu" : "Works Offline",
-                    isPL ? "Wystarczy sieć lokalna, połączenie z internetem nie jest potrzebne."
-                         : "A local network is enough. No internet connection is needed.")
+                    String(localized: "Works Offline"),
+                    String(localized: "A local network is enough. No internet connection is needed."))
             }
         }
     }
 
     private var permissionsPage: some View {
         pageLayout(
-            title: isPL ? "Uprawnienia" : "Permissions",
-            subtitle: isPL
-                ? "Te uprawnienia są opcjonalne. Możesz je przyznać później w Ustawieniach."
-                : "These permissions are optional. You can grant them later in Settings."
+            title: String(localized: "Permissions"),
+            subtitle: String(localized: "These permissions are optional. You can grant them later in Settings.")
         ) {
             headerSymbol("checkmark.shield")
         } content: {
@@ -202,29 +187,24 @@ struct OnboardingView: View {
 
     private var connectPage: some View {
         pageLayout(
-            title: isPL ? "Sparuj z telefonem" : "Pair with Your Phone",
-            subtitle: isPL
-                ? "Parowanie wykonujesz tylko raz."
-                : "You only need to pair once."
+            title: String(localized: "Pair with Your Phone"),
+            subtitle: String(localized: "You only need to pair once.")
         ) {
             headerSymbol("qrcode")
         } content: {
             featureList {
                 featureRow(
                     "iphone",
-                    isPL ? "Otwórz AirBridge na telefonie" : "Open AirBridge on Your Phone",
-                    isPL ? "Telefon musi być w tej samej sieci Wi-Fi co Mac."
-                         : "Your phone must be on the same Wi-Fi network as your Mac.")
+                    String(localized: "Open AirBridge on Your Phone"),
+                    String(localized: "Your phone must be on the same Wi-Fi network as your Mac."))
                 featureRow(
                     "qrcode.viewfinder",
-                    isPL ? "Zeskanuj kod QR" : "Scan the QR Code",
-                    isPL ? "Kliknij „Sparuj urządzenie…”, aby wyświetlić kod na Macu."
-                         : "Click “Pair Device…” to show the code on your Mac.")
+                    String(localized: "Scan the QR Code"),
+                    String(localized: "Click “Pair Device…” to show the code on your Mac."))
                 featureRow(
                     "network",
-                    isPL ? "Zezwól na dostęp do sieci lokalnej" : "Allow Local Network Access",
-                    isPL ? "macOS zapyta o to podczas parowania. Bez tej zgody telefon nie znajdzie Maca automatycznie."
-                         : "macOS asks for this during pairing. Without it, your phone cannot find your Mac automatically.")
+                    String(localized: "Allow Local Network Access"),
+                    String(localized: "macOS asks for this during pairing. Without it, your phone cannot find your Mac automatically."))
             }
         }
     }

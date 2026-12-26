@@ -8,7 +8,6 @@ struct PairingView: View {
 
     @State private var viewModel: PairingViewModel?
 
-    private var isPL: Bool { L10n.isPL }
 
     var body: some View {
         // A plain macOS sheet: content centered on the sheet's own background,
@@ -27,7 +26,7 @@ struct PairingView: View {
                 HStack {
                     Spacer()
                     if vm.phase == 2 {
-                        Button(isPL ? "Gotowe" : "Done") {
+                        Button("Done") {
                             pairingService.refreshPairedDevices()
                             isPresented = false
                         }
@@ -82,7 +81,7 @@ struct PairingView: View {
             if vm.errorMessage == nil {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(isPL ? "Czekam na połączenie…" : "Waiting for connection…")
+                    Text("Waiting for connection…")
                 }
                 .font(.ab(.callout))
                 .foregroundStyle(.secondary)
@@ -97,9 +96,9 @@ struct PairingView: View {
                 .font(.system(size: 56))
                 .foregroundStyle(.green)
                 .symbolEffect(.bounce, options: .nonRepeating, value: vm.phase)
-            Text(isPL ? "Sparowano" : "Paired").font(.ab(.title2, weight: .semibold))
+            Text("Paired").font(.ab(.title2, weight: .semibold))
             Text(vm.pairedDeviceName).font(.ab(.title3)).foregroundStyle(.secondary)
-            Text(isPL ? "Urządzenia są teraz połączone." : "Your devices are now connected.")
+            Text("Your devices are now connected.")
                 .font(.ab(.subheadline)).foregroundStyle(.secondary)
         }
         .transition(.scale(scale: 0.9).combined(with: .opacity))

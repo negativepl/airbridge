@@ -90,14 +90,14 @@ class MirrorService : Service() {
     private fun startForegroundCompat() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(
-            CHANNEL, "Mirror", NotificationManager.IMPORTANCE_LOW))
+            CHANNEL, getString(R.string.mirror_notification_channel), NotificationManager.IMPORTANCE_LOW))
         val stopIntent = Intent(this, MirrorService::class.java).setAction(ACTION_STOP)
         val stopPi = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, CHANNEL)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Mirror trwa")
+            .setContentText(getString(R.string.mirror_notification_text))
             .setSmallIcon(R.drawable.ic_notification)
-            .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.notification_ring_stop), stopPi).build())
             .setOngoing(true)
             .build()
 

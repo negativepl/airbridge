@@ -288,7 +288,7 @@ struct SidebarToggle: View {
     }
 
     static func title(_ column: SidebarColumn) -> String {
-        column.isCompact ? (L10n.isPL ? "Rozwiń pasek boczny" : "Expand Sidebar")
-                         : (L10n.isPL ? "Zwiń pasek boczny" : "Collapse Sidebar")
+        column.isCompact ? String(localized: "Expand Sidebar")
+                         : String(localized: "Collapse Sidebar")
     }
 }

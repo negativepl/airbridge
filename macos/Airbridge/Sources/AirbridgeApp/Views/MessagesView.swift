@@ -27,21 +27,19 @@ struct MessagesView: View {
         Group {
             if !connectionService.isConnected {
                 ContentUnavailableView {
-                    Label(L10n.isPL ? "Brak połączenia" : "Not Connected", systemImage: "wifi.slash")
+                    Label("Not Connected", systemImage: "wifi.slash")
                 } description: {
-                    Text(L10n.isPL ? "Połącz się z telefonem, aby przeglądać wiadomości." : "Connect to your phone to browse messages.")
+                    Text("Connect to your phone to browse messages.")
                 }
             } else if smsService.conversationsLoaded && smsService.conversations.isEmpty {
                 // The phone answered with nothing. An empty list beside
                 // "Select a Conversation" read as messages that never loaded.
                 ContentUnavailableView {
-                    Label(L10n.isPL ? "Brak wiadomości" : "No Messages", systemImage: "message")
+                    Label("No Messages", systemImage: "message")
                 } description: {
-                    Text(L10n.isPL
-                        ? "Telefon nie udostępnił żadnych wiadomości SMS. Android może ukrywać przed innymi aplikacjami wiadomości z kodami jednorazowymi."
-                        : "The phone shared no SMS messages. Android may hide messages with one-time codes from other apps.")
+                    Text("The phone shared no SMS messages. Android may hide messages with one-time codes from other apps.")
                 } actions: {
-                    Button(L10n.isPL ? "Odśwież" : "Refresh") { smsService.loadConversations() }
+                    Button("Refresh") { smsService.loadConversations() }
                 }
             } else {
                 // Fixed list width: a split view sized itself to the selected
@@ -54,10 +52,10 @@ struct MessagesView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .searchable(text: $searchText, placement: .toolbar,
-                            prompt: L10n.isPL ? "Szukaj w wiadomościach" : "Search messages")
+                            prompt: String(localized: "Search messages"))
             }
         }
-        .navigationTitle(selectedConversation?.displayName ?? (L10n.isPL ? "Wiadomości" : "Messages"))
+        .navigationTitle(selectedConversation?.displayName ?? String(localized: "Messages"))
         .toolbar {
             // The one place that says the phone is sending something. The
             // item stays in place and only fades: added and removed, it
@@ -127,11 +125,11 @@ struct MessagesView: View {
             Color.clear
         } else if smsService.conversationsLoadFailed && smsService.conversations.isEmpty {
             ContentUnavailableView {
-                Label(L10n.isPL ? "Nie udało się załadować" : "Could Not Load", systemImage: "exclamationmark.triangle")
+                Label("Could Not Load", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(L10n.isPL ? "Telefon nie odpowiedział. Spróbuj ponownie." : "The phone did not respond. Please try again.")
+                Text("The phone did not respond. Please try again.")
             } actions: {
-                Button(L10n.isPL ? "Spróbuj ponownie" : "Try Again") { smsService.loadConversations() }
+                Button("Try Again") { smsService.loadConversations() }
             }
         } else {
             List(filteredConversations, selection: $selectedId) { convo in
@@ -156,10 +154,9 @@ struct MessagesView: View {
         if let convo = selectedConversation {
             conversationView(convo)
         } else {
-            ContentUnavailableView(L10n.isPL ? "Wybierz rozmowę" : "Select a Conversation",
+            ContentUnavailableView("Select a Conversation",
                                    systemImage: "message",
-                                   description: Text(L10n.isPL ? "Wiadomości z telefonu pojawią się tutaj."
-                                                               : "Messages from your phone appear here."))
+                                   description: Text("Messages from your phone appear here."))
         }
     }
 
@@ -174,12 +171,12 @@ struct MessagesView: View {
                 messagesScroll(convo)
             } else if smsService.messagesLoadFailed {
                 ContentUnavailableView {
-                    Label(L10n.isPL ? "Nie udało się załadować wiadomości" : "Could Not Load Messages",
+                    Label("Could Not Load Messages",
                           systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(L10n.isPL ? "Telefon nie odpowiedział. Spróbuj ponownie." : "The phone did not respond. Please try again.")
+                    Text("The phone did not respond. Please try again.")
                 } actions: {
-                    Button(L10n.isPL ? "Spróbuj ponownie" : "Try Again") { smsService.loadMessages(threadId: convo.threadId) }
+                    Button("Try Again") { smsService.loadMessages(threadId: convo.threadId) }
                 }
             } else {
                 // Plain background; the toolbar spinner says it is loading.
@@ -274,7 +271,7 @@ struct MessagesView: View {
     @ViewBuilder
     private func replyBar(_ convo: SmsConversationMeta) -> some View {
         if Self.isShortCode(convo.address) {
-            Text(L10n.isPL ? "Nie można odpowiedzieć na tę wiadomość." : "You can't reply to this message.")
+            Text("You can't reply to this message.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -284,7 +281,7 @@ struct MessagesView: View {
                 .padding(12)
         } else {
             HStack(alignment: .bottom, spacing: 10) {
-                TextField(L10n.isPL ? "Wiadomość SMS" : "Text Message", text: $messageText, axis: .vertical)
+                TextField("Text Message", text: $messageText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
                     .padding(.horizontal, 16)
@@ -304,7 +301,7 @@ struct MessagesView: View {
                 .buttonStyle(.plain)
                 .glassEffect(canSend ? .regular.tint(.accentColor).interactive() : .regular, in: .circle)
                 .disabled(!canSend)
-                .help(L10n.isPL ? "Wyślij" : "Send")
+                .help("Send")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -340,8 +337,8 @@ struct MessagesView: View {
         let date = Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
         let time = date.formatted(date: .omitted, time: .shortened)
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return (L10n.isPL ? "Dziś " : "Today ") + time }
-        if calendar.isDateInYesterday(date) { return (L10n.isPL ? "Wczoraj " : "Yesterday ") + time }
+        if calendar.isDateInToday(date) { return String(localized: "Today \(time)") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday \(time)") }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 }
@@ -389,7 +386,7 @@ private struct ConversationRow: View {
         let date = Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
-        if calendar.isDateInYesterday(date) { return L10n.isPL ? "Wczoraj" : "Yesterday" }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = calendar.dateComponents([.day], from: date, to: .now).day, days < 7 {
             return date.formatted(.dateTime.weekday(.wide))
         }

@@ -23,9 +23,9 @@ final class IslandSettings {
 
         var title: String {
             switch self {
-            case .glass: L10n.isPL ? "Szkło" : "Glass"
-            case .darkGlass: L10n.isPL ? "Ciemne szkło" : "Dark glass"
-            case .black: L10n.isPL ? "Czarne" : "Black"
+            case .glass: String(localized: "Glass")
+            case .darkGlass: String(localized: "Dark glass")
+            case .black: String(localized: "Black")
             }
         }
     }
@@ -89,15 +89,15 @@ enum IslandPreview: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .incomingFile: L10n.isPL ? "Przychodzący plik" : "Incoming file"
-        case .sending: L10n.isPL ? "Wysyłanie pliku" : "Sending a file"
-        case .received: L10n.isPL ? "Odebrany plik" : "Received file"
-        case .failed: L10n.isPL ? "Nieudane przesyłanie" : "Failed transfer"
-        case .clipboard: L10n.isPL ? "Link skopiowany na telefonie" : "Link copied on the phone"
-        case .incomingCall: L10n.isPL ? "Połączenie przychodzące" : "Incoming call"
-        case .call: L10n.isPL ? "Trwająca rozmowa" : "Call in progress"
-        case .headphones: L10n.isPL ? "Przełączanie słuchawek" : "Headphone handoff"
-        case .scan: L10n.isPL ? "Skanowanie dokumentu" : "Document scan"
+        case .incomingFile: String(localized: "Incoming file")
+        case .sending: String(localized: "Sending a file")
+        case .received: String(localized: "Received file")
+        case .failed: String(localized: "Failed transfer")
+        case .clipboard: String(localized: "Link copied on the phone")
+        case .incomingCall: String(localized: "Incoming call")
+        case .call: String(localized: "Call in progress")
+        case .headphones: String(localized: "Headphone handoff")
+        case .scan: String(localized: "Document scan")
         case .shelf: L10n.shelfTitle
         }
     }
@@ -110,8 +110,8 @@ enum IslandPreview: String, CaseIterable, Identifiable {
 
     /// What the island shows, in order. Empty for the shelf, which opens itself.
     func steps(now: Date = Date()) -> [Step] {
-        let file = L10n.isPL ? "Zdjęcia z wakacji nad morzem.zip" : "Summer holiday photos.zip"
-        let caller = L10n.isPL ? "Anna Kowalska" : "Anna Smith"
+        let file = String(localized: "Summer holiday photos.zip")
+        let caller = String(localized: "Anna Smith")
         func transfer(receiving: Bool) -> [Step] {
             stride(from: 0.04, through: 1, by: 0.06).map {
                 Step(state: .transferring(filename: file, progress: $0, isReceiving: receiving), seconds: 0.14)

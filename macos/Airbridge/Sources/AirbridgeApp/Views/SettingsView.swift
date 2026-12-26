@@ -106,9 +106,8 @@ struct SettingsView: View {
         Section {
             PermissionRows()
         } header: {
-            sectionHeader(L10n.isPL ? "Uprawnienia" : "Permissions",
-                          L10n.isPL ? "Wszystkie są opcjonalne. Możesz je zmienić w dowolnym momencie w Ustawieniach systemowych."
-                                    : "All of them are optional. You can change them at any time in System Settings.")
+            sectionHeader(String(localized: "Permissions"),
+                          String(localized: "All of them are optional. You can change them at any time in System Settings."))
         }
     }
 
@@ -129,15 +128,14 @@ struct SettingsView: View {
                             size: 32)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.deviceName)
-                            Text(L10n.isPL ? "Sparowano \(device.pairedAt.formatted(date: .long, time: .omitted))"
-                                           : "Paired \(device.pairedAt.formatted(date: .long, time: .omitted))")
+                            Text(String(localized: "Paired \(device.pairedAt.formatted(date: .long, time: .omitted))"))
                                 // System subheadline, as Form gives the
                                 // second line of every other row here.
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
-                        Button(L10n.isPL ? "Usuń…" : "Remove…", role: .destructive) {
+                        Button("Remove…", role: .destructive) {
                             vm.unpairDevice(publicKey: device.publicKeyBase64)
                         }
                     }
@@ -145,18 +143,18 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text(L10n.isPL ? "Sparowane urządzenia" : "Paired Devices")
+            Text("Paired Devices")
         } footer: {
             HStack {
                 Spacer()
-                Button(L10n.isPL ? "Dodaj urządzenie…" : "Add Device…") { showPairing = true }
+                Button("Add Device…") { showPairing = true }
             }
         }
     }
 
     private var notificationsSection: some View {
         Section {
-            Toggle(L10n.isPL ? "Pokazuj powiadomienia z telefonu" : "Show notifications from the phone", isOn: Binding(
+            Toggle("Show notifications from the phone", isOn: Binding(
                 get: { notificationService.enabled },
                 set: { on in
                     notificationService.setEnabled(on)
@@ -168,30 +166,27 @@ struct SettingsView: View {
                 }
             ))
             Toggle(isOn: $showIncomingCalls) {
-                Text(L10n.isPL ? "Pokazuj połączenia przychodzące" : "Show incoming calls")
-                Text(L10n.isPL ? "Wyspa z rozmówcą oraz przyciskami Odbierz i Odrzuć, gdy telefon dzwoni."
-                               : "An island with the caller and Answer and Decline buttons while the phone rings.")
+                Text("Show incoming calls")
+                Text("An island with the caller and Answer and Decline buttons while the phone rings.")
             }
             if !notificationService.knownApps.isEmpty {
                 // The apps live in their own sheet. As rows of this form, which
                 // is not lazy, some eighty switches were laid out again on
                 // every step of a scroll, and the whole page scrolled slowly.
                 LabeledContent {
-                    Button(L10n.isPL ? "Wybierz…" : "Choose…") { showNotificationApps = true }
+                    Button("Choose…") { showNotificationApps = true }
                         .disabled(!notificationService.enabled)
                 } label: {
-                    Text(L10n.isPL ? "Aplikacje" : "Apps").dimmed(!notificationService.enabled)
+                    Text("Apps").dimmed(!notificationService.enabled)
                     NotificationAppsSummary(notificationService: notificationService)
                         .dimmed(!notificationService.enabled)
                 }
             }
         } header: {
-            sectionHeader(L10n.isPL ? "Powiadomienia" : "Notifications",
+            sectionHeader(String(localized: "Notifications"),
                           notificationService.knownApps.isEmpty
-                              ? (L10n.isPL ? "Aplikacje pojawią się tutaj, gdy telefon przyśle od nich powiadomienia."
-                                     : "Apps appear here once the phone sends their notifications.")
-                              : (L10n.isPL ? "Powiadomienia pojawiają się na bieżąco, gdy telefon je otrzymuje."
-                                     : "Notifications appear live, as the phone receives them."))
+                              ? String(localized: "Apps appear here once the phone sends their notifications.")
+                              : String(localized: "Notifications appear live, as the phone receives them."))
         }
     }
 
@@ -218,7 +213,7 @@ struct SettingsView: View {
                     }
                 }
             ))
-            Toggle(L10n.isPL ? "Dźwięk po odebraniu" : "Sound on receive", isOn: $playSound)
+            Toggle("Sound on receive", isOn: $playSound)
             Picker(L10n.linkBrowserSetting, selection: $linkBrowser) {
                 Text(L10n.linkBrowserInUse).tag(BrowserPicker.inUse)
                 Text(L10n.linkBrowserSystemDefault).tag(BrowserPicker.systemDefault)
@@ -232,7 +227,7 @@ struct SettingsView: View {
                     .tag(browser.id)
                 }
             }
-            Toggle(L10n.isPL ? "Pokaż w Docku" : "Show in Dock", isOn: Binding(
+            Toggle("Show in Dock", isOn: Binding(
                 get: { showInDock },
                 set: { newValue in
                     showInDock = newValue
@@ -243,8 +238,7 @@ struct SettingsView: View {
             Text(L10n.general)
         } footer: {
             if let launchAtLoginError {
-                Text(L10n.isPL ? "Nie udało się ustawić autostartu: \(launchAtLoginError)"
-                               : "Couldn't set launch at login: \(launchAtLoginError)")
+                Text(String(localized: "Couldn't set launch at login: \(launchAtLoginError)"))
                     .foregroundStyle(.red)
             }
         }
@@ -252,12 +246,12 @@ struct SettingsView: View {
 
     private var headphoneSection: some View {
         Section {
-            Toggle(L10n.isPL ? "Przełączanie słuchawek" : "Headphone handoff", isOn: Binding(
+            Toggle("Headphone handoff", isOn: Binding(
                 get: { bluetoothAudio.enabled },
                 set: { bluetoothAudio.enabled = $0 }
             ))
             if bluetoothAudio.enabled {
-                Picker(L10n.isPL ? "Słuchawki" : "Headphones", selection: Binding(
+                Picker("Headphones", selection: Binding(
                     get: { bluetoothAudio.selectedAddress ?? "" },
                     set: { address in
                         bluetoothAudio.selectedAddress = address.isEmpty ? nil : address
@@ -265,23 +259,21 @@ struct SettingsView: View {
                             pairedAudio.first(where: { $0.address == address })?.name
                     }
                 )) {
-                    Text(L10n.isPL ? "Nie wybrano" : "Not Selected").tag("")
+                    Text("Not Selected").tag("")
                     ForEach(pairedAudio) { device in
                         Text(device.name).tag(device.address)
                     }
                 }
-                Toggle(L10n.isPL ? "Proponuj przełączanie" : "Suggest switching", isOn: Binding(
+                Toggle("Suggest switching", isOn: Binding(
                     get: { bluetoothAudio.autoSwitchEnabled },
                     set: { bluetoothAudio.autoSwitchEnabled = $0 }
                 ))
             }
         } header: {
-            sectionHeader(L10n.isPL ? "Słuchawki" : "Headphones",
+            sectionHeader(String(localized: "Headphones"),
                           bluetoothAudio.enabled
-                              ? (L10n.isPL ? "Słuchawki muszą być sparowane z tym Makiem i z telefonem. Proponowanie przełączania pyta przed przeniesieniem słuchawek na urządzenie, które zaczyna odtwarzać."
-                                     : "The headphones must be paired with this Mac and the phone. Suggest switching asks before moving them to the device that starts playing.")
-                              : (L10n.isPL ? "Przenosi słuchawki Bluetooth między telefonem a tym Makiem."
-                                     : "Moves Bluetooth headphones between the phone and this Mac."))
+                              ? String(localized: "The headphones must be paired with this Mac and the phone. Suggest switching asks before moving them to the device that starts playing.")
+                              : String(localized: "Moves Bluetooth headphones between the phone and this Mac."))
         }
         // Reading the headphones makes macOS ask for Bluetooth, so only once the
         // user has turned the feature on.
@@ -312,7 +304,7 @@ struct SettingsView: View {
                 } else {
                     Text(GlobalHotkeyService.display(action)).monospaced()
                 }
-                Button(isRecording ? (L10n.isPL ? "Anuluj" : "Cancel") : L10n.change) {
+                Button(isRecording ? String(localized: "Cancel") : L10n.change) {
                     if isRecording { endRecordingShortcut() } else { startRecordingShortcut(action) }
                 }
                 if action.isCustom {
@@ -331,8 +323,7 @@ struct SettingsView: View {
         // Two actions on the same keys: only from a shortcut saved before the
         // second action existed.
         if refusedShortcut == action || GlobalHotkeyService.isTaken(action.shortcut, by: action) {
-            Text(L10n.isPL ? "Ten skrót jest już używany przez AirBridge, system lub inną aplikację. Wybierz inny."
-                           : "This shortcut is already used by AirBridge, the system or another app. Choose a different one.")
+            Text("This shortcut is already used by AirBridge, the system or another app. Choose a different one.")
                 .foregroundStyle(.red)
         }
     }
@@ -366,7 +357,7 @@ struct SettingsView: View {
             .onChange(of: basketEnabled) { _, enabled in
                 if !enabled { IslandBasket.shared.hide() }
             }
-            shortcutRow(L10n.isPL ? "Skrót" : "Shortcut", for: .quickDrop)
+            shortcutRow(String(localized: "Shortcut"), for: .quickDrop)
         } header: {
             sectionHeader(L10n.quickDropShortcut, L10n.shelfSettingFooter)
         }
@@ -374,7 +365,7 @@ struct SettingsView: View {
 
     private var fileTransferSection: some View {
         Section {
-            LabeledContent(L10n.isPL ? "Folder pobierania" : "Download Folder") {
+            LabeledContent("Download Folder") {
                 HStack(spacing: 10) {
                     Text(downloadFolder)
                         .lineLimit(1)
@@ -390,17 +381,15 @@ struct SettingsView: View {
 
     private var diagnosticsSection: some View {
         Section {
-            LabeledContent(L10n.isPL ? "Raport diagnostyczny" : "Diagnostic Report") {
-                Button(L10n.isPL ? "Zapisz…" : "Save…") { saveDiagnosticReport() }
+            LabeledContent("Diagnostic Report") {
+                Button("Save…") { saveDiagnosticReport() }
             }
-            LabeledContent(L10n.isPL ? "Sekcja diagnostyki" : "Diagnostics Section") {
-                Button(L10n.isPL ? "Ukryj" : "Hide") { diagnosticsUnlocked = false }
+            LabeledContent("Diagnostics Section") {
+                Button("Hide") { diagnosticsUnlocked = false }
             }
         } header: {
-            sectionHeader(L10n.isPL ? "Diagnostyka" : "Diagnostics",
-                          L10n.isPL
-                              ? "Raport to plik tekstowy z wersją aplikacji, stanem połączenia i ostatnimi wpisami dziennika. Zostaje na tym Macu i nie jest nigdzie wysyłany. Aby przywrócić ukrytą sekcję, kliknij siedem razy numer wersji w sekcji O aplikacji."
-                              : "The report is a text file with the app version, connection state and recent log entries. It stays on this Mac and is not uploaded. To bring the hidden section back, click the version number in About seven times.")
+            sectionHeader(String(localized: "Diagnostics"),
+                          String(localized: "The report is a text file with the app version, connection state and recent log entries. It stays on this Mac and is not uploaded. To bring the hidden section back, click the version number in About seven times."))
         }
     }
 
@@ -487,6 +476,6 @@ private struct NotificationAppsSummary: View {
     var body: some View {
         let known = notificationService.knownApps.keys
         let on = known.count { !notificationService.disabledApps.contains($0) }
-        Text(L10n.isPL ? "Włączone: \(on) z \(known.count)" : "\(on) of \(known.count) on")
+        Text(String(localized: "\(on) of \(known.count) on"))
     }
 }

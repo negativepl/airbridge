@@ -23,6 +23,9 @@ class CallNotificationsTest {
     @Test fun englishActions() =
         assertEquals(0 to 1, CallNotifications.matchCallActions(listOf("Answer", "Decline")))
 
+    @Test fun germanActions() =
+        assertEquals(1 to 0, CallNotifications.matchCallActions(listOf("Ablehnen", "Annehmen")))
+
     @Test fun ongoingCallActions() =
         assertEquals(null to null, CallNotifications.matchCallActions(listOf("Speaker", "Hang up")))
 }

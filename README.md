@@ -198,7 +198,7 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
 - Devices on the same Wi-Fi find each other automatically over Bonjour.
 - **macOS:** menu bar item, Launch at Login, and the Batteries widget, and settings for the shortcuts, download folder, sounds, the island and headphones.
 - **Android:** a Share sheet target, home screen widgets, Quick Settings tiles (send clipboard, file or photo, scan, Mac screen), guided setup for permissions and pairing, and dynamic colour.
-- English and Polish, following the system language.
+- English, German and Polish, following the system language. Corrections to translations are welcome.
 
 ---
 

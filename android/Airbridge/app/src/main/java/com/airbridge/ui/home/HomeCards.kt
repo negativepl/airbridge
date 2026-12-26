@@ -1,5 +1,9 @@
 package com.airbridge.ui.home
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import java.util.Locale
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.ButtonGroupDefaults
@@ -84,6 +88,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.airbridge.ui.percentText
 import com.airbridge.BuildConfig
 import com.airbridge.R
 import com.airbridge.ui.isVersionMismatch
@@ -393,7 +398,7 @@ internal fun BatteryLine(info: MacInfo) {
         // the comma and the space after it.
         val percentStyle = MaterialTheme.typography.labelLargeEmphasized.tabular().toSpanStyle().copy(color = strong)
         val text = buildAnnotatedString {
-            withStyle(percentStyle) { append("${info.batteryPercent}%") }
+            withStyle(percentStyle) { append(percentText(info.batteryPercent)) }
             append(stringResource(R.string.home_power_joiner, power))
         }
         Text(
@@ -503,7 +508,7 @@ fun TransferCard(
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                    percentText((progress.coerceIn(0f, 1f) * 100).toInt()),
                     style = MaterialTheme.typography.labelLargeEmphasized.tabular(),
                     color = colors.primary
                 )
@@ -542,10 +547,16 @@ private fun bytesOf(done: Long, total: Long): String {
     return stringResource(R.string.transfer_bytes_of, a, b)
 }
 
-private fun formatEta(seconds: Int): String = when {
-    seconds < 60 -> "$seconds s"
-    seconds < 3600 -> "${seconds / 60} min ${seconds % 60} s"
-    else -> "${seconds / 3600} h ${(seconds % 3600) / 60} min"
+private fun formatEta(seconds: Int): String {
+    val hours = Measure(seconds / 3600, MeasureUnit.HOUR)
+    val minutes = Measure(seconds % 3600 / 60, MeasureUnit.MINUTE)
+    val rest = Measure(seconds % 60, MeasureUnit.SECOND)
+    val parts = when {
+        seconds < 60 -> arrayOf(rest)
+        seconds < 3600 -> arrayOf(minutes, rest)
+        else -> arrayOf(hours, minutes)
+    }
+    return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT).formatMeasures(*parts)
 }
 
 // ── Send to Mac ─────────────────────────────────────────────────────────────
@@ -715,10 +726,10 @@ fun MacMonitorCard(info: MacInfo, modifier: Modifier = Modifier) {
 private fun MonitorBar(label: String, fraction: Float, color: Color) {
     val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), dataSpec, label = "monitor:$label")
     val percent = (fraction.coerceIn(0f, 1f) * 100).roundToInt()
-    Column(modifier = Modifier.clearAndSetSemantics { contentDescription = "$label $percent%" }) {
+    Column(modifier = Modifier.clearAndSetSemantics { contentDescription = "$label ${percentText(percent)}" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text("$percent%", style = MaterialTheme.typography.labelLargeEmphasized.tabular(), color = color)
+            Text(percentText(percent), style = MaterialTheme.typography.labelLargeEmphasized.tabular(), color = color)
         }
         Spacer(Modifier.height(8.dp))
         LinearProgressIndicator(

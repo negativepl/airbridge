@@ -2,3 +2,5 @@
 CFBundleDisplayName = "AirBridge";
 CFBundleName = "AirBridge";
 NSLocalNetworkUsageDescription = "AirBridge needs access to your local network to discover and communicate with paired devices over Wi-Fi.";
+NSBluetoothAlwaysUsageDescription = "AirBridge uses Bluetooth to move your headphones between this Mac and your phone with one click.";
+NSScreenCaptureUsageDescription = "AirBridge needs screen recording to show your Mac's screen on your phone (reverse mirroring).";

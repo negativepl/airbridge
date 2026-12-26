@@ -55,7 +55,7 @@ final class UpdateService {
             guard UpdateManifest.verifySignature(
                 manifestBytes: manifestData, signatureBase64: sigB64,
                 publicKeyRawBase64: Self.publicKeyB64) else {
-                return .failed(L10n.isPL ? "Nieprawidłowy podpis manifestu" : "Invalid manifest signature")
+                return .failed(String(localized: "Invalid manifest signature"))
             }
             let manifest = try JSONDecoder().decode(UpdateManifest.self, from: manifestData)
             let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -188,13 +188,9 @@ final class UpdateService {
         var errorDescription: String? {
             switch self {
             case .cannotCreateTempFile:
-                return L10n.isPL
-                    ? "Nie można utworzyć pliku tymczasowego dla aktualizacji"
-                    : "Could not create a temporary file for the update"
+                return String(localized: "Could not create a temporary file for the update")
             case .checksumMismatch(let expected, let actual):
-                return L10n.isPL
-                    ? "Suma kontrolna pobranego pliku nie zgadza się (oczekiwano \(expected), otrzymano \(actual))"
-                    : "Downloaded file checksum mismatch (expected \(expected), got \(actual))"
+                return String(localized: "Downloaded file checksum mismatch (expected \(expected), got \(actual))")
             }
         }
     }

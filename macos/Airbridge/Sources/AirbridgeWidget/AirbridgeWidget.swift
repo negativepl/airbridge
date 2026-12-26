@@ -2,16 +2,14 @@ import BatteryWidgetUI
 import SwiftUI
 import WidgetKit
 
-private let isPolish = Locale.preferredLanguages.first?.hasPrefix("pl") ?? false
-
 struct BatteryEntry: TimelineEntry {
     let date: Date
     let devices: [BatteryDevice]
 
     /// What the gallery shows, and the widget before there is anything to show.
     static let example = BatteryEntry(date: .now, devices: [
-        BatteryDevice(id: "phone", name: isPolish ? "Telefon" : "Phone", kind: .phone, percent: 82),
-        BatteryDevice(id: "watch", name: isPolish ? "Zegarek" : "Watch", kind: .watch, percent: 64),
+        BatteryDevice(id: "phone", name: String(localized: "Phone"), kind: .phone, percent: 82),
+        BatteryDevice(id: "watch", name: String(localized: "Watch"), kind: .watch, percent: 64),
     ])
 
     static func current() -> BatteryEntry {
@@ -40,9 +38,8 @@ struct BatteryWidget: Widget {
         StaticConfiguration(kind: BatterySnapshot.widgetKind, provider: BatteryProvider()) { entry in
             BatteryWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName(isPolish ? "Baterie" : "Batteries")
-        .description(isPolish ? "Poziom baterii telefonu i połączonych z nim urządzeń."
-                              : "Battery level of your phone and the devices connected to it.")
+        .configurationDisplayName(String(localized: "Batteries"))
+        .description(String(localized: "Battery level of your phone and the devices connected to it."))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -52,7 +49,7 @@ private struct BatteryWidgetEntryView: View {
     let entry: BatteryEntry
 
     var body: some View {
-        BatteryWidgetView(devices: entry.devices, isWide: family == .systemMedium, polish: isPolish)
+        BatteryWidgetView(devices: entry.devices, isWide: family == .systemMedium)
             .containerBackground(.background, for: .widget)
     }
 }

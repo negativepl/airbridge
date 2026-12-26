@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import com.airbridge.ui.percentText
 import com.airbridge.clipboard.ClipboardHistory
 import com.airbridge.clipboard.ClipboardRead
 import com.airbridge.clipboard.ClipboardReader
@@ -1567,7 +1568,7 @@ class AirbridgeService : Service() {
             val progressPercent = (progress * 100).toInt().coerceIn(0, 100)
             val notification = buildTransferProgressNotification(
                 title = getString(com.airbridge.R.string.notification_title_receiving, sender),
-                text = "$filename · $sizeText · $progressPercent%",
+                text = "$filename · $sizeText · ${percentText(progressPercent)}",
                 percent = progressPercent
             )
             manager.notify(4, notification)
@@ -3140,7 +3141,7 @@ class AirbridgeService : Service() {
     private fun postMacDownloadNotification(notifId: Int, name: String, percent: Int) {
         val notification = buildTransferProgressNotification(
             title = getString(com.airbridge.R.string.notification_title_receiving, connectedDeviceName.value ?: "Mac"),
-            text = "$name · $percent%",
+            text = "$name · ${percentText(percent)}",
             percent = percent
         )
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(notifId, notification)
@@ -3177,7 +3178,7 @@ class AirbridgeService : Service() {
                 builder
                     .setRequestPromotedOngoing(true)
                     // The chip shows text only when it fits whole; "100%" does.
-                    .setShortCriticalText("$clamped%")
+                    .setShortCriticalText(percentText(clamped))
             }
             builder.style = Notification.ProgressStyle().apply {
                 progress = clamped

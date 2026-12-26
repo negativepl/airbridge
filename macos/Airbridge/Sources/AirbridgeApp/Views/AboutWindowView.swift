@@ -26,15 +26,13 @@ struct AboutWindowView: View {
                 Text("AirBridge")
                     .font(.abAppName)
 
-                Text(L10n.isPL ? "Wersja \(version)" : "Version \(version)")
+                Text(String(localized: "Version \(version)"))
                     .font(.ab(.footnote))
                     .foregroundStyle(.secondary)
             }
 
             // Tagline
-            Text(L10n.isPL
-                 ? "Połącz telefon z komputerem Mac lokalnie, bez chmury."
-                 : "Connect your phone with your Mac locally, without the cloud.")
+            Text("Connect your phone with your Mac locally, without the cloud.")
                 .font(.ab(.subheadline))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -47,7 +45,7 @@ struct AboutWindowView: View {
                 creditRow(
                     image: loadBundledImage("logo_negative"),
                     fallback: "person.circle.fill",
-                    caption: L10n.isPL ? "Szef projektu" : "Project lead",
+                    caption: String(localized: "Project lead"),
                     name: "Marcin Baszewski",
                     url: "https://github.com/negativepl"
                 )
@@ -74,7 +72,7 @@ struct AboutWindowView: View {
                     NSWorkspace.shared.open(url)
                 }
             } label: {
-                Label(L10n.isPL ? "Kod źródłowy na GitHub" : "Source Code on GitHub", systemImage: "curlybraces")
+                Label("Source Code on GitHub", systemImage: "curlybraces")
                     .font(.ab(.subheadline, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 36)
             }
@@ -86,7 +84,7 @@ struct AboutWindowView: View {
 
             // Footer
             HStack(spacing: 6) {
-                Text(L10n.isPL ? "Open source" : "Open source")
+                Text("Open source")
                 Text("·")
                 Text("MIT")
                 Text("·")

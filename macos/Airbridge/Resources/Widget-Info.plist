@@ -14,6 +14,7 @@
 	<array>
 		<string>pl</string>
 		<string>en</string>
+		<string>de</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>AirbridgeWidget</string>

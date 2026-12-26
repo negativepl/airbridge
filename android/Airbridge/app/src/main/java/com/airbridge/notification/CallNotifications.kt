@@ -313,8 +313,8 @@ object CallNotifications {
             else -> false
         }
 
-    private val answerWords = listOf("answer", "accept", "odbierz", "odebrać", "odebrac")
-    private val declineWords = listOf("decline", "reject", "dismiss", "odrzuć", "odrzuc")
+    private val answerWords = listOf("answer", "accept", "odbierz", "odebrać", "odebrac", "annehmen", "beantworten")
+    private val declineWords = listOf("decline", "reject", "dismiss", "odrzuć", "odrzuc", "ablehnen", "abweisen")
 
     /** Indexes of the Answer and Decline actions among the notification's action titles. */
     internal fun matchCallActions(titles: List<String>): Pair<Int?, Int?> {

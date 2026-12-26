@@ -195,7 +195,7 @@ struct MainWindow: View {
                         .padding(.vertical, 4)
                     }
                     .menuIndicator(.hidden)
-                    .help(L10n.isPL ? "Aktywne urządzenie dla galerii, plików, SMS i wysyłki" : "Active device for gallery, files, SMS and sending")
+                    .help("Active device for gallery, files, SMS and sending")
                 }
                 ToolbarSpacer(.fixed)
             }
@@ -203,7 +203,7 @@ struct MainWindow: View {
                 // Native toolbar items — macOS sizes, styles and glass-groups
                 // them itself (like Notes). No custom glass/frames.
                 ToolbarItem(placement: .primaryAction) {
-                    Text("\(Int(mirrorService.decodedFramesPerSecond)) FPS · \(String(format: "%.1f", mirrorService.incomingBitrateMbps)) Mbps")
+                    Text("\(Int(mirrorService.decodedFramesPerSecond)) FPS, \(mirrorService.incomingBitrateMbps.formatted(.number.precision(.fractionLength(1)))) Mbps")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .padding(.leading, 8)
@@ -212,18 +212,18 @@ struct MainWindow: View {
                     Button {
                         openWindow(id: "mirror")
                     } label: {
-                        Label(L10n.isPL ? "Wydziel okno" : "Pop out", systemImage: "macwindow.on.rectangle")
+                        Label("Pop out", systemImage: "macwindow.on.rectangle")
                     }
-                    .help(L10n.isPL ? "Otwórz w osobnym oknie" : "Open in a separate window")
+                    .help("Open in a separate window")
                 }
                 ToolbarSpacer(.fixed)
                 ToolbarItem(placement: .primaryAction) {
                     Button(role: .destructive) {
                         Task { try? await connectionService.broadcast(.mirrorStop) }
                     } label: {
-                        Label(L10n.isPL ? "Zakończ" : "Stop", systemImage: "stop.fill")
+                        Label("Stop", systemImage: "stop.fill")
                     }
-                    .help(L10n.isPL ? "Zakończ udostępnianie" : "Stop sharing")
+                    .help("Stop sharing")
                 }
             }
         }
@@ -243,6 +243,6 @@ struct MainWindow: View {
 
     private var activeDeviceLabel: String {
         connectionService.activeDevice.map { deviceLabel($0) }
-            ?? (L10n.isPL ? "Urządzenie" : "Device")
+            ?? String(localized: "Device")
     }
 }

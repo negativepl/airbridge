@@ -35,7 +35,7 @@ final class HandoffNotifier {
     private func registerCategory() {
         let categoryId = Self.categoryId
         let actionId = Self.moveBackActionId
-        let title = L10n.isPL ? "Przenieś z powrotem" : "Move back"
+        let title = String(localized: "Move back")
         UNUserNotificationCenter.current().getNotificationCategories { existing in
             let moveBackAction = UNNotificationAction(identifier: actionId, title: title, options: [])
             let category = UNNotificationCategory(
@@ -55,7 +55,7 @@ final class HandoffNotifier {
 
         let content = UNMutableNotificationContent()
         content.title = "AirBridge"
-        content.body = L10n.isPL ? "Słuchawki przełączone na Maca" : "Headphones switched to Mac"
+        content.body = String(localized: "Headphones switched to Mac")
         content.sound = .default
         content.categoryIdentifier = Self.categoryId
 

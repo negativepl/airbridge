@@ -244,7 +244,7 @@ final class FileTransferService: MessageHandler {
         incomingOfferTransferId = transferId
         incomingOfferFileSize = pendingOffersTotalSize
         fileTransferFileName = pendingOffers.count > 1
-            ? (L10n.isPL ? "\(pendingOffers.count) plików" : "\(pendingOffers.count) files")
+            ? String(localized: "\(pendingOffers.count) files")
             : filename
         isReceivingFile = true
         isWaitingForAccept = false
@@ -590,15 +590,6 @@ final class FileTransferService: MessageHandler {
         }
     }
 
-    /// Display name for a batch: "3 pliki" / "3 files".
-    static func fileCountText(_ count: Int) -> String {
-        guard L10n.isPL else { return count == 1 ? "1 file" : "\(count) files" }
-        if count == 1 { return "1 plik" }
-        let lastTwo = count % 100, last = count % 10
-        let few = (2...4).contains(last) && !(12...14).contains(lastTwo)
-        return "\(count) \(few ? "pliki" : "plików")"
-    }
-
     /// Several files under one offer: the phone answers once (the answer
     /// carries `batchId`), then downloads the files one after another by their
     /// own transfer ids. Every file is registered with the HTTP server before
@@ -622,7 +613,7 @@ final class FileTransferService: MessageHandler {
         }
         let totalBytes = max(offset, 1)
         let batchId = UUID().uuidString
-        let batchName = Self.fileCountText(entries.count)
+        let batchName = L10n.filesCount(entries.count)
 
         claimIsland()
         self.fileTransferFileName = batchName

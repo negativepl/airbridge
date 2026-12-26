@@ -17,18 +17,14 @@ enum ClipboardPullFailure: Equatable {
     }
 
     var message: String {
-        let isPL = L10n.isPL
-        return switch self {
-        case .notConnected: isPL ? "Telefon nie jest połączony" : "The phone is not connected"
-        case .locked: isPL ? "Odblokuj telefon i\u{00A0}spróbuj ponownie" : "Unlock the phone and try again"
-        case .empty: isPL ? "Schowek telefonu jest pusty" : "The phone's clipboard is empty"
-        case .notText: isPL ? "W\u{00A0}schowku telefonu nie ma tekstu" : "There is no text on the phone's clipboard"
-        case .noAccess: isPL ? "Włącz na telefonie wyświetlanie AirBridge nad innymi aplikacjami"
-                             : "On the phone, allow AirBridge to display over other apps"
-        case .unavailable: isPL ? "Aplikacja otwarta na telefonie blokuje odczyt schowka"
-                                : "The app open on the phone blocks reading the clipboard"
-        case .noAnswer: isPL ? "Telefon nie odpowiedział. Sprawdź, czy ma aktualny AirBridge."
-                             : "The phone did not answer. Check that its AirBridge is up to date."
+        switch self {
+        case .notConnected: String(localized: "The phone is not connected")
+        case .locked: String(localized: "Unlock the phone and try again")
+        case .empty: String(localized: "The phone's clipboard is empty")
+        case .notText: String(localized: "There is no text on the phone's clipboard")
+        case .noAccess: String(localized: "On the phone, allow AirBridge to display over other apps")
+        case .unavailable: String(localized: "The app open on the phone blocks reading the clipboard")
+        case .noAnswer: String(localized: "The phone did not answer. Check that its AirBridge is up to date.")
         }
     }
 }

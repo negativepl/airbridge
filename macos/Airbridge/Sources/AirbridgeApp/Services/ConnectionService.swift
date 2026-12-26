@@ -262,7 +262,7 @@ final class ConnectionService {
         // Demo mode has no network: its phone is DemoPhone.
         guard !DemoMode.isEnabled, !serverStarted else { return }
         serverStarted = true
-        statusMessage = L10n.isPL ? "Uruchamianie…" : "Starting…"
+        statusMessage = String(localized: "Starting…")
         phase = .starting
         startDeviceInfoPolling()
         startWallpaperWatch()
@@ -278,10 +278,10 @@ final class ConnectionService {
                 return allowed.hosts.contains { HttpUploadServer.normalizeHost($0) == normalized }
             }
             try await goOnline()
-            statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
+            statusMessage = String(localized: "Waiting for connection")
             phase = .listening
         } catch {
-            statusMessage = L10n.isPL ? "Błąd serwera: \(error.localizedDescription)" : "Server failed: \(error.localizedDescription)"
+            statusMessage = String(localized: "Server failed: \(error.localizedDescription)")
             phase = .error
             serverStarted = false
         }
@@ -379,7 +379,7 @@ final class ConnectionService {
         log.notice("handleNetworkChange: serverStarted=\(self.serverStarted, privacy: .public) manuallyDisconnected=\(self.manuallyDisconnected, privacy: .public) isRestarting=\(self.isRestarting, privacy: .public)")
         Diag.log("Connection", "handleNetworkChange: serverStarted=\(serverStarted) manuallyDisconnected=\(manuallyDisconnected) isRestarting=\(isRestarting) wasConnected=\(isConnected)")
         guard serverStarted, !manuallyDisconnected else { return }
-        statusMessage = L10n.isPL ? "Sieć się zmieniła. Ponowne rozgłaszanie…" : "Network changed. Re-advertising…"
+        statusMessage = String(localized: "Network changed. Re-advertising…")
         phase = .starting
         requestRestart(full: false)
     }
@@ -394,11 +394,11 @@ final class ConnectionService {
         do {
             try await advertiseServer()
             Diag.log("Connection", "re-advertise OK — listening, waiting for phone to reconnect")
-            statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
+            statusMessage = String(localized: "Waiting for connection")
             phase = .listening
         } catch {
             Diag.log("Connection", "re-advertise FAILED: \(error.localizedDescription)")
-            statusMessage = L10n.isPL ? "Błąd serwera: \(error.localizedDescription)" : "Server failed: \(error.localizedDescription)"
+            statusMessage = String(localized: "Server failed: \(error.localizedDescription)")
             phase = .error
         }
     }
@@ -409,7 +409,7 @@ final class ConnectionService {
         pathMonitor?.stop()
         pathMonitor = nil
         resetConnectionState()
-        statusMessage = L10n.isPL ? "Zatrzymano" : "Stopped"
+        statusMessage = String(localized: "Stopped")
         phase = .stopped
         serverStarted = false
         await server.stop()
@@ -436,7 +436,7 @@ final class ConnectionService {
     }
 
     private func showDisconnected() {
-        statusMessage = L10n.isPL ? "Rozłączono" : "Disconnected"
+        statusMessage = String(localized: "Disconnected")
         phase = .disconnected
     }
 
@@ -868,7 +868,7 @@ final class ConnectionService {
         refreshAllowedUploadHosts()
         ensureActiveDeviceValid()
         if connectedDevices.isEmpty {
-            statusMessage = L10n.isPL ? "Rozłączono" : "Disconnected"
+            statusMessage = String(localized: "Disconnected")
             phase = .disconnected
         }
     }
@@ -881,7 +881,7 @@ final class ConnectionService {
         refreshAllowedUploadHosts()
         ensureActiveDeviceValid()
         if connectedDevices.isEmpty {
-            statusMessage = L10n.isPL ? "Rozłączono" : "Disconnected"
+            statusMessage = String(localized: "Disconnected")
             phase = .disconnected
         }
         Task {
@@ -906,7 +906,7 @@ final class ConnectionService {
             // The server keeps listening and the phone may simply retry
             // pairing with a fresh token.
             phase = .listening
-            statusMessage = L10n.isPL ? "Parowanie odrzucone: nieprawidłowy token" : "Pairing rejected: invalid token"
+            statusMessage = String(localized: "Pairing rejected: invalid token")
             // Without an answer the phone could only wait and guess.
             Task {
                 try? await server.sendTo(
@@ -923,7 +923,7 @@ final class ConnectionService {
             name: deviceName,
             clientIP: Self.hostPart(ofConnectionId: connectionId)
         )
-        statusMessage = L10n.isPL ? "Sparowano z \(deviceName)" : "Paired with \(deviceName)"
+        statusMessage = String(localized: "Paired with \(deviceName)")
         phase = .connected
         bumpPairedSignal()
 
@@ -1021,11 +1021,11 @@ final class ConnectionService {
         upsertDevice(
             connectionId: connectionId,
             publicKey: publicKey,
-            name: device?.deviceName ?? "Device",
+            name: device?.deviceName ?? String(localized: "Device"),
             clientIP: Self.hostPart(ofConnectionId: connectionId)
         )
         Diag.log("Connection", "phone connected + authenticated: \(device?.deviceName ?? "Device") @ \(Self.hostPart(ofConnectionId: connectionId) ?? "?")")
-        statusMessage = L10n.isPL ? "Połączono z \(connectedDeviceName)" : "Connected to \(connectedDeviceName)"
+        statusMessage = String(localized: "Connected to \(connectedDeviceName)")
         phase = .connected
         return true
     }
@@ -1145,7 +1145,7 @@ final class ConnectionService {
                 hideIslandUnlessBusy()
             }
             if !manuallyDisconnected {
-                statusMessage = L10n.isPL ? "Oczekiwanie na połączenie" : "Waiting for connection"
+                statusMessage = String(localized: "Waiting for connection")
                 phase = .listening
             }
         }
@@ -1239,7 +1239,7 @@ extension ConnectionService {
     /// Shows the demo phone as connected, without any socket.
     func demoConnect(connectionId: String, publicKey: String, name: String) {
         upsertDevice(connectionId: connectionId, publicKey: publicKey, name: name, clientIP: "192.168.1.24")
-        statusMessage = L10n.isPL ? "Połączono z \(connectedDeviceName)" : "Connected to \(connectedDeviceName)"
+        statusMessage = String(localized: "Connected to \(connectedDeviceName)")
         phase = .connected
     }
 

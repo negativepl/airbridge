@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.airbridge.ui.percentText
 import com.airbridge.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -331,7 +332,7 @@ private fun CoverBar(label: String, fraction: Float?) {
     Column {
         androidx.compose.foundation.layout.Row {
             Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), modifier = Modifier.weight(1f))
-            Text(if (fraction == null) "–" else "${(f * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant)
+            Text(if (fraction == null) "–" else percentText((f * 100).toInt()), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant)
         }
         androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
         // The stock Material 3 progress bar: rounded ends, the gap before the

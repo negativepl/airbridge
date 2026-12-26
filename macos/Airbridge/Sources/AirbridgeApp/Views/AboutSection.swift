@@ -24,7 +24,7 @@ struct AboutSection: View {
             creditRow(
                 image: loadBundledImage("logo_negative"),
                 fallback: "person.circle.fill",
-                caption: L10n.isPL ? "Szef projektu" : "Project lead",
+                caption: String(localized: "Project lead"),
                 name: "Marcin Baszewski",
                 url: "https://github.com/negativepl"
             )
@@ -39,12 +39,12 @@ struct AboutSection: View {
             }
             linkRow(
                 systemImage: "curlybraces",
-                title: L10n.isPL ? "Kod źródłowy" : "Source code",
+                title: String(localized: "Source code"),
                 url: "https://github.com/negativepl/airbridge"
             )
             linkRow(
                 systemImage: "ladybug",
-                title: L10n.isPL ? "Zgłoś błąd" : "Report an issue",
+                title: String(localized: "Report an issue"),
                 url: "https://github.com/negativepl/airbridge/issues"
             )
             // Hidden while the update server is being moved, as in the menu bar.
@@ -53,7 +53,7 @@ struct AboutSection: View {
                 updateDetails
             }
         } header: {
-            Text(L10n.isPL ? "O aplikacji" : "About")
+            Text("About")
         } footer: {
             footer
         }
@@ -77,7 +77,7 @@ struct AboutSection: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 24)
-                Text(L10n.isPL ? "Sprawdź aktualizacje" : "Check for updates")
+                Text("Check for updates")
                     .font(.body)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
@@ -100,13 +100,13 @@ struct AboutSection: View {
                 .controlSize(.small)
 
         case .upToDate:
-            Label(L10n.isPL ? "Masz najnowszą wersję" : "Up to date", systemImage: "checkmark.circle.fill")
+            Label("Up to date", systemImage: "checkmark.circle.fill")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.green)
                 .labelStyle(.titleAndIcon)
 
         case .available(let manifest):
-            Text(L10n.isPL ? "Dostępna: \(manifest.version)" : "Available: \(manifest.version)")
+            Text(String(localized: "Available: \(manifest.version)"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
 
@@ -115,7 +115,7 @@ struct AboutSection: View {
                 .controlSize(.small)
 
         case .failed:
-            Label(L10n.isPL ? "Spróbuj ponownie" : "Retry", systemImage: "exclamationmark.triangle.fill")
+            Label("Retry", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.red)
                 .labelStyle(.titleAndIcon)
@@ -129,22 +129,21 @@ struct AboutSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.isPL ? "Dostępna aktualizacja: \(manifest.version)"
-                                       : "Update available: \(manifest.version)")
+                        Text(String(localized: "Update available: \(manifest.version)"))
                             .font(.body.weight(.medium))
-                        Text(L10n.isPL ? "Wydano \(manifest.publishedAt)" : "Released \(manifest.publishedAt)")
+                        Text(String(localized: "Released \(manifest.publishedAt)"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(L10n.isPL ? "Zaktualizuj" : "Update") {
+                    Button("Update") {
                         Task { await updateService.downloadAndInstall() }
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                let items = L10n.isPL ? manifest.changelog.pl : manifest.changelog.en
+                let items = Locale.current.language.languageCode == .polish ? manifest.changelog.pl : manifest.changelog.en
                 if !items.isEmpty {
-                    Text(L10n.isPL ? "Co nowego" : "What's new")
+                    Text("What's new")
                         .font(.subheadline.weight(.semibold))
                     ForEach(items, id: \.self) { item in
                         Text("• \(item)")
@@ -156,14 +155,14 @@ struct AboutSection: View {
 
         case .downloading(let progress):
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.isPL ? "Pobieranie…" : "Downloading…")
+                Text("Downloading…")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 ProgressView(value: progress)
             }
 
         case .installing:
-            Text(L10n.isPL ? "Instalowanie…" : "Installing…")
+            Text("Installing…")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
@@ -174,9 +173,7 @@ struct AboutSection: View {
 
         default:
             if let mismatched = mismatchedVersion {
-                Text(L10n.isPL
-                     ? "Telefon ma wersję AirBridge \(mismatched). Zaktualizuj obie aplikacje, aby zachować zgodność."
-                     : "Your phone runs AirBridge \(mismatched). Update both apps to keep them in sync.")
+                Text(String(localized: "Your phone runs AirBridge \(mismatched). Update both apps to keep them in sync."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -200,13 +197,13 @@ struct AboutSection: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            Text(L10n.isPL ? "Otwarte oprogramowanie" : "Open source")
+            Text("Open source")
             Text("·")
             Text("MIT")
             Text("·")
             Text("© 2026 Marcin Baszewski")
             Spacer(minLength: 0)
-            Text(versionHint ?? (L10n.isPL ? "Wersja \(version)" : "Version \(version)"))
+            Text(versionHint ?? String(localized: "Version \(version)"))
                 .foregroundStyle(versionHint == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
                 .contentShape(Rectangle())
                 .onTapGesture { versionTapped() }
@@ -217,7 +214,7 @@ struct AboutSection: View {
 
     private func versionTapped() {
         if diagnosticsUnlocked {
-            showHint(L10n.isPL ? "Diagnostyka jest już włączona" : "Diagnostics is already enabled")
+            showHint(String(localized: "Diagnostics is already enabled"))
             return
         }
         versionClicks += 1
@@ -225,9 +222,9 @@ struct AboutSection: View {
         if left <= 0 {
             diagnosticsUnlocked = true
             versionClicks = 0
-            showHint(L10n.isPL ? "Diagnostyka włączona" : "Diagnostics enabled")
+            showHint(String(localized: "Diagnostics enabled"))
         } else if left <= 3 {
-            showHint(L10n.isPL ? "Jeszcze \(left) \(left == 1 ? "kliknięcie" : "kliknięcia")" : "\(left) \(left == 1 ? "click" : "clicks") to go")
+            showHint(String(localized: "\(left) clicks to go"))
         }
     }
 
@@ -318,13 +315,13 @@ enum ClaudeTeam {
     static var members: [Member] {
         [
             Member(name: "Claude Fable 5.2",
-                   role: L10n.isPL ? "Menadżer projektu" : "Project manager"),
+                   role: String(localized: "Project manager")),
             Member(name: "Claude Opus 5.6",
-                   role: L10n.isPL ? "Brygadzista" : "Foreman"),
+                   role: String(localized: "Foreman")),
             Member(name: "Claude Sonnet 5.6",
-                   role: L10n.isPL ? "Programista" : "Software engineer"),
+                   role: String(localized: "Software engineer")),
             Member(name: "Claude Haiku 5.5",
-                   role: L10n.isPL ? "Stażysta" : "Intern")
+                   role: String(localized: "Intern"))
         ]
     }
 }

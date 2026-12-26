@@ -41,11 +41,8 @@
     <string name="onboarding_next">Dalej</string>
 
     <!-- Main screen -->
-    <string name="connected">Połączono</string>
     <string name="not_connected">Brak połączenia</string>
-    <string name="searching">Szukam komputera Mac w Twojej sieci…</string>
     <string name="connecting">Łączenie…</string>
-    <string name="disconnecting">Rozłączanie…</string>
     <string name="send_to_mac">Wyślij do komputera Mac</string>
     <string name="disconnect">Rozłącz</string>
     <string name="reconnect">Połącz ponownie</string>
@@ -81,8 +78,6 @@
     <string name="notification_title_file_rejected">Plik odrzucony</string>
     <string name="notification_title_receiving">Odbieram plik od %s</string>
     <string name="notification_title_sending">Wysyłam do %s</string>
-    <string name="transfer_sending">Wysyłanie…</string>
-    <string name="transfer_receiving">Odbieranie…</string>
     <string name="notification_accept_file">%s chce wysłać Ci plik</string>
     <string name="notification_accept_file_detail">%1$s (%2$s)</string>
     <plurals name="notification_accept_files">
@@ -101,8 +96,6 @@
     <string name="notification_batch_file_position">%1$s (%2$d z %3$d)</string>
     <string name="notification_accept">Akceptuj</string>
     <string name="notification_reject">Odrzuć</string>
-    <string name="transfer_progress">%d%%</string>
-    <string name="transfer_tap_collapse">Dotknij, aby zwinąć</string>
     <string name="transfer_offer_timeout">Mac nie odpowiedział. Transfer anulowany</string>
     <string name="transfer_cancel">Anuluj transfer</string>
 
@@ -119,10 +112,10 @@
     <string name="share_sheet_no_devices_desc">Sparuj komputer Mac otwierając aplikację AirBridge.</string>
     <string name="share_sheet_send">Wyślij</string>
     <plurals name="share_sheet_text_preview">
-        <item quantity="one">Tekst · %1$d znak</item>
-        <item quantity="few">Tekst · %1$d znaki</item>
-        <item quantity="many">Tekst · %1$d znaków</item>
-        <item quantity="other">Tekst · %1$d znaku</item>
+        <item quantity="one">Tekst, %1$d znak</item>
+        <item quantity="few">Tekst, %1$d znaki</item>
+        <item quantity="many">Tekst, %1$d znaków</item>
+        <item quantity="other">Tekst, %1$d znaku</item>
     </plurals>
     <plurals name="share_sheet_multiple_files">
         <item quantity="one">%1$d plik</item>
@@ -132,7 +125,6 @@
     </plurals>
 
     <!-- Navigation -->
-    <string name="fab_close_menu">Zamknij menu</string>
     <string name="nav_home">Główna</string>
     <string name="nav_mac_files">Pliki</string>
     <string name="page_mac_files">Pliki z Maca</string>
@@ -142,7 +134,6 @@
     <string name="mac_files_download_failed">Pobieranie nie powiodło się. Dotknij, aby ponowić.</string>
     <string name="nav_screen_sharing">Ekran</string>
     <string name="page_screen_sharing">Udostępnianie ekranu</string>
-    <string name="nav_send">Wyślij</string>
     <string name="nav_settings">Ustawienia</string>
     <string name="nav_about">O aplikacji</string>
     <string name="nav_back">Wstecz</string>
@@ -172,10 +163,7 @@
     <string name="settings_headphone_permission">Do zarządzania słuchawkami wymagane jest uprawnienie Bluetooth</string>
     <string name="settings_headphone_auto">Proponuj przełączanie</string>
     <string name="settings_headphone_auto_desc">Pytaj przed przeniesieniem słuchawek na urządzenie, które zaczyna odtwarzać</string>
-    <string name="headphone_takeover">Przenieś słuchawki na telefon</string>
-    <string name="headphone_takeover_in_progress">Przenoszenie słuchawek…</string>
     <string name="headphone_takeover_failed">Przeniesienie słuchawek nie powiodło się. Upewnij się, że słuchawki są włączone i sparowane z oboma urządzeniami.</string>
-    <string name="headphone_takeover_done">Słuchawki przeniesione na telefon</string>
     <string name="headphone_prompt_title">Słuchawki</string>
     <string name="headphone_prompt_text_phone">Przełączyć słuchawki na ten telefon?</string>
     <string name="headphone_prompt_action">Przełącz</string>
@@ -205,13 +193,12 @@
 
     <!-- Pairing -->
     <string name="pairing_scan_title">Zeskanuj kod QR</string>
-    <string name="pairing_scan_desc">Otwórz AirBridge na komputerze Mac i kliknij „Sparuj urządzenie"</string>
+    <string name="pairing_scan_desc">Otwórz AirBridge na komputerze Mac i kliknij „Sparuj urządzenie”</string>
     <string name="pairing_camera_required">Uprawnienie do aparatu jest wymagane, aby zeskanować kod QR.</string>
     <string name="pairing_skip">Pomiń</string>
     <string name="pairing_no_devices">Brak sparowanych urządzeń</string>
     <string name="pairing_add_mac">Sparuj z komputerem Mac</string>
     <string name="pairing_add_new_mac">Sparuj z nowym komputerem Mac</string>
-    <string name="pairing_paired_devices">Sparowane urządzenia</string>
     <string name="pairing_remove">Usuń</string>
     <string name="pairing_remove_confirm">Usunąć parowanie z %s?</string>
     <string name="pairing_paired_on">Sparowano %s</string>
@@ -240,16 +227,13 @@
     <string name="screen_sharing_second_display">Telefon jako drugi monitor</string>
     <string name="screen_sharing_second_display_desc">Dodatkowy pulpit dopasowany do ekranu telefonu.</string>
     <string name="screen_sharing_connect_first">Połącz się z Makiem, aby udostępniać ekran.</string>
+    <string name="screen_sharing_trackpad">Gładzik</string>
+    <string name="screen_sharing_keyboard">Klawiatura</string>
+    <string name="mirror_notification_channel">Udostępnianie ekranu</string>
+    <string name="mirror_notification_text">Ekran telefonu jest wyświetlany na Macu</string>
     <string name="update_version_mismatch">Mac ma wersję AirBridge %1$s. Zaktualizuj obie aplikacje, aby zachować zgodność.</string>
-    <string name="home_status_connected">Połączono</string>
     <string name="home_disconnect_confirm">Rozłączyć z %1$s?</string>
-    <string name="home_battery_percent">Bateria %1$d%%</string>
-    <string name="home_battery_to_full_hm">%1$d%% · %2$d godz. %3$d min do pełna</string>
-    <string name="home_battery_to_full_m">%1$d%% · %2$d min do pełna</string>
-    <string name="home_battery_charging">%1$d%% · ładowanie</string>
     <string name="home_monitor_title">Monitor Maca</string>
-    <string name="home_monitor_cpu">CPU</string>
-    <string name="home_monitor_ram">RAM</string>
     <string name="home_monitor_disk">Dysk</string>
 
     <!-- Statistics -->
@@ -282,13 +266,6 @@
         <item quantity="many">%d plików</item>
         <item quantity="other">%d pliku</item>
     </plurals>
-    <plurals name="home_monitor_cores">
-        <item quantity="one">%d rdzeń</item>
-        <item quantity="few">%d rdzenie</item>
-        <item quantity="many">%d rdzeni</item>
-        <item quantity="other">%d rdzenia</item>
-    </plurals>
-    <string name="home_section_quick_actions">Szybkie akcje</string>
     <string name="quick_file">Plik</string>
     <string name="quick_photo">Zdjęcie</string>
     <string name="quick_scan">Skanuj dokument</string>
@@ -324,7 +301,7 @@
         <item quantity="other">%d dnia temu</item>
     </plurals>
     <string name="settings_hide_diagnostics">Ukryj diagnostykę</string>
-    <string name="settings_hide_diagnostics_desc">Usuwa tę sekcję z Ustawień. Aby ją przywrócić, dotknij numer wersji w sekcji O aplikacji siedem razy.</string>
+    <string name="settings_hide_diagnostics_desc">Usuwa tę sekcję z Ustawień. Aby ją przywrócić, dotknij numeru wersji w sekcji O aplikacji siedem razy.</string>
     <string name="diagnostics_unlocked">Diagnostyka włączona w Ustawieniach</string>
     <string name="diagnostics_already_unlocked">Diagnostyka jest już włączona</string>
     <plurals name="diagnostics_taps_to_go">
@@ -334,7 +311,6 @@
         <item quantity="other">Jeszcze %d dotknięcia</item>
     </plurals>
     <string name="headphones_connected_mac">Podłączone do Maca</string>
-    <string name="home_section_connected_device">Podłączone urządzenie</string>
     <string name="pairing_status_paired">Sparowano</string>
     <string name="repair_needed_unpaired">%s usunął ten telefon ze sparowanych urządzeń. Sparuj ponownie, skanując kod QR na Macu.</string>
     <string name="share_open_on_mac">Otwórz na Macu</string>

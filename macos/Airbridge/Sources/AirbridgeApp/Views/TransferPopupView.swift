@@ -933,7 +933,7 @@ struct TransferPopupView: View {
                     .symbolEffect(.pulse, options: .repeating, isActive: !isTargeted)
                     .symbolEffect(.bounce, value: isTargeted)
             } texts: {
-                Text(isTargeted ? (L10n.isPL ? "Puść, aby wysłać" : "Release to send") : L10n.dropFileHere)
+                Text(isTargeted ? String(localized: "Release to send") : L10n.dropFileHere)
                     .font(.ab(.title3, weight: .semibold))
                     .foregroundStyle(.primary)
                     .contentTransition(.opacity)
@@ -964,7 +964,7 @@ struct TransferPopupView: View {
             glyph("arrow.down.doc.fill").symbolEffect(.bounce, value: name)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                caption(L10n.isPL ? "Przychodzący plik" : "Incoming file")
+                caption(String(localized: "Incoming file"))
                 // Two lines: the name is what the answer depends on.
                 headline(name, lines: 2)
                 Text(formatBytes(size))
@@ -973,10 +973,10 @@ struct TransferPopupView: View {
                     .contentTransition(.numericText())
             }
         } controls: {
-            IslandIconButton(systemName: "xmark", label: L10n.isPL ? "Odrzuć" : "Reject") {
+            IslandIconButton(systemName: "xmark", label: String(localized: "Reject")) {
                 fileTransferService.rejectIncomingOffer()
             }
-            IslandIconButton(systemName: "checkmark", label: L10n.isPL ? "Akceptuj" : "Accept", prominent: true) {
+            IslandIconButton(systemName: "checkmark", label: String(localized: "Accept"), prominent: true) {
                 fileTransferService.acceptIncomingOffer()
             }
         }
@@ -984,11 +984,11 @@ struct TransferPopupView: View {
 
     /// "Sending" — or "Sending 2 of 3" while a batch is on the wire.
     private func transferCaption(isReceiving: Bool) -> String {
-        if isReceiving { return L10n.isPL ? "Odbieram" : "Receiving" }
+        if isReceiving { return String(localized: "Receiving") }
         let count = isPreviewing ? 0 : fileTransferService.batchCount
         let position = fileTransferService.batchPosition
-        guard count > 1, position > 0 else { return L10n.isPL ? "Wysyłam" : "Sending" }
-        return L10n.isPL ? "Wysyłam \(position) z \(count)" : "Sending \(position) of \(count)"
+        guard count > 1, position > 0 else { return String(localized: "Sending") }
+        return String(localized: "Sending \(position) of \(count)")
     }
 
     /// A trailing control arriving only after the previous one has gone: no
@@ -1041,13 +1041,13 @@ struct TransferPopupView: View {
             ZStack(alignment: .trailing) {
                 switch phase {
                 case .waiting:
-                    IslandIconButton(systemName: "xmark", label: L10n.isPL ? "Anuluj" : "Cancel") {
+                    IslandIconButton(systemName: "xmark", label: String(localized: "Cancel")) {
                         fileTransferService.cancelPendingTransfer()
                     }
                     .transition(slot)
                 case .moving:
                     let percent = Int(progress * 100)
-                    Text("\(percent)%")
+                    Text(percent, format: .percent)
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
@@ -1061,11 +1061,11 @@ struct TransferPopupView: View {
                         // Show in Finder (selected) beside Open: opening a
                         // photo starts Preview, which is not always wanted.
                         HStack(spacing: 10) {
-                            IslandIconButton(systemName: "folder", label: L10n.isPL ? "Pokaż w Finderze" : "Show in Finder") {
+                            IslandIconButton(systemName: "folder", label: String(localized: "Show in Finder")) {
                                 fileTransferService.revealLastReceivedFile()
                                 TransferPopup.shared.hide(delay: 0)
                             }
-                            IslandIconButton(systemName: "arrow.up.forward.app", label: L10n.isPL ? "Otwórz" : "Open", prominent: true) {
+                            IslandIconButton(systemName: "arrow.up.forward.app", label: String(localized: "Open"), prominent: true) {
                                 fileTransferService.openLastReceivedFile()
                                 TransferPopup.shared.hide(delay: 0)
                             }
@@ -1081,21 +1081,21 @@ struct TransferPopupView: View {
     private func laneCaption(_ phase: TransferPhase, isReceiving: Bool) -> String {
         switch phase {
         case .waiting where fileTransferService.isPacking && !isPreviewing:
-            return L10n.isPL ? "Pakuję folder…" : "Packing the folder…"
+            return String(localized: "Packing the folder…")
         case .waiting:
-            return L10n.isPL ? "Czekam na akceptację…" : "Waiting for acceptance…"
+            return String(localized: "Waiting for acceptance…")
         case .moving:
             let base = transferCaption(isReceiving: isReceiving)
             let eta = isPreviewing ? 8 : fileTransferService.transferEta
             guard eta > 0 else { return base }
             // Whole minutes, rounded up: seconds of a long wait are noise.
-            let left = eta > 60 ? "\((eta + 59) / 60) min" : "\(eta) s"
-            return L10n.isPL ? "\(base), zostało \(left)" : "\(base), \(left) left"
+            let left = eta > 60 ? String(localized: "\((eta + 59) / 60) min") : String(localized: "\(eta) s")
+            return String(localized: "\(base), \(left) left")
         case .done:
-            if isReceiving { return L10n.isPL ? "Plik odebrany" : "File received" }
+            if isReceiving { return String(localized: "File received") }
             return fileTransferService.batchCount > 1 && !isPreviewing
-                ? (L10n.isPL ? "Pliki wysłane" : "Files sent")
-                : (L10n.isPL ? "Plik wysłany" : "File sent")
+                ? String(localized: "Files sent")
+                : String(localized: "File sent")
         }
     }
 
@@ -1104,7 +1104,7 @@ struct TransferPopupView: View {
             glyph("xmark.circle.fill").symbolEffect(.bounce, value: name)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.isPL ? "Przesyłanie odrzucone" : "Transfer rejected")
+                Text("Transfer rejected")
                     .font(.ab(.headline, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text(name).font(.ab(.subheadline)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -1119,7 +1119,7 @@ struct TransferPopupView: View {
             glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: name)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.isPL ? "Przesyłanie nie powiodło się" : "Transfer failed")
+                Text("Transfer failed")
                     .font(.ab(.headline, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text(name).font(.ab(.subheadline)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -1136,14 +1136,14 @@ struct TransferPopupView: View {
             glyph("headphones").symbolEffect(.bounce)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                caption(L10n.isPL ? "Słuchawki" : "Headphones")
-                headline(L10n.isPL ? "Przełączyć na Maca?" : "Switch to this Mac?")
+                caption(String(localized: "Headphones"))
+                headline(String(localized: "Switch to this Mac?"))
             }
         } controls: {
-            IslandIconButton(systemName: "xmark", label: L10n.isPL ? "Nie teraz" : "Not now") {
+            IslandIconButton(systemName: "xmark", label: String(localized: "Not now")) {
                 connectionService.dismissHeadphonePrompt()
             }
-            IslandIconButton(systemName: "checkmark", label: L10n.isPL ? "Przełącz" : "Switch", prominent: true) {
+            IslandIconButton(systemName: "checkmark", label: String(localized: "Switch"), prominent: true) {
                 connectionService.confirmHeadphoneSwitch()
             }
         }

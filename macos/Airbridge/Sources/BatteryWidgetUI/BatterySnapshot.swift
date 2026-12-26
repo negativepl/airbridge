@@ -23,17 +23,17 @@ public enum BatteryDeviceKind: String, Codable, CaseIterable, Identifiable, Send
         }
     }
 
-    public func title(polish: Bool) -> String {
+    public var title: String {
         switch self {
-        case .phone: polish ? "Telefon" : "Phone"
-        case .watch: polish ? "Zegarek" : "Watch"
-        case .headphones: polish ? "Słuchawki" : "Headphones"
-        case .speaker: polish ? "Głośnik" : "Speaker"
-        case .gamepad: polish ? "Pad" : "Game controller"
-        case .keyboard: polish ? "Klawiatura" : "Keyboard"
-        case .mouse: polish ? "Mysz" : "Mouse"
-        case .car: polish ? "Samochód" : "Car"
-        case .other: polish ? "Inne" : "Other"
+        case .phone: String(localized: "Phone")
+        case .watch: String(localized: "Watch")
+        case .headphones: String(localized: "Headphones")
+        case .speaker: String(localized: "Speaker")
+        case .gamepad: String(localized: "Game controller")
+        case .keyboard: String(localized: "Keyboard")
+        case .mouse: String(localized: "Mouse")
+        case .car: String(localized: "Car")
+        case .other: String(localized: "Other")
         }
     }
 }

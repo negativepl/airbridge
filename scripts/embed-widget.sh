@@ -24,6 +24,13 @@ for KEY in CFBundleShortVersionString CFBundleVersion; do
     plutil -replace "$KEY" -string "$(plutil -extract "$KEY" raw "$APP/Contents/Info.plist")" "$APPEX/Contents/Info.plist"
 done
 
+# SwiftPM leaves string catalogs alone. The app and the widget each look for
+# translations in their own bundle.
+for BUNDLE in "$APP" "$APPEX"; do
+    mkdir -p "$BUNDLE/Contents/Resources"
+    xcrun xcstringstool compile "$RES/Localizable.xcstrings" --output-directory "$BUNDLE/Contents/Resources"
+done
+
 codesign --force --sign "$IDENTITY" --entitlements "$RES/Widget.entitlements" "$APPEX"
 codesign --force --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"

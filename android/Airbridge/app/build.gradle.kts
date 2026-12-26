@@ -46,6 +46,8 @@ android {
         }
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Lists the translations in the system's per-app language setting (Android 13+).
+    androidResources { generateLocaleConfig = true }
     testOptions {
         // android.util.Log w czystych unit testach: no-op zamiast "not mocked".
         unitTests.isReturnDefaultValues = true
