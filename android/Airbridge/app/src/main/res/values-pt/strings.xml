@@ -184,7 +184,7 @@
     <string name="about_source_code">Código-fonte no GitHub</string>
     <string name="about_report_issue">Informar problema</string>
     <string name="about_row_title">Sobre o AirBridge</string>
-    <string name="about_open_source">O AirBridge tem código aberto</string>
+    <string name="about_open_source">O AirBridge é de código aberto</string>
     <string name="about_license">Licença MIT</string>
     <!-- Pairing -->
     <string name="pairing_scan_title">Escanear QR code</string>
@@ -340,7 +340,8 @@
     <string name="transfer_to_mac">Enviando para o Mac</string>
     <string name="transfer_from_mac">Recebendo do Mac</string>
     <string name="transfer_bytes_of">%1$s de %2$s</string>
-    <string name="transfer_eta">faltam cerca de %1$s</string>
+    <string name="transfer_speed">%1$s/s</string>
+    <string name="transfer_eta">restante: cerca de %1$s</string>
     <string name="home_power_charging">carregando</string>
     <string name="home_power_adapter">na tomada</string>
     <string name="home_power_battery">na bateria</string>

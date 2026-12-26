@@ -100,6 +100,7 @@ import com.airbridge.ui.cardContainer
 import com.airbridge.ui.components.morphClip
 import com.airbridge.ui.components.rememberMorph
 import com.airbridge.ui.theme.tabular
+import com.airbridge.util.formatSizeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -536,14 +537,8 @@ fun TransferCard(
 /** "18,4 z 43,8 MB": both figures in the unit of the total, in the device locale. */
 @Composable
 private fun bytesOf(done: Long, total: Long): String {
-    val (div, unit) = when {
-        total >= 1L shl 30 -> (1L shl 30).toDouble() to "GB"
-        total >= 1L shl 20 -> (1L shl 20).toDouble() to "MB"
-        else -> 1024.0 to "KB"
-    }
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val a = String.format(locale, "%.1f", done / div)
-    val b = String.format(locale, "%.1f %s", total / div, unit)
+    val (a, b) = formatSizeProgress(done, total, locale)
     return stringResource(R.string.transfer_bytes_of, a, b)
 }
 

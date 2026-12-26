@@ -30,7 +30,7 @@
     <string name="onboarding_perm_files_why">Перегляд і передавання файлів телефона з Mac</string>
     <string name="onboarding_perm_calls_desc">Виклики на Mac</string>
     <string name="onboarding_perm_calls_short">Вхідні виклики на Mac із кнопками «Відповісти» й «Відхилити»</string>
-    <string name="onboarding_perm_overlay_desc">Показувати поверх додатків</string>
+    <string name="onboarding_perm_overlay_desc">Показувати поверх інших додатків</string>
     <string name="onboarding_perm_overlay_why">Запуск показу екрана з Mac, коли додаток працює у фоновому режимі</string>
     <string name="onboarding_perm_notiflistener_desc">Сповіщення на Mac</string>
     <string name="onboarding_perm_notiflistener_why">Показ сповіщень телефона на Mac</string>
@@ -140,12 +140,12 @@
 
     <!-- Settings -->
     <string name="settings_appearance">Вигляд</string>
-    <string name="settings_theme_system">Система</string>
+    <string name="settings_theme_system">Системна</string>
     <string name="settings_theme_light">Світла</string>
     <string name="settings_theme_dark">Темна</string>
     <string name="settings_dynamic_color">Динамічні кольори</string>
     <string name="settings_dynamic_color_off">Чорно-білі</string>
-    <string name="settings_color_style_system">Система</string>
+    <string name="settings_color_style_system">Системний</string>
     <string name="settings_color_style_tonal">Тональний</string>
     <string name="settings_color_style_vibrant">Яскравий</string>
     <string name="settings_color_style_fidelity">Точний</string>
@@ -199,7 +199,7 @@
     <string name="pairing_add_mac">Створити пару з Mac</string>
     <string name="pairing_add_new_mac">Створити пару з новим Mac</string>
     <string name="pairing_remove">Вилучити</string>
-    <string name="pairing_remove_confirm">Вилучити пару з «%s»?</string>
+    <string name="pairing_remove_confirm">Вилучити «%s» зі спарених пристроїв?</string>
     <string name="pairing_paired_on">Спарено %s</string>
     <string name="pairing_connected">Під’єднано</string>
     <string name="pairing_in_progress">Створення пари…</string>
@@ -230,7 +230,7 @@
     <string name="screen_sharing_keyboard">Клавіатура</string>
     <string name="mirror_notification_channel">Спільний екран</string>
     <string name="mirror_notification_text">Екран телефона показано на Mac</string>
-    <string name="update_version_mismatch">На Mac AirBridge версії %1$s. Оновіть обидва додатки, щоб вони були сумісні.</string>
+    <string name="update_version_mismatch">На Mac працює AirBridge %1$s. Оновіть обидва додатки, щоб вони були сумісними.</string>
     <string name="home_disconnect_confirm">Від’єднатися від «%1$s»?</string>
     <string name="home_monitor_title">Стан Mac</string>
     <string name="home_monitor_disk">Диск</string>
@@ -334,7 +334,7 @@
     <string name="share_shortcut_long">Надіслати на «%1$s»</string>
     <string name="widget_settings_title">Налаштування віджета</string>
     <string name="widget_settings_colors">Кольори</string>
-    <string name="widget_colors_wallpaper">Зі шпалер</string>
+    <string name="widget_colors_wallpaper">З фонового малюнка</string>
     <string name="widget_colors_monochrome">Монохромні</string>
     <string name="widget_settings_theme">Тема</string>
     <string name="widget_settings_shape">Форма кнопок</string>
@@ -349,6 +349,7 @@
     <string name="transfer_to_mac">Надсилання на Mac</string>
     <string name="transfer_from_mac">Отримання з Mac</string>
     <string name="transfer_bytes_of">%1$s із %2$s</string>
+    <string name="transfer_speed">%1$s/с</string>
     <string name="transfer_eta">ще близько %1$s</string>
     <string name="home_power_charging">заряджання</string>
     <string name="home_power_adapter">від мережі</string>
@@ -358,7 +359,7 @@
     <string name="mac_files_action_upload_here">Надіслати файл сюди</string>
     <string name="mac_files_action_preview">Перегляд</string>
     <string name="mac_files_action_download">Завантажити</string>
-    <string name="mac_files_action_share">Надіслати</string>
+    <string name="mac_files_action_share">Поділитися</string>
     <string name="mac_files_action_save">Зберегти в «Завантаження»</string>
     <string name="mac_files_viewer_close">Закрити перегляд</string>
     <string name="mac_files_retry">Спробувати ще раз</string>

@@ -30,7 +30,7 @@
     <string name="onboarding_perm_files_why">Parcourir et transférer les fichiers du téléphone depuis le Mac</string>
     <string name="onboarding_perm_calls_desc">Appels sur le Mac</string>
     <string name="onboarding_perm_calls_short">Répondre aux appels entrants ou les refuser depuis le Mac</string>
-    <string name="onboarding_perm_overlay_desc">Afficher par-dessus les autres applications</string>
+    <string name="onboarding_perm_overlay_desc">Superposition sur d’autres applis</string>
     <string name="onboarding_perm_overlay_why">Démarrer le partage d’écran depuis le Mac lorsque l’appli est en arrière-plan</string>
     <string name="onboarding_perm_notiflistener_desc">Notifications sur le Mac</string>
     <string name="onboarding_perm_notiflistener_why">Afficher les notifications du téléphone sur le Mac</string>
@@ -159,7 +159,7 @@
     <string name="settings_headphone_permission">L’autorisation « Appareils à proximité » est requise pour gérer les écouteurs</string>
     <string name="settings_headphone_auto">Proposer la bascule</string>
     <string name="settings_headphone_auto_desc">Demander confirmation avant de basculer les écouteurs sur l’appareil qui lance la lecture</string>
-    <string name="headphone_takeover_failed">Échec de la bascule des écouteurs. Vérifiez qu’ils sont allumés et jumelés avec les deux appareils.</string>
+    <string name="headphone_takeover_failed">Échec de la bascule des écouteurs. Vérifiez qu’ils sont allumés et associés aux deux appareils.</string>
     <string name="headphone_prompt_title">Écouteurs</string>
     <string name="headphone_prompt_text_phone">Basculer les écouteurs sur ce téléphone ?</string>
     <string name="headphone_prompt_action">Basculer</string>
@@ -237,7 +237,7 @@
     <!-- Update check -->
     <string name="update_check">Rechercher les mises à jour</string>
     <string name="update_unavailable">Temporairement indisponible</string>
-    <string name="update_checking">Vérification…</string>
+    <string name="update_checking">Recherche…</string>
     <string name="update_up_to_date">Vous avez la dernière version</string>
     <string name="update_installed_version">Version installée : %1$s</string>
     <string name="update_failed">Impossible de rechercher les mises à jour</string>
@@ -340,6 +340,7 @@
     <string name="transfer_to_mac">Envoi au Mac</string>
     <string name="transfer_from_mac">Réception depuis le Mac</string>
     <string name="transfer_bytes_of">%1$s sur %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
     <string name="transfer_eta">encore %1$s environ</string>
     <string name="home_power_charging">en charge</string>
     <string name="home_power_adapter">sur secteur</string>

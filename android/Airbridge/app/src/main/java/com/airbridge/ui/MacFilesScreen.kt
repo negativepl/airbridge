@@ -67,6 +67,7 @@ import com.airbridge.ui.files.MacFileActionsSheet
 import com.airbridge.ui.files.MacFileViewer
 import com.airbridge.ui.files.isImage
 import com.airbridge.ui.files.shareCachedFile
+import com.airbridge.util.formatFileSize
 
 /**
  * Browser for the Mac's home directory. Renders as plain content inside the
@@ -487,10 +488,3 @@ private fun ThumbImage(path: String, base64: String) {
 
 /** State of a file row's leading tile: plain, transfer in progress, just done, or failed. */
 private enum class DownloadBadge { Idle, Progress, Done, Failed }
-
-private fun formatFileSize(bytes: Long): String = when {
-    bytes < 1024L -> "$bytes B"
-    bytes < 1024L * 1024L -> "${bytes / 1024} KB"
-    bytes < 1024L * 1024L * 1024L -> String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format(java.util.Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-}

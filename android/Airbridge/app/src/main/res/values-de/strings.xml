@@ -191,7 +191,7 @@
     <string name="pairing_add_mac">Mit Mac koppeln</string>
     <string name="pairing_add_new_mac">Mit neuem Mac koppeln</string>
     <string name="pairing_remove">Entfernen</string>
-    <string name="pairing_remove_confirm">Kopplung mit „%s“ entfernen?</string>
+    <string name="pairing_remove_confirm">„%s“ aus den gekoppelten Geräten entfernen?</string>
     <string name="pairing_paired_on">Gekoppelt am %s</string>
     <string name="pairing_connected">Verbunden</string>
     <string name="pairing_in_progress">Wird gekoppelt…</string>
@@ -267,7 +267,7 @@
     <string name="clipboard_copied">In die Zwischenablage kopiert</string>
     <string name="home_section_headphones">Kopfhörer</string>
     <string name="headphones_on_mac">Wiedergabe auf dem Mac</string>
-    <string name="headphones_moving">Wird gewechselt…</string>
+    <string name="headphones_moving">Wechsel läuft…</string>
     <string name="headphones_moved">Mit dem Smartphone verbunden</string>
     <string name="headphones_switch_here">Zu diesem Smartphone wechseln</string>
     <string name="time_ago_now">gerade eben</string>
@@ -331,6 +331,7 @@
     <string name="transfer_to_mac">Wird an den Mac gesendet</string>
     <string name="transfer_from_mac">Wird vom Mac empfangen</string>
     <string name="transfer_bytes_of">%1$s von %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
     <string name="transfer_eta">noch ca. %1$s</string>
     <string name="home_power_charging">wird geladen</string>
     <string name="home_power_adapter">am Netzteil</string>

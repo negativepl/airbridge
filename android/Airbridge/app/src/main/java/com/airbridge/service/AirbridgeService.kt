@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
-import java.util.Locale
+import com.airbridge.util.formatFileSize
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -1560,11 +1560,7 @@ class AirbridgeService : Service() {
             lastProgressNotifUpdate = now
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val sender = connectedDeviceName.value ?: "Mac"
-            val sizeText = when {
-                totalBytes > 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", totalBytes / (1024.0 * 1024.0))
-                totalBytes > 1024 -> String.format(Locale.getDefault(), "%.0f KB", totalBytes / 1024.0)
-                else -> "$totalBytes B"
-            }
+            val sizeText = formatFileSize(totalBytes)
             val progressPercent = (progress * 100).toInt().coerceIn(0, 100)
             val notification = buildTransferProgressNotification(
                 title = getString(com.airbridge.R.string.notification_title_receiving, sender),
@@ -1821,12 +1817,6 @@ class AirbridgeService : Service() {
 
     private fun offerNotificationId(id: String) = (id.hashCode() and 0x7FFFFFFF) % 100000 + 100
 
-    private fun formatSize(bytes: Long): String = when {
-        bytes > 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
-        bytes > 1024 -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
-        else -> "$bytes B"
-    }
-
     /**
      * Downloads one accepted Mac→phone file and saves it. INVERTED MAC→PHONE
      * FLOW (see HttpFileDownloader docs): instead of waiting for the Mac to
@@ -1910,8 +1900,8 @@ class AirbridgeService : Service() {
         val names = batch.files.joinToString(", ") { it.filename }
         val notif = Notification.Builder(this, CHANNEL_FILES_ID)
             .setContentTitle(title)
-            .setContentText(formatSize(batch.totalSize))
-            .setStyle(Notification.BigTextStyle().bigText("${formatSize(batch.totalSize)}\n$names"))
+            .setContentText(formatFileSize(batch.totalSize))
+            .setStyle(Notification.BigTextStyle().bigText("${formatFileSize(batch.totalSize)}\n$names"))
             .setSmallIcon(com.airbridge.R.drawable.ic_notification)
             .addAction(Notification.Action.Builder(null, getString(com.airbridge.R.string.notification_reject),
                 answerIntent(ACTION_REJECT_BATCH, notifId + 50000)).build())
@@ -1927,11 +1917,7 @@ class AirbridgeService : Service() {
     private fun handleFileTransferOffer(offer: Message.FileTransferOffer) {
         pendingOffers[offer.transferId] = offer
         val sender = connectedDeviceName.value ?: "Mac"
-        val sizeText = when {
-            offer.fileSize > 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", offer.fileSize / (1024.0 * 1024.0))
-            offer.fileSize > 1024 -> String.format(Locale.getDefault(), "%.0f KB", offer.fileSize / 1024.0)
-            else -> "${offer.fileSize} B"
-        }
+        val sizeText = formatFileSize(offer.fileSize)
         val notifId = (offer.transferId.hashCode() and 0x7FFFFFFF) % 100000 + 100
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -2730,7 +2716,9 @@ class AirbridgeService : Service() {
                     // Update notification every 500ms
                     if (now - lastNotifUpdate >= 500) {
                         lastNotifUpdate = now
-                        val speedText = com.airbridge.util.formatTransferSpeed(speed)
+                        val speedText = if (speed > 1024) {
+                            getString(com.airbridge.R.string.transfer_speed, formatFileSize(speed))
+                        } else ""
                         updateTransferNotification((progress * 100).toInt(), speedText)
                     }
                 }

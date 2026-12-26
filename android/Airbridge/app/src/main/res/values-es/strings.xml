@@ -15,11 +15,11 @@
     <string name="onboarding_how_auto">El Mac se detecta automáticamente, sin direcciones IP ni configuración</string>
     <string name="onboarding_how_local">No se necesita Internet. Todo funciona a través de la red local</string>
     <string name="onboarding_how_privacy">Tus datos no salen de casa ni pasan por la nube</string>
-    <string name="onboarding_how_pairing">Vincula una vez con un código QR y la conexión será automática</string>
+    <string name="onboarding_how_pairing">Vincula los dispositivos una sola vez con un código QR y después se conectarán automáticamente</string>
     <string name="onboarding_permissions_title">Permisos</string>
     <string name="onboarding_permissions_desc">Cada permiso activa una función. Los datos se transfieren directamente por la red local y nunca llegan a la nube.</string>
     <string name="onboarding_perm_notifications_desc">Notificaciones</string>
-    <string name="onboarding_perm_notifications_why">Progreso de las transferencias y solicitudes de archivos</string>
+    <string name="onboarding_perm_notifications_why">Progreso de las transferencias y avisos de archivos entrantes</string>
     <string name="onboarding_perm_sms_desc">Mensajes SMS</string>
     <string name="onboarding_perm_sms_why">Leer y enviar SMS desde el Mac</string>
     <string name="onboarding_perm_photos_desc">Galería de fotos</string>
@@ -152,7 +152,7 @@
 
     <!-- Headphone handoff -->
     <string name="settings_headphones">Auriculares</string>
-    <string name="settings_headphone_handoff">Cambio de auriculares</string>
+    <string name="settings_headphone_handoff">Traspaso de auriculares</string>
     <string name="settings_headphone_handoff_desc">Pasa los auriculares Bluetooth seleccionados de este teléfono al Mac y viceversa con un toque</string>
     <string name="settings_headphone_device">Auriculares</string>
     <string name="settings_headphone_device_none">Ninguno</string>
@@ -167,8 +167,8 @@
     <string name="channel_service_desc">Mantiene AirBridge activo en segundo plano</string>
     <string name="channel_files_name">Transferencias de archivos</string>
     <string name="channel_files_desc">Notificaciones sobre el envío y la recepción de archivos</string>
-    <string name="channel_headphone_name">Cambio de auriculares</string>
-    <string name="channel_headphone_desc">Notificaciones sobre el cambio automático de auriculares</string>
+    <string name="channel_headphone_name">Traspaso de auriculares</string>
+    <string name="channel_headphone_desc">Notificaciones sobre el traspaso automático de los auriculares</string>
     <string name="settings_download_folder">Carpeta de descargas</string>
     <string name="settings_download_folder_desc">Los archivos recibidos se guardarán aquí</string>
     <string name="settings_download_folder_unsupported">No se puede usar esta carpeta. Elige una del almacenamiento del teléfono o de su tarjeta de memoria.</string>
@@ -227,7 +227,7 @@
     <string name="mirror_notification_channel">Compartir pantalla</string>
     <string name="mirror_notification_text">La pantalla del teléfono se muestra en el Mac</string>
     <string name="update_version_mismatch">El Mac tiene AirBridge %1$s. Actualiza las dos apps para que sigan siendo compatibles.</string>
-    <string name="home_disconnect_confirm">¿Desconectar de %1$s?</string>
+    <string name="home_disconnect_confirm">¿Desconectarse de %1$s?</string>
     <string name="home_monitor_title">Recursos del Mac</string>
     <string name="home_monitor_disk">Disco</string>
 
@@ -340,6 +340,7 @@
     <string name="transfer_to_mac">Enviando al Mac</string>
     <string name="transfer_from_mac">Recibiendo del Mac</string>
     <string name="transfer_bytes_of">%1$s de %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
     <string name="transfer_eta">termina en aprox. %1$s</string>
     <string name="home_power_charging">cargando</string>
     <string name="home_power_adapter">enchufado</string>

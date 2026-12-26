@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import com.airbridge.util.formatFileSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -558,12 +559,7 @@ private fun SharePreview(parsed: ParsedShare) {
 
     // Read the locale from the composition so the formatted size follows a locale change.
     val locale = LocalConfiguration.current.locales[0]
-    val sizeText = when {
-        fileSize <= 0 -> ""
-        fileSize < 1024 -> "$fileSize B"
-        fileSize < 1024 * 1024 -> "${fileSize / 1024} KB"
-        else -> String.format(locale, "%.1f MB", fileSize / (1024.0 * 1024.0))
-    }
+    val sizeText = if (fileSize > 0) formatFileSize(fileSize, locale) else ""
 
     if (isImage) {
         Column(modifier = Modifier.fillMaxWidth()) {

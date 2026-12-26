@@ -13,9 +13,9 @@
     <string name="onboarding_connect_desc">Alcune cose utili da sapere:</string>
     <string name="onboarding_how_wifi">Il telefono e il Mac devono essere sulla stessa rete Wi-Fi</string>
     <string name="onboarding_how_auto">Il Mac viene rilevato automaticamente, senza indirizzi IP né configurazione</string>
-    <string name="onboarding_how_local">Internet non serve. Tutto funziona sulla tua rete locale</string>
+    <string name="onboarding_how_local">Non serve internet. Tutto funziona sulla tua rete locale</string>
     <string name="onboarding_how_privacy">I tuoi dati restano a casa e non passano dal cloud</string>
-    <string name="onboarding_how_pairing">Abbini una volta con un codice QR, poi la connessione è automatica</string>
+    <string name="onboarding_how_pairing">Abbina i dispositivi una sola volta con un codice QR, poi la connessione è automatica</string>
     <string name="onboarding_permissions_title">Autorizzazioni</string>
     <string name="onboarding_permissions_desc">Ogni autorizzazione attiva una funzione. I dati vengono trasferiti direttamente sulla rete locale e non arrivano mai nel cloud.</string>
     <string name="onboarding_perm_notifications_desc">Notifiche</string>
@@ -98,7 +98,7 @@
     <string name="transfer_cancel">Annulla trasferimento</string>
 
     <!-- Feedback -->
-    <string name="sent_to_mac">Inviati al Mac</string>
+    <string name="sent_to_mac">Inviato al Mac</string>
     <string name="share_sending">Invio al Mac tramite AirBridge…</string>
 
     <!-- Share sheet -->
@@ -212,7 +212,7 @@
     <string name="pairing_failed_rejected">Il Mac non ha accettato questo codice QR. Mostra un nuovo codice sul Mac e scansionalo.</string>
     <string name="pairing_failed_not_verified">Impossibile confermare l’identità del Mac, quindi l’abbinamento è stato interrotto. Mostra un nuovo codice sul Mac e scansionalo.</string>
     <string name="repair_needed_no_pin">Dopo l’aggiornamento della sicurezza occorre abbinare di nuovo %s. Apri AirBridge sul Mac e scansiona il codice QR.</string>
-    <string name="repair_needed_cert_changed">Il certificato di sicurezza di %s è cambiato. AirBridge non si connetterà finché non ripeti l’abbinamento scansionando il codice QR sul Mac.</string>
+    <string name="repair_needed_cert_changed">Il certificato di sicurezza di %s è cambiato. AirBridge non si connetterà finché non ripeterai l’abbinamento scansionando il codice QR sul Mac.</string>
     <string name="repair_action_scan">Abbina di nuovo</string>
     <string name="notification_ring_title">AirBridge sta squillando</string>
     <string name="notification_ring_text">Tocca Interrompi per silenziare</string>
@@ -340,6 +340,7 @@
     <string name="transfer_to_mac">Invio al Mac</string>
     <string name="transfer_from_mac">Ricezione dal Mac</string>
     <string name="transfer_bytes_of">%1$s di %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
     <string name="transfer_eta">ancora circa %1$s</string>
     <string name="home_power_charging">in carica</string>
     <string name="home_power_adapter">con alimentatore</string>

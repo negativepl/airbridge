@@ -122,7 +122,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, faltam %2$@"
+            "value" : "%1$@, restante: %2$@"
           }
         },
         "uk" : {
@@ -1287,7 +1287,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld %%, nabito za %2$@"
+            "value" : "%1$lld %%, %2$@ do plného nabití"
           }
         },
         "de" : {
@@ -1352,7 +1352,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld %%, am Smartphone"
+            "value" : "%lld %%, mit dem Smartphone verbunden"
           }
         },
         "es" : {
@@ -1859,7 +1859,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktives Gerät für Galerie, Dateien, SMS und zum Senden"
+            "value" : "Aktives Gerät für Galerie, Dateien, SMS und Dateiversand"
           }
         },
         "es" : {
@@ -3078,19 +3078,19 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Košík po zatřesení souborem"
+            "value" : "Zobrazovat košík při zatřesení souborem"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Korb beim Schütteln einer Datei"
+            "value" : "Korb beim Schütteln einer Datei anzeigen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cesta al agitar un archivo"
+            "value" : "Mostrar la cesta al agitar un archivo"
           }
         },
         "fr" : {
@@ -3102,7 +3102,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cesto quando scuoti un file"
+            "value" : "Mostra il cesto scuotendo un file"
           }
         },
         "pl" : {
@@ -3114,13 +3114,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cesta ao agitar um arquivo"
+            "value" : "Mostrar a cesta ao agitar um arquivo"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Кошик після струшування файлу"
+            "value" : "Показувати кошик, якщо потрусити файл"
           }
         }
       }
@@ -3950,7 +3950,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verifico aggiornamenti…"
+            "value" : "Verifico la disponibilità di aggiornamenti…"
           }
         },
         "pl" : {
@@ -4362,7 +4362,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Portapapeles no obtenido"
+            "value" : "Portapapeles no disponible"
           }
         },
         "fr" : {
@@ -4586,7 +4586,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connettiti al telefono per sfogliare i messaggi."
+            "value" : "Connettiti al telefono per leggere i messaggi."
           }
         },
         "pl" : {
@@ -5711,7 +5711,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível alterar “Abrir ao iniciar sessão”: %@"
+            "value" : "Não foi possível alterar “Abrir no início da sessão”: %@"
           }
         },
         "uk" : {
@@ -6856,7 +6856,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zařízení připojená k telefonu, která hlásí stav baterie. Zapnutá zařízení se zobrazují v nabídce AirBridge a ve widgetu Baterie."
+            "value" : "Zařízení připojená k telefonu, která hlásí stav baterie. V nabídce AirBridge a ve widgetu Baterie se zobrazují ta, která zde zapnete."
           }
         },
         "de" : {
@@ -8953,7 +8953,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Piena"
+            "value" : "Completa"
           }
         },
         "pl" : {
@@ -8982,7 +8982,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nabito za %@"
+            "value" : "%@ do plného nabití"
           }
         },
         "de" : {
@@ -9300,7 +9300,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dostávejte na Macu oznámení a SMS z telefonu."
+            "value" : "Mějte oznámení a SMS z telefonu i na Macu."
           }
         },
         "de" : {
@@ -9630,7 +9630,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambio de auriculares"
+            "value" : "Traspaso de auriculares"
           }
         },
         "fr" : {
@@ -10490,7 +10490,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installo aggiornamento…"
+            "value" : "Installo l’aggiornamento…"
           }
         },
         "pl" : {
@@ -11014,7 +11014,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Texte plus grand"
+            "value" : "Police plus grande"
           }
         },
         "it" : {
@@ -11085,7 +11085,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir ao iniciar sessão"
+            "value" : "Abrir no início da sessão"
           }
         },
         "uk" : {
@@ -11865,7 +11865,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revenir au téléphone"
+            "value" : "Rebasculer sur le téléphone"
           }
         },
         "it" : {
@@ -13178,7 +13178,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Am Smartphone"
+            "value" : "Mit dem Smartphone verbunden"
           }
         },
         "es" : {
@@ -13243,7 +13243,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur le téléphone, activez « Afficher par-dessus les autres applications » pour AirBridge"
+            "value" : "Sur le téléphone, activez « Superposition sur d’autres applis » pour AirBridge"
           }
         },
         "it" : {
@@ -13267,7 +13267,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоні надайте AirBridge дозвіл «Показувати поверх додатків»"
+            "value" : "На телефоні надайте AirBridge дозвіл «Показувати поверх інших додатків»"
           }
         }
       }
@@ -13284,7 +13284,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An diesem Mac"
+            "value" : "Mit diesem Mac verbunden"
           }
         },
         "es" : {
@@ -14044,7 +14044,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comprimo cartella…"
+            "value" : "Comprimo la cartella…"
           }
         },
         "pl" : {
@@ -14868,7 +14868,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zařízení telefonu"
+            "value" : "Zařízení připojená k telefonu"
           }
         },
         "de" : {
@@ -15646,7 +15646,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerrar o AirBridge"
+            "value" : "Encerrar AirBridge"
           }
         },
         "uk" : {
@@ -16988,7 +16988,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prozvonit: %@"
+            "value" : "Rozezvonit: %@"
           }
         },
         "de" : {
@@ -17041,7 +17041,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prozvonit telefon"
+            "value" : "Rozezvonit telefon"
           }
         },
         "de" : {
@@ -17094,7 +17094,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prozvonit"
+            "value" : "Rozezvonit"
           }
         },
         "de" : {
@@ -17365,7 +17365,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skenovat dokument"
+            "value" : "Naskenovat dokument"
           }
         },
         "de" : {
@@ -18579,7 +18579,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Струсіть файл, який перетягуєте, будь-де на екрані, щоб покласти його на полицю"
+            "value" : "Потрусіть файл, який перетягуєте, у будь-якому місці екрана, щоб покласти його на полицю"
           }
         }
       }
@@ -19291,7 +19291,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar el contenido recibido del portapapeles"
+            "value" : "Mostrar el contenido del portapapeles recibido"
           }
         },
         "fr" : {
@@ -19303,7 +19303,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra i contenuti ricevuti negli appunti"
+            "value" : "Mostra gli appunti ricevuti"
           }
         },
         "pl" : {
@@ -21106,7 +21106,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’île au centre du bord supérieur de l’écran. Placez le pointeur dessus ou utilisez le raccourci pour ouvrir l’étagère."
+            "value" : "L’île se trouve au centre du bord supérieur de l’écran. Placez le pointeur dessus ou utilisez le raccourci pour ouvrir l’étagère."
           }
         },
         "it" : {
@@ -21159,7 +21159,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le téléphone ne peut pas ouvrir l’appareil photo. Dans AirBridge sur le téléphone, autorisez « Afficher par-dessus les autres applications » ou « Notifications »."
+            "value" : "Le téléphone ne peut pas ouvrir l’appareil photo. Dans AirBridge sur le téléphone, autorisez « Superposition sur d’autres applis » ou « Notifications »."
           }
         },
         "it" : {
@@ -21183,7 +21183,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Телефон не може відкрити камеру. В AirBridge на телефоні надайте дозвіл «Показувати поверх додатків» або «Сповіщення»."
+            "value" : "Телефон не може відкрити камеру. В AirBridge на телефоні надайте дозвіл «Показувати поверх інших додатків» або «Сповіщення»."
           }
         }
       }
@@ -21630,7 +21630,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El informe es un archivo de texto con la versión de la app, el estado de la conexión y las últimas entradas del registro. Se queda en este Mac y no se envía a ningún sitio. Para recuperar la sección oculta, haz clic siete veces en el número de versión de la sección “Acerca de”."
+            "value" : "El informe es un archivo de texto con la versión de la app, el estado de la conexión y las últimas entradas del registro. Permanece en este Mac y no se envía a ningún servidor. Para recuperar la sección oculta, haz clic siete veces en el número de versión de la sección “Acerca de”."
           }
         },
         "fr" : {
@@ -21689,7 +21689,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le côté droit de l’encoche ouvre les 20 derniers éléments du Mac et du téléphone, conservés uniquement en mémoire, jamais les mots de passe"
+            "value" : "Le côté droit de l’encoche affiche les 20 derniers éléments copiés sur le Mac et le téléphone, conservés uniquement en mémoire, hors mots de passe"
           }
         },
         "it" : {
@@ -21713,7 +21713,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Права частина вирізу відкриває останні 20 записів із Mac і телефона, які зберігаються лише в памʼяті, без паролів"
+            "value" : "Права частина вирізу відкриває останні 20 записів із Mac і телефона. Вони зберігаються лише в оперативній памʼяті, а паролі не записуються."
           }
         }
       }
@@ -21836,7 +21836,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle sind optional. Du kannst sie später in den Einstellungen erlauben."
+            "value" : "Diese Berechtigungen sind optional. Du kannst sie auch später in den Einstellungen erteilen."
           }
         },
         "es" : {
@@ -22148,7 +22148,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dnes v %@"
+            "value" : "Dnes %@"
           }
         },
         "de" : {
@@ -22184,7 +22184,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hoje às %@"
+            "value" : "Hoje, %@"
           }
         },
         "uk" : {
@@ -22596,7 +22596,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiornato"
+            "value" : "Aggiornata"
           }
         },
         "pl" : {
@@ -22932,7 +22932,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подання"
+            "value" : "Перегляд"
           }
         }
       }
@@ -23473,7 +23473,7 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Včera v %@"
+            "value" : "Včera %@"
           }
         },
         "de" : {
@@ -23509,7 +23509,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ontem às %@"
+            "value" : "Ontem, %@"
           }
         },
         "uk" : {
@@ -24098,7 +24098,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоні AirBridge версії %@. Оновіть обидві програми, щоб вони були сумісні."
+            "value" : "На телефоні працює AirBridge %@. Оновіть обидві програми, щоб вони були сумісними."
           }
         }
       }

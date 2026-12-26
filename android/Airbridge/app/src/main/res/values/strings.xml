@@ -331,6 +331,7 @@
     <string name="transfer_to_mac">Sending to Mac</string>
     <string name="transfer_from_mac">Receiving from Mac</string>
     <string name="transfer_bytes_of">%1$s of %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
     <string name="transfer_eta">about %1$s left</string>
     <string name="home_power_charging">charging</string>
     <string name="home_power_adapter">on power adapter</string>

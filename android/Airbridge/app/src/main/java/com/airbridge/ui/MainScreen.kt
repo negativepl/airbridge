@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.airbridge.R
 import com.airbridge.service.AirbridgeService
-import com.airbridge.util.formatTransferSpeed
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay

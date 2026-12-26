@@ -106,7 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.airbridge.R
-import java.util.Locale
+import com.airbridge.util.formatFileSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.selection.selectable
@@ -553,13 +553,7 @@ private fun SendConfirmationSheet(
         name to size
     }
 
-    val sizeText = remember(fileSize) {
-        when {
-            fileSize < 1024 -> "$fileSize B"
-            fileSize < 1024 * 1024 -> "${fileSize / 1024} KB"
-            else -> String.format(Locale.getDefault(), "%.1f MB", fileSize / (1024.0 * 1024.0))
-        }
-    }
+    val sizeText = remember(fileSize) { formatFileSize(fileSize) }
 
     Column(
         modifier = Modifier
