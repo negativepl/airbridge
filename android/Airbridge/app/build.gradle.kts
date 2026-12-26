@@ -14,7 +14,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 30701
-        versionName = "3.7.1-beta.1"
+        versionName = "3.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Demo mode (fake Mac, in-memory data for README screenshots) exists
         // only in the "demo" build type below.
