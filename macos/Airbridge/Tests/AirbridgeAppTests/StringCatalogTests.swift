@@ -7,6 +7,16 @@ final class StringCatalogTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Resources")
 
+    /// The plural forms each language needs. Without one of them the app would
+    /// fall back to "other", which reads wrong for that number.
+    private static let pluralForms: [String: Set<String>] = [
+        "de": ["one", "other"],
+        "fr": ["one", "many", "other"], "es": ["one", "many", "other"],
+        "it": ["one", "many", "other"], "pt-BR": ["one", "many", "other"],
+        "pl": ["one", "few", "many", "other"], "uk": ["one", "few", "many", "other"],
+        "cs": ["one", "few", "many", "other"],
+    ]
+
     private struct Catalog: Decodable {
         struct Entry: Decodable {
             let extractionState: String?
@@ -48,6 +58,9 @@ final class StringCatalogTests: XCTestCase {
             XCTAssertNotEqual(entry.extractionState, "stale", "“\(key)” is no longer used")
             for language in languages {
                 let units = entry.localizations?[language]?.units ?? []
+                if let forms = entry.localizations?[language]?.variations?.plural.keys {
+                    XCTAssertEqual(Set(forms), try XCTUnwrap(Self.pluralForms[language]), "“\(key)” in \(language)")
+                }
                 XCTAssertFalse(units.isEmpty, "“\(key)” has no \(language) text")
                 for unit in units {
                     XCTAssertEqual(unit.state, "translated", "“\(key)” in \(language)")

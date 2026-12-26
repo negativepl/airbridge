@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirBridge</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">AirBridge</string>
+    <string name="onboarding_welcome_desc">Телефон і Mac нарешті працюють як одне ціле.</string>
+    <string name="onboarding_feature_clipboard">Синхронізуйте буфер обміну між телефоном і Mac</string>
+    <string name="onboarding_feature_files">Переглядайте й передавайте файли та фото без хмари</string>
+    <string name="onboarding_feature_notifications">Сповіщення з телефона на Mac</string>
+    <string name="onboarding_feature_more">…і багато іншого</string>
+    <string name="onboarding_connect_title">Як це працює</string>
+    <string name="onboarding_connect_desc">Що варто знати:</string>
+    <string name="onboarding_how_wifi">Телефон і Mac мають бути в одній мережі Wi-Fi</string>
+    <string name="onboarding_how_auto">Телефон знаходить Mac автоматично, без IP-адрес і налаштування</string>
+    <string name="onboarding_how_local">Інтернет не потрібен. Усе працює у вашій локальній мережі</string>
+    <string name="onboarding_how_privacy">Ваші дані не виходять за межі дому й не потрапляють у хмару</string>
+    <string name="onboarding_how_pairing">Пару створюєте один раз за QR-кодом, далі з’єднання автоматичне</string>
+    <string name="onboarding_permissions_title">Дозволи</string>
+    <string name="onboarding_permissions_desc">Кожен дозвіл вмикає одну функцію. Дані передаються напряму через локальну мережу й не потрапляють у хмару.</string>
+    <string name="onboarding_perm_notifications_desc">Сповіщення</string>
+    <string name="onboarding_perm_notifications_why">Перебіг передавання та запити на отримання файлів</string>
+    <string name="onboarding_perm_sms_desc">SMS-повідомлення</string>
+    <string name="onboarding_perm_sms_why">Читання й надсилання SMS із Mac</string>
+    <string name="onboarding_perm_photos_desc">Галерея фото</string>
+    <string name="onboarding_perm_photos_why">Перегляд і завантаження фото на Mac</string>
+    <string name="onboarding_perm_contacts_desc">Контакти</string>
+    <string name="onboarding_perm_contacts_why">Імена контактів замість номерів у повідомленнях</string>
+    <string name="onboarding_perm_files_desc">Файли</string>
+    <string name="onboarding_perm_files_why">Перегляд і передавання файлів телефона з Mac</string>
+    <string name="onboarding_perm_calls_desc">Виклики на Mac</string>
+    <string name="onboarding_perm_calls_short">Вхідні виклики на Mac із кнопками «Відповісти» й «Відхилити»</string>
+    <string name="onboarding_perm_overlay_desc">Показувати поверх додатків</string>
+    <string name="onboarding_perm_overlay_why">Запуск показу екрана з Mac, коли додаток працює у фоновому режимі</string>
+    <string name="onboarding_perm_notiflistener_desc">Сповіщення на Mac</string>
+    <string name="onboarding_perm_notiflistener_why">Показ сповіщень телефона на Mac</string>
+    <string name="onboarding_perm_essential_header">Обов’язкові</string>
+    <string name="onboarding_perm_optional_header">Додаткові</string>
+    <string name="onboarding_feature_mirror">Показуйте екран телефона на Mac і навпаки</string>
+    <string name="onboarding_perm_granted_short">Надано</string>
+    <string name="onboarding_next">Далі</string>
+
+    <!-- Main screen -->
+    <string name="not_connected">Не під’єднано</string>
+    <string name="connecting">Під’єднання…</string>
+    <string name="send_to_mac">Надіслати на Mac</string>
+    <string name="disconnect">Від’єднатися</string>
+    <string name="reconnect">Під’єднатися знову</string>
+
+    <!-- Quick actions -->
+    <string name="action_send_file">Надіслати файл</string>
+    <string name="action_send_photo">Надіслати фото</string>
+    <string name="action_send_clipboard">Надіслати буфер обміну</string>
+    <string name="clipboard_empty">Буфер обміну порожній</string>
+
+    <!-- Home quick action tiles (short labels for a 4-up row) -->
+
+    <!-- Activity -->
+    <string name="no_activity">Передавань ще не було</string>
+    <string name="activity_sent">Надіслано на Mac</string>
+    <string name="activity_clipboard_text">Текст із буфера обміну</string>
+    <string name="activity_received">Отримано з Mac</string>
+
+    <!-- Permissions -->
+
+    <!-- Send confirmation -->
+    <string name="send_confirm_title">Готово до надсилання</string>
+    <string name="send_confirm_button">Надіслати</string>
+    <string name="send_confirm_cancel">Скасувати</string>
+    <string name="send_confirm_size">Розмір: %s</string>
+
+    <!-- Transfer progress -->
+    <string name="notification_running_background">Працює у фоновому режимі</string>
+    <string name="notification_title_file_sent">Файл надіслано</string>
+    <string name="notification_title_file_error">Помилка надсилання</string>
+    <string name="notification_title_receive_error">Помилка отримання</string>
+    <string name="notification_title_file_received">Файл отримано</string>
+    <string name="notification_title_file_rejected">Файл відхилено</string>
+    <string name="notification_title_receiving">Отримання файлу з «%s»</string>
+    <string name="notification_title_sending">Надсилання на «%s»</string>
+    <string name="notification_accept_file">«%s» хоче надіслати вам файл</string>
+    <string name="notification_accept_file_detail">%1$s (%2$s)</string>
+    <plurals name="notification_accept_files">
+        <item quantity="one">«%1$s» хоче надіслати вам %2$d файл</item>
+        <item quantity="few">«%1$s» хоче надіслати вам %2$d файли</item>
+        <item quantity="many">«%1$s» хоче надіслати вам %2$d файлів</item>
+        <item quantity="other">«%1$s» хоче надіслати вам %2$d файлу</item>
+    </plurals>
+    <plurals name="files_count">
+        <item quantity="one">%1$d файл</item>
+        <item quantity="few">%1$d файли</item>
+        <item quantity="many">%1$d файлів</item>
+        <item quantity="other">%1$d файлу</item>
+    </plurals>
+    <string name="notification_title_files_rejected">Файли відхилено</string>
+    <string name="notification_batch_file_position">%1$s (%2$d із %3$d)</string>
+    <string name="notification_accept">Прийняти</string>
+    <string name="notification_reject">Відхилити</string>
+    <string name="transfer_offer_timeout">Mac не відповів. Передавання скасовано</string>
+    <string name="transfer_cancel">Скасувати передавання</string>
+
+    <!-- Feedback -->
+    <string name="sent_to_mac">Надіслано на Mac</string>
+    <string name="share_sending">Надсилання на Mac через AirBridge…</string>
+
+    <!-- Share sheet -->
+    <string name="share_sheet_title">Надіслати через AirBridge</string>
+    <string name="share_sheet_devices">Пристрої</string>
+    <string name="share_sheet_connected">Під’єднано</string>
+    <string name="share_sheet_offline">Не в мережі</string>
+    <string name="share_sheet_no_devices">Немає спарених пристроїв</string>
+    <string name="share_sheet_no_devices_desc">Спочатку відкрийте AirBridge і створіть пару з Mac.</string>
+    <string name="share_sheet_send">Надіслати</string>
+    <plurals name="share_sheet_text_preview">
+        <item quantity="one">Текст, %1$d символ</item>
+        <item quantity="few">Текст, %1$d символи</item>
+        <item quantity="many">Текст, %1$d символів</item>
+        <item quantity="other">Текст, %1$d символу</item>
+    </plurals>
+    <plurals name="share_sheet_multiple_files">
+        <item quantity="one">%1$d файл</item>
+        <item quantity="few">%1$d файли</item>
+        <item quantity="many">%1$d файлів</item>
+        <item quantity="other">%1$d файлу</item>
+    </plurals>
+
+    <!-- Navigation -->
+    <string name="nav_home">Головна</string>
+    <string name="nav_mac_files">Файли</string>
+    <string name="page_mac_files">Файли з Mac</string>
+    <string name="mac_files_permission_needed">Надайте доступ до файлів на Mac</string>
+    <string name="mac_files_root">Mac</string>
+    <string name="mac_files_empty_folder">Ця папка порожня</string>
+    <string name="mac_files_download_failed">Не вдалося завантажити. Торкніться, щоб повторити.</string>
+    <string name="nav_screen_sharing">Екран</string>
+    <string name="page_screen_sharing">Спільний екран</string>
+    <string name="nav_settings">Налаштування</string>
+    <string name="nav_about">Про додаток</string>
+    <string name="nav_back">Назад</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Вигляд</string>
+    <string name="settings_theme_system">Система</string>
+    <string name="settings_theme_light">Світла</string>
+    <string name="settings_theme_dark">Темна</string>
+    <string name="settings_dynamic_color">Динамічні кольори</string>
+    <string name="settings_dynamic_color_off">Чорно-білі</string>
+    <string name="settings_color_style_system">Система</string>
+    <string name="settings_color_style_tonal">Тональний</string>
+    <string name="settings_color_style_vibrant">Яскравий</string>
+    <string name="settings_color_style_fidelity">Точний</string>
+    <string name="settings_color_intensity">Стиль кольорів</string>
+    <string name="settings_connection">З’єднання</string>
+    <string name="settings_auto_connect">Під’єднуватися автоматично</string>
+    <string name="settings_auto_connect_desc">Автоматично шукати Mac після запуску додатка</string>
+
+    <!-- Headphone handoff -->
+    <string name="settings_headphones">Навушники</string>
+    <string name="settings_headphone_handoff">Перемикання навушників</string>
+    <string name="settings_headphone_handoff_desc">Перемикайте вибрані навушники Bluetooth між телефоном і Mac одним дотиком</string>
+    <string name="settings_headphone_device">Навушники</string>
+    <string name="settings_headphone_device_none">Не вибрано</string>
+    <string name="settings_headphone_permission">Щоб керувати навушниками, потрібен дозвіл «Пристрої поблизу»</string>
+    <string name="settings_headphone_auto">Пропонувати перемикання</string>
+    <string name="settings_headphone_auto_desc">Запитувати, перш ніж перемкнути навушники на пристрій, який починає відтворення</string>
+    <string name="headphone_takeover_failed">Не вдалося перемкнути навушники. Переконайтеся, що вони ввімкнені та спарені з обома пристроями.</string>
+    <string name="headphone_prompt_title">Навушники</string>
+    <string name="headphone_prompt_text_phone">Перемкнути навушники на цей телефон?</string>
+    <string name="headphone_prompt_action">Перемкнути</string>
+    <string name="channel_service_name">Фонова служба</string>
+    <string name="channel_service_desc">Підтримує роботу AirBridge у фоновому режимі</string>
+    <string name="channel_files_name">Передавання файлів</string>
+    <string name="channel_files_desc">Сповіщення про надсилання й отримання файлів</string>
+    <string name="channel_headphone_name">Перемикання навушників</string>
+    <string name="channel_headphone_desc">Сповіщення про автоматичне перемикання навушників</string>
+    <string name="settings_download_folder">Папка для завантажень</string>
+    <string name="settings_download_folder_desc">Отримані файли зберігатимуться тут</string>
+    <string name="settings_download_folder_unsupported">Цю папку не можна використати. Виберіть папку в пам’яті телефона або на карті пам’яті.</string>
+
+    <!-- About -->
+    <string name="about_description">З’єднайте телефон Android із Mac. Синхронізуйте буфер обміну й передавайте файли в локальній мережі, без хмари.</string>
+    <string name="about_created_by">Керівник проєкту</string>
+    <string name="about_author">Marcin Baszewski</string>
+    <string name="about_role_manager">Менеджер проєкту</string>
+    <string name="about_role_foreman">Бригадир</string>
+    <string name="about_role_engineer">Програміст</string>
+    <string name="about_role_intern">Стажер</string>
+    <string name="about_source_code">Вихідний код на GitHub</string>
+    <string name="about_report_issue">Повідомити про проблему</string>
+    <string name="about_row_title">Про AirBridge</string>
+    <string name="about_open_source">AirBridge має відкритий код</string>
+    <string name="about_license">Ліцензія MIT</string>
+    <!-- Pairing -->
+    <string name="pairing_scan_title">Сканувати QR-код</string>
+    <string name="pairing_scan_desc">Відкрийте AirBridge на Mac і клацніть «Створити пару»</string>
+    <string name="pairing_camera_required">Щоб сканувати QR-коди, потрібен дозвіл на доступ до камери.</string>
+    <string name="pairing_skip">Пропустити</string>
+    <string name="pairing_no_devices">Немає спарених пристроїв</string>
+    <string name="pairing_add_mac">Створити пару з Mac</string>
+    <string name="pairing_add_new_mac">Створити пару з новим Mac</string>
+    <string name="pairing_remove">Вилучити</string>
+    <string name="pairing_remove_confirm">Вилучити пару з «%s»?</string>
+    <string name="pairing_paired_on">Спарено %s</string>
+    <string name="pairing_connected">Під’єднано</string>
+    <string name="pairing_in_progress">Створення пари…</string>
+    <string name="pairing_in_progress_desc">Під’єднання до Mac</string>
+    <string name="pairing_success_title">Спарено</string>
+    <string name="pairing_success_desc">Під’єднано до «%s»</string>
+    <string name="pairing_success_continue">Продовжити</string>
+    <string name="pairing_failed_title">Не вдалося створити пару</string>
+    <string name="pairing_scan_again">Сканувати знову</string>
+    <string name="pairing_close">Закрити</string>
+    <string name="pairing_failed_mac_outdated">Цей QR-код створено в старішій версії AirBridge. Оновіть AirBridge на Mac, а потім зіскануйте новий код.</string>
+    <string name="pairing_failed_no_key">Не вдалося створити ключ безпеки для цього телефона. Перезапустіть телефон і спробуйте ще раз.</string>
+    <string name="pairing_failed_unreachable">Не вдалося з’єднатися з Mac. Перевірте, чи обидва пристрої в одній мережі Wi-Fi і чи відкрито AirBridge на Mac.</string>
+    <string name="pairing_failed_rejected">Mac не прийняв цей QR-код. Відкрийте на Mac новий код і зіскануйте його.</string>
+    <string name="pairing_failed_not_verified">Не вдалося підтвердити справжність Mac, тому створення пари зупинено. Відкрийте на Mac новий код і зіскануйте його.</string>
+    <string name="repair_needed_no_pin">Після оновлення безпеки потрібно знову створити пару з «%s». Відкрийте AirBridge на Mac і зіскануйте QR-код.</string>
+    <string name="repair_needed_cert_changed">Сертифікат безпеки комп’ютера «%s» змінився. AirBridge не під’єднається, доки ви знову не створите пару, зісканувавши QR-код на Mac.</string>
+    <string name="repair_action_scan">Створити пару знову</string>
+    <string name="notification_ring_title">AirBridge дзвонить</string>
+    <string name="notification_ring_text">Торкніться «Зупинити», щоб вимкнути звук</string>
+    <string name="notification_ring_stop">Зупинити</string>
+    <string name="screen_sharing_show_mac">Показати екран Mac</string>
+    <string name="screen_sharing_show_mac_desc">Перегляд головного екрана Mac і керування ним.</string>
+    <string name="screen_sharing_second_display">Телефон як другий дисплей</string>
+    <string name="screen_sharing_second_display_desc">Додатковий робочий стіл за розміром екрана телефона.</string>
+    <string name="screen_sharing_connect_first">Під’єднайтеся до Mac, щоб показувати його екран.</string>
+    <string name="screen_sharing_trackpad">Трекпед</string>
+    <string name="screen_sharing_keyboard">Клавіатура</string>
+    <string name="mirror_notification_channel">Спільний екран</string>
+    <string name="mirror_notification_text">Екран телефона показано на Mac</string>
+    <string name="update_version_mismatch">На Mac AirBridge версії %1$s. Оновіть обидва додатки, щоб вони були сумісні.</string>
+    <string name="home_disconnect_confirm">Від’єднатися від «%1$s»?</string>
+    <string name="home_monitor_title">Стан Mac</string>
+    <string name="home_monitor_disk">Диск</string>
+
+    <!-- Statistics -->
+    <string name="stats_sent_row">Надіслано</string>
+    <string name="stats_received_row">Отримано</string>
+    <!-- Update check -->
+    <string name="update_check">Перевірити наявність оновлень</string>
+    <string name="update_unavailable">Тимчасово недоступно</string>
+    <string name="update_checking">Перевірка…</string>
+    <string name="update_up_to_date">У вас найновіша версія</string>
+    <string name="update_installed_version">Установлена версія: %1$s</string>
+    <string name="update_failed">Не вдалося перевірити наявність оновлень</string>
+    <string name="update_available_title">Доступне оновлення: %1$s</string>
+    <string name="update_published">Випущено %1$s</string>
+    <string name="update_whats_new">Що нового</string>
+    <string name="update_download_install">Завантажити й установити</string>
+    <string name="update_downloading">Завантаження… %1$d%%</string>
+    <string name="update_verify_failed">Завантажений файл не пройшов перевірку</string>
+
+    <!-- Diagnostics -->
+    <string name="settings_diagnostics">Діагностика</string>
+    <string name="settings_export_diagnostics">Експортувати діагностичний звіт</string>
+    <string name="settings_export_diagnostics_desc">Створює текстовий файл із версією додатка, відомостями про пристрій, станом з’єднання та останніми записами журналу. Нічого не надсилається без вашої дії.</string>
+    <string name="settings_export_diagnostics_failed">Не вдалося створити діагностичний звіт</string>
+    <string name="home_section_activity">Активність</string>
+    <string name="activity_downloading">Завантаження з Mac, %1$d%%</string>
+    <plurals name="activity_file_count">
+        <item quantity="one">%d файл</item>
+        <item quantity="few">%d файли</item>
+        <item quantity="many">%d файлів</item>
+        <item quantity="other">%d файлу</item>
+    </plurals>
+    <string name="quick_file">Файл</string>
+    <string name="quick_photo">Фото</string>
+    <string name="quick_scan">Сканувати документ</string>
+    <string name="quick_clipboard">Буфер обміну</string>
+    <string name="quick_mac_screen">Екран Mac</string>
+    <string name="mac_screen_needs_permission">Дозвольте запис екрана в AirBridge на Mac</string>
+    <string name="mac_screen_needs_relaunch">Перезапустіть AirBridge на Mac, щоб показати його екран</string>
+    <string name="mac_screen_hevc_unsupported">Цей телефон не може відтворити зображення у форматі HEVC. Вимкніть HEVC для цього режиму в AirBridge на Mac.</string>
+    <string name="mac_screen_video_unsupported">Цей телефон не може відтворити зображення з Mac</string>
+    <string name="clipboard_copied">Скопійовано в буфер обміну</string>
+    <string name="home_section_headphones">Навушники</string>
+    <string name="headphones_on_mac">Відтворення на Mac</string>
+    <string name="headphones_moving">Перемикання…</string>
+    <string name="headphones_moved">Перемкнуто на цей телефон</string>
+    <string name="headphones_switch_here">Перемкнути сюди</string>
+    <string name="time_ago_now">щойно</string>
+    <plurals name="time_ago_minutes">
+        <item quantity="one">%d хвилину тому</item>
+        <item quantity="few">%d хвилини тому</item>
+        <item quantity="many">%d хвилин тому</item>
+        <item quantity="other">%d хвилини тому</item>
+    </plurals>
+    <plurals name="time_ago_hours">
+        <item quantity="one">%d годину тому</item>
+        <item quantity="few">%d години тому</item>
+        <item quantity="many">%d годин тому</item>
+        <item quantity="other">%d години тому</item>
+    </plurals>
+    <plurals name="time_ago_days">
+        <item quantity="one">%d день тому</item>
+        <item quantity="few">%d дні тому</item>
+        <item quantity="many">%d днів тому</item>
+        <item quantity="other">%d дня тому</item>
+    </plurals>
+    <string name="settings_hide_diagnostics">Сховати діагностику</string>
+    <string name="settings_hide_diagnostics_desc">Вилучає цей розділ із налаштувань. Щоб повернути його, сім разів торкніться номера версії в розділі «Про додаток».</string>
+    <string name="diagnostics_unlocked">Діагностику ввімкнено в налаштуваннях</string>
+    <string name="diagnostics_already_unlocked">Діагностику вже ввімкнено</string>
+    <plurals name="diagnostics_taps_to_go">
+        <item quantity="one">Ще %d дотик</item>
+        <item quantity="few">Ще %d дотики</item>
+        <item quantity="many">Ще %d дотиків</item>
+        <item quantity="other">Ще %d дотику</item>
+    </plurals>
+    <string name="headphones_connected_mac">Під’єднано до Mac</string>
+    <string name="pairing_status_paired">Спарено</string>
+    <string name="repair_needed_unpaired">Цей телефон вилучено зі спарених пристроїв на «%s». Створіть пару знову, зісканувавши QR-код на Mac.</string>
+    <string name="share_open_on_mac">Відкрити на Mac</string>
+    <string name="share_opening_on_mac">Відкривання на Mac…</string>
+    <string name="capture_scan_name">Скан %1$s</string>
+    <string name="capture_photo_name">Фото %1$s</string>
+    <string name="capture_prompt_scan">Зіскануйте документ для Mac</string>
+    <string name="capture_prompt_photo">Зробіть фото для Mac</string>
+    <string name="capture_prompt_text">Торкніться, щоб відкрити</string>
+    <string name="widget_description">Буфер обміну, файл, фото, скан або екран Mac одним дотиком</string>
+    <string name="widget_mac_not_connected">Не під’єднано до Mac</string>
+    <string name="widget_clipboard_label">Надіслати буфер обміну</string>
+    <string name="widget_clipboard_description">Надсилає буфер обміну на Mac одним дотиком</string>
+    <string name="widget_quick_actions_label">Швидкі дії</string>
+    <string name="widget_toolbar_label">Панель швидких дій</string>
+    <string name="widget_toolbar_description">Швидкі дії в одному рядку</string>
+    <string name="shortcut_clipboard_short">Буфер обміну</string>
+    <string name="shortcut_file_short">Файл</string>
+    <string name="shortcut_photo_short">Фото</string>
+    <string name="shortcut_mac_screen_short">Екран Mac</string>
+    <string name="shortcut_disabled">Цей ярлик більше недоступний</string>
+    <string name="share_shortcut_long">Надіслати на «%1$s»</string>
+    <string name="widget_settings_title">Налаштування віджета</string>
+    <string name="widget_settings_colors">Кольори</string>
+    <string name="widget_colors_wallpaper">Зі шпалер</string>
+    <string name="widget_colors_monochrome">Монохромні</string>
+    <string name="widget_settings_theme">Тема</string>
+    <string name="widget_settings_shape">Форма кнопок</string>
+    <string name="widget_settings_shape_random">Випадкова форма для кожної кнопки, торкніться ще раз, щоб змінити</string>
+    <string name="widget_settings_shape_option">Форма %1$d із %2$d</string>
+    <string name="widget_settings_transparency">Прозорість фону: %1$d%%</string>
+    <string name="widget_settings_done">Готово</string>
+    <string name="home_send_title">Надіслати на Mac</string>
+    <string name="home_send_scan">Сканувати</string>
+    <string name="home_monitor_cpu_long">Процесор</string>
+    <string name="home_monitor_ram_long">Пам’ять</string>
+    <string name="transfer_to_mac">Надсилання на Mac</string>
+    <string name="transfer_from_mac">Отримання з Mac</string>
+    <string name="transfer_bytes_of">%1$s із %2$s</string>
+    <string name="transfer_eta">ще близько %1$s</string>
+    <string name="home_power_charging">заряджання</string>
+    <string name="home_power_adapter">від мережі</string>
+    <string name="home_power_battery">від акумулятора</string>
+    <string name="home_power_joiner">, %1$s</string>
+    <string name="mac_files_action_open">Відкрити</string>
+    <string name="mac_files_action_upload_here">Надіслати файл сюди</string>
+    <string name="mac_files_action_preview">Перегляд</string>
+    <string name="mac_files_action_download">Завантажити</string>
+    <string name="mac_files_action_share">Надіслати</string>
+    <string name="mac_files_action_save">Зберегти в «Завантаження»</string>
+    <string name="mac_files_viewer_close">Закрити перегляд</string>
+    <string name="mac_files_retry">Спробувати ще раз</string>
+    <string name="mac_files_share_failed">Не вдалося отримати файл із Mac</string>
+    <string name="mac_files_options">Опції</string>
+    <string name="settings_storage_internal">Внутрішня пам’ять</string>
+    <string name="settings_permissions">Дозволи</string>
+    <string name="settings_permissions_all">Усі обов’язкові дозволи надано</string>
+    <plurals name="settings_permissions_missing">
+        <item quantity="one">Бракує %1$d обов’язкового дозволу</item>
+        <item quantity="few">Бракує %1$d обов’язкових дозволів</item>
+        <item quantity="many">Бракує %1$d обов’язкових дозволів</item>
+        <item quantity="other">Бракує %1$d обов’язкового дозволу</item>
+    </plurals>
+</resources>

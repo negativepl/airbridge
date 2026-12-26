@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBox
@@ -90,6 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.airbridge.R
 import com.airbridge.files.StorageAccess
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -104,6 +106,9 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.clip
+
+/** Labels in the option rows shrink rather than lose their last letters. */
+private val OptionLabelSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp)
 
 @Composable
 fun SettingsScreen(
@@ -292,6 +297,9 @@ private fun SettingsContent(
                                             checkedContainerColor = MaterialTheme.colorScheme.primary,
                                             checkedContentColor = MaterialTheme.colorScheme.onPrimary
                                         ),
+                                        // The stock 24 dp leaves no room for longer words, such as
+                                        // "Système", beside the icon.
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
                                         interactionSource = interaction,
                                         modifier = Modifier
                                             .weight(1f)
@@ -300,7 +308,7 @@ private fun SettingsContent(
                                     ) {
                                         Icon(themeIcon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
                                         Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                                        Text(label, maxLines = 1)
+                                        Text(label, maxLines = 1, autoSize = OptionLabelSize)
                                     }
                                 },
                                 menuContent = { menu ->
@@ -406,7 +414,7 @@ private fun SettingsContent(
                                                     .animateWidth(interaction)
                                                     .semantics { role = Role.RadioButton }
                                             ) {
-                                                Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                                                Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge, autoSize = OptionLabelSize)
                                             }
                                         },
                                         menuContent = { menu ->

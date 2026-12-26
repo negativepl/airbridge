@@ -152,7 +152,7 @@
     <string name="settings_headphone_handoff_desc">Ausgewählte Bluetooth-Kopfhörer per Fingertipp zwischen diesem Smartphone und dem Mac wechseln lassen</string>
     <string name="settings_headphone_device">Kopfhörer</string>
     <string name="settings_headphone_device_none">Nicht ausgewählt</string>
-    <string name="settings_headphone_permission">Zum Verwalten der Kopfhörer ist die Bluetooth-Berechtigung erforderlich</string>
+    <string name="settings_headphone_permission">Zum Verwalten der Kopfhörer ist die Berechtigung „Geräte in der Nähe“ erforderlich</string>
     <string name="settings_headphone_auto">Wechsel vorschlagen</string>
     <string name="settings_headphone_auto_desc">Nachfragen, bevor die Kopfhörer zu dem Gerät wechseln, das die Wiedergabe startet</string>
     <string name="headphone_takeover_failed">Kopfhörerwechsel fehlgeschlagen. Prüfe, ob die Kopfhörer eingeschaltet und mit beiden Geräten gekoppelt sind.</string>

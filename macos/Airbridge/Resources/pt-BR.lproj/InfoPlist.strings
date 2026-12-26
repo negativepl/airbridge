@@ -1,0 +1,6 @@
+/* Localized Info.plist strings — Portuguese (Brazil) */
+CFBundleDisplayName = "AirBridge";
+CFBundleName = "AirBridge";
+NSLocalNetworkUsageDescription = "O AirBridge precisa de acesso à rede local para encontrar os dispositivos emparelhados e se comunicar com eles por Wi-Fi.";
+NSBluetoothAlwaysUsageDescription = "O AirBridge usa o Bluetooth para alternar os fones de ouvido entre este Mac e o telefone com um clique.";
+NSScreenCaptureUsageDescription = "O AirBridge precisa da gravação de tela para mostrar a tela do Mac no telefone.";

@@ -1,0 +1,6 @@
+/* Localized Info.plist strings — Czech */
+CFBundleDisplayName = "AirBridge";
+CFBundleName = "AirBridge";
+NSLocalNetworkUsageDescription = "AirBridge potřebuje přístup k místní síti, aby mohl vyhledávat spárovaná zařízení a komunikovat s nimi přes Wi-Fi.";
+NSBluetoothAlwaysUsageDescription = "AirBridge používá Bluetooth k přepínání sluchátek mezi tímto Macem a telefonem jedním kliknutím.";
+NSScreenCaptureUsageDescription = "AirBridge potřebuje záznam obrazovky, aby mohl zobrazit obrazovku Macu na telefonu.";

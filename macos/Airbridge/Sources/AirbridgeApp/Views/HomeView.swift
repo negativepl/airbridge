@@ -509,7 +509,7 @@ struct HomeView: View {
     }
 
     private func formatSpeed(_ speed: Double) -> String {
-        speed > 1024 ? ByteCountFormatter.string(fromByteCount: Int64(speed), countStyle: .file) + "/s" : ""
+        speed > 1024 ? String(localized: "\(Self.bytes(Int64(speed)))/s", comment: "Transfer speed, such as 12 MB/s") : ""
     }
 
     private func formatEta(_ eta: Int) -> String {
@@ -536,6 +536,8 @@ private struct ActionButton: View {
                 Text(title)
                     .font(.callout)
                     .lineLimit(1)
+                    // Longer languages at the narrowest window.
+                    .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)

@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirBridge</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">AirBridge</string>
+    <string name="onboarding_welcome_desc">Telefon a Mac propojené jako nikdy předtím.</string>
+    <string name="onboarding_feature_clipboard">Synchronizujte schránku mezi telefonem a Macem</string>
+    <string name="onboarding_feature_files">Procházejte a přenášejte soubory a fotky bez cloudu</string>
+    <string name="onboarding_feature_notifications">Oznámení z telefonu na Macu</string>
+    <string name="onboarding_feature_more">…a mnoho dalšího</string>
+    <string name="onboarding_connect_title">Jak to funguje</string>
+    <string name="onboarding_connect_desc">Co je dobré vědět:</string>
+    <string name="onboarding_how_wifi">Telefon a Mac musí být ve stejné síti Wi-Fi</string>
+    <string name="onboarding_how_auto">Mac se najde automaticky, bez IP adres a nastavování</string>
+    <string name="onboarding_how_local">Internet není potřeba. Vše funguje přes místní síť</string>
+    <string name="onboarding_how_privacy">Vaše data zůstávají doma a nic neputuje do cloudu</string>
+    <string name="onboarding_how_pairing">Spárujete jednou QR kódem, potom se telefon připojuje sám</string>
+    <string name="onboarding_permissions_title">Oprávnění</string>
+    <string name="onboarding_permissions_desc">Každé oprávnění zapíná jednu funkci. Data se přenášejí přímo přes místní síť a nikdy se nedostanou do cloudu.</string>
+    <string name="onboarding_perm_notifications_desc">Oznámení</string>
+    <string name="onboarding_perm_notifications_why">Průběh přenosu a žádosti o přijetí souborů</string>
+    <string name="onboarding_perm_sms_desc">Zprávy SMS</string>
+    <string name="onboarding_perm_sms_why">Čtení a odesílání SMS z Macu</string>
+    <string name="onboarding_perm_photos_desc">Galerie fotek</string>
+    <string name="onboarding_perm_photos_why">Prohlížení a stahování fotek na Macu</string>
+    <string name="onboarding_perm_contacts_desc">Kontakty</string>
+    <string name="onboarding_perm_contacts_why">Jména kontaktů místo čísel ve zprávách</string>
+    <string name="onboarding_perm_files_desc">Soubory</string>
+    <string name="onboarding_perm_files_why">Procházení a přenos souborů telefonu z Macu</string>
+    <string name="onboarding_perm_calls_desc">Hovory na Macu</string>
+    <string name="onboarding_perm_calls_short">Příchozí hovory na Macu s možností přijmout nebo odmítnout</string>
+    <string name="onboarding_perm_overlay_desc">Zobrazení přes jiné aplikace</string>
+    <string name="onboarding_perm_overlay_why">Spuštění sdílení obrazovky z Macu, když aplikace běží na pozadí</string>
+    <string name="onboarding_perm_notiflistener_desc">Oznámení na Macu</string>
+    <string name="onboarding_perm_notiflistener_why">Oznámení z telefonu zobrazená na Macu</string>
+    <string name="onboarding_perm_essential_header">Povinná</string>
+    <string name="onboarding_perm_optional_header">Volitelná</string>
+    <string name="onboarding_feature_mirror">Zobrazte si obrazovku telefonu na Macu a naopak</string>
+    <string name="onboarding_perm_granted_short">Povoleno</string>
+    <string name="onboarding_next">Další</string>
+
+    <!-- Main screen -->
+    <string name="not_connected">Nepřipojeno</string>
+    <string name="connecting">Připojování…</string>
+    <string name="send_to_mac">Odeslat na Mac</string>
+    <string name="disconnect">Odpojit</string>
+    <string name="reconnect">Připojit znovu</string>
+
+    <!-- Quick actions -->
+    <string name="action_send_file">Odeslat soubor</string>
+    <string name="action_send_photo">Odeslat fotku</string>
+    <string name="action_send_clipboard">Odeslat schránku</string>
+    <string name="clipboard_empty">Schránka je prázdná</string>
+
+    <!-- Home quick action tiles (short labels for a 4-up row) -->
+
+    <!-- Activity -->
+    <string name="no_activity">Zatím žádné přenosy</string>
+    <string name="activity_sent">Odesláno na Mac</string>
+    <string name="activity_clipboard_text">Text ze schránky</string>
+    <string name="activity_received">Přijato z Macu</string>
+
+    <!-- Permissions -->
+
+    <!-- Send confirmation -->
+    <string name="send_confirm_title">Připraveno k odeslání</string>
+    <string name="send_confirm_button">Odeslat</string>
+    <string name="send_confirm_cancel">Zrušit</string>
+    <string name="send_confirm_size">Velikost: %s</string>
+
+    <!-- Transfer progress -->
+    <string name="notification_running_background">Běží na pozadí</string>
+    <string name="notification_title_file_sent">Soubor odeslán</string>
+    <string name="notification_title_file_error">Odeslání se nezdařilo</string>
+    <string name="notification_title_receive_error">Příjem se nezdařil</string>
+    <string name="notification_title_file_received">Soubor přijat</string>
+    <string name="notification_title_file_rejected">Soubor odmítnut</string>
+    <string name="notification_title_receiving">Příjem souboru ze zařízení %s</string>
+    <string name="notification_title_sending">Odesílání do zařízení %s</string>
+    <string name="notification_accept_file">%s vám chce poslat soubor</string>
+    <string name="notification_accept_file_detail">%1$s (%2$s)</string>
+    <plurals name="notification_accept_files">
+        <item quantity="one">%1$s vám chce poslat %2$d soubor</item>
+        <item quantity="few">%1$s vám chce poslat %2$d soubory</item>
+        <item quantity="many">%1$s vám chce poslat %2$d souboru</item>
+        <item quantity="other">%1$s vám chce poslat %2$d souborů</item>
+    </plurals>
+    <plurals name="files_count">
+        <item quantity="one">%1$d soubor</item>
+        <item quantity="few">%1$d soubory</item>
+        <item quantity="many">%1$d souboru</item>
+        <item quantity="other">%1$d souborů</item>
+    </plurals>
+    <string name="notification_title_files_rejected">Soubory odmítnuty</string>
+    <string name="notification_batch_file_position">%1$s (%2$d z %3$d)</string>
+    <string name="notification_accept">Přijmout</string>
+    <string name="notification_reject">Odmítnout</string>
+    <string name="transfer_offer_timeout">Mac neodpověděl. Přenos zrušen</string>
+    <string name="transfer_cancel">Zrušit přenos</string>
+
+    <!-- Feedback -->
+    <string name="sent_to_mac">Odesláno na Mac</string>
+    <string name="share_sending">Odesílání na Mac přes AirBridge…</string>
+
+    <!-- Share sheet -->
+    <string name="share_sheet_title">Sdílet přes AirBridge</string>
+    <string name="share_sheet_devices">Zařízení</string>
+    <string name="share_sheet_connected">Připojeno</string>
+    <string name="share_sheet_offline">Offline</string>
+    <string name="share_sheet_no_devices">Žádná spárovaná zařízení</string>
+    <string name="share_sheet_no_devices_desc">Nejprve spárujte Mac v aplikaci AirBridge.</string>
+    <string name="share_sheet_send">Odeslat</string>
+    <plurals name="share_sheet_text_preview">
+        <item quantity="one">Text, %1$d znak</item>
+        <item quantity="few">Text, %1$d znaky</item>
+        <item quantity="many">Text, %1$d znaku</item>
+        <item quantity="other">Text, %1$d znaků</item>
+    </plurals>
+    <plurals name="share_sheet_multiple_files">
+        <item quantity="one">%1$d soubor</item>
+        <item quantity="few">%1$d soubory</item>
+        <item quantity="many">%1$d souboru</item>
+        <item quantity="other">%1$d souborů</item>
+    </plurals>
+
+    <!-- Navigation -->
+    <string name="nav_home">Domů</string>
+    <string name="nav_mac_files">Soubory</string>
+    <string name="page_mac_files">Soubory z Macu</string>
+    <string name="mac_files_permission_needed">Povolte na Macu přístup k souborům</string>
+    <string name="mac_files_root">Mac</string>
+    <string name="mac_files_empty_folder">Tato složka je prázdná</string>
+    <string name="mac_files_download_failed">Stahování se nezdařilo. Klepnutím to zkusíte znovu.</string>
+    <string name="nav_screen_sharing">Obrazovka</string>
+    <string name="page_screen_sharing">Sdílení obrazovky</string>
+    <string name="nav_settings">Nastavení</string>
+    <string name="nav_about">O aplikaci</string>
+    <string name="nav_back">Zpět</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Vzhled</string>
+    <string name="settings_theme_system">Systémový</string>
+    <string name="settings_theme_light">Světlý</string>
+    <string name="settings_theme_dark">Tmavý</string>
+    <string name="settings_dynamic_color">Dynamické barvy</string>
+    <string name="settings_dynamic_color_off">Černobílé</string>
+    <string name="settings_color_style_system">Systémový</string>
+    <string name="settings_color_style_tonal">Tonální</string>
+    <string name="settings_color_style_vibrant">Živý</string>
+    <string name="settings_color_style_fidelity">Věrný</string>
+    <string name="settings_color_intensity">Styl barev</string>
+    <string name="settings_connection">Připojení</string>
+    <string name="settings_auto_connect">Připojovat automaticky</string>
+    <string name="settings_auto_connect_desc">Po spuštění aplikace automaticky vyhledat Mac</string>
+
+    <!-- Headphone handoff -->
+    <string name="settings_headphones">Sluchátka</string>
+    <string name="settings_headphone_handoff">Přepínání sluchátek</string>
+    <string name="settings_headphone_handoff_desc">Přepínejte vybraná sluchátka Bluetooth mezi tímto telefonem a Macem jedním klepnutím</string>
+    <string name="settings_headphone_device">Sluchátka</string>
+    <string name="settings_headphone_device_none">Nevybráno</string>
+    <string name="settings_headphone_permission">Ke správě sluchátek je potřeba oprávnění „Zařízení v okolí“</string>
+    <string name="settings_headphone_auto">Navrhovat přepnutí</string>
+    <string name="settings_headphone_auto_desc">Zeptat se před přepnutím sluchátek na zařízení, které začne přehrávat</string>
+    <string name="headphone_takeover_failed">Přepnutí sluchátek se nezdařilo. Zkontrolujte, zda jsou zapnutá a spárovaná s oběma zařízeními.</string>
+    <string name="headphone_prompt_title">Sluchátka</string>
+    <string name="headphone_prompt_text_phone">Přepnout sluchátka na tento telefon?</string>
+    <string name="headphone_prompt_action">Přepnout</string>
+    <string name="channel_service_name">Služba na pozadí</string>
+    <string name="channel_service_desc">Udržuje AirBridge spuštěný na pozadí</string>
+    <string name="channel_files_name">Přenosy souborů</string>
+    <string name="channel_files_desc">Oznámení o odesílání a příjmu souborů</string>
+    <string name="channel_headphone_name">Přepínání sluchátek</string>
+    <string name="channel_headphone_desc">Oznámení o automatickém přepínání sluchátek</string>
+    <string name="settings_download_folder">Složka pro stahování</string>
+    <string name="settings_download_folder_desc">Zde se budou ukládat přijaté soubory</string>
+    <string name="settings_download_folder_unsupported">Tuto složku nelze použít. Vyberte složku v úložišti telefonu nebo na paměťové kartě.</string>
+
+    <!-- About -->
+    <string name="about_description">Propojte telefon Android s Macem. Synchronizujte schránku a přenášejte soubory přes místní síť, bez cloudu.</string>
+    <string name="about_created_by">Vedoucí projektu</string>
+    <string name="about_author">Marcin Baszewski</string>
+    <string name="about_role_manager">Projektový manažer</string>
+    <string name="about_role_foreman">Předák</string>
+    <string name="about_role_engineer">Programátor</string>
+    <string name="about_role_intern">Stážista</string>
+    <string name="about_source_code">Zdrojový kód na GitHubu</string>
+    <string name="about_report_issue">Nahlásit problém</string>
+    <string name="about_row_title">O aplikaci AirBridge</string>
+    <string name="about_open_source">AirBridge je open source</string>
+    <string name="about_license">Licence MIT</string>
+    <!-- Pairing -->
+    <string name="pairing_scan_title">Naskenovat QR kód</string>
+    <string name="pairing_scan_desc">Otevřete AirBridge na Macu a klikněte na „Spárovat zařízení“</string>
+    <string name="pairing_camera_required">Ke skenování QR kódů je potřeba oprávnění k fotoaparátu.</string>
+    <string name="pairing_skip">Přeskočit</string>
+    <string name="pairing_no_devices">Žádná spárovaná zařízení</string>
+    <string name="pairing_add_mac">Spárovat s Macem</string>
+    <string name="pairing_add_new_mac">Spárovat s novým Macem</string>
+    <string name="pairing_remove">Odebrat</string>
+    <string name="pairing_remove_confirm">Odebrat spárované zařízení %s?</string>
+    <string name="pairing_paired_on">Spárováno %s</string>
+    <string name="pairing_connected">Připojeno</string>
+    <string name="pairing_in_progress">Párování…</string>
+    <string name="pairing_in_progress_desc">Připojování k Macu</string>
+    <string name="pairing_success_title">Spárováno</string>
+    <string name="pairing_success_desc">Připojeno k zařízení %s</string>
+    <string name="pairing_success_continue">Pokračovat</string>
+    <string name="pairing_failed_title">Spárování se nezdařilo</string>
+    <string name="pairing_scan_again">Naskenovat znovu</string>
+    <string name="pairing_close">Zavřít</string>
+    <string name="pairing_failed_mac_outdated">Tento QR kód pochází ze starší verze AirBridge. Aktualizujte AirBridge na Macu a pak naskenujte nový kód.</string>
+    <string name="pairing_failed_no_key">Bezpečnostní klíč pro tento telefon se nepodařilo vytvořit. Restartujte telefon a zkuste to znovu.</string>
+    <string name="pairing_failed_unreachable">K Macu se nepodařilo připojit. Zkontrolujte, zda jsou obě zařízení ve stejné síti Wi-Fi a zda je na Macu otevřená aplikace AirBridge.</string>
+    <string name="pairing_failed_rejected">Mac tento QR kód nepřijal. Zobrazte na Macu nový kód a naskenujte ho.</string>
+    <string name="pairing_failed_not_verified">Totožnost Macu se nepodařilo ověřit, proto bylo párování zastaveno. Zobrazte na Macu nový kód a naskenujte ho.</string>
+    <string name="repair_needed_no_pin">Zařízení %s je po aktualizaci zabezpečení potřeba znovu spárovat. Otevřete AirBridge na Macu a naskenujte QR kód.</string>
+    <string name="repair_needed_cert_changed">Bezpečnostní certifikát zařízení %s se změnil. AirBridge se nepřipojí, dokud zařízení znovu nespárujete naskenováním QR kódu na Macu.</string>
+    <string name="repair_action_scan">Spárovat znovu</string>
+    <string name="notification_ring_title">AirBridge vyzvání</string>
+    <string name="notification_ring_text">Vyzvánění ztišíte klepnutím na „Zastavit“</string>
+    <string name="notification_ring_stop">Zastavit</string>
+    <string name="screen_sharing_show_mac">Zobrazit obrazovku Macu</string>
+    <string name="screen_sharing_show_mac_desc">Zobrazení a ovládání hlavní obrazovky Macu.</string>
+    <string name="screen_sharing_second_display">Telefon jako druhý monitor</string>
+    <string name="screen_sharing_second_display_desc">Další plocha přizpůsobená obrazovce telefonu.</string>
+    <string name="screen_sharing_connect_first">Připojte se k Macu, abyste mohli sdílet jeho obrazovku.</string>
+    <string name="screen_sharing_trackpad">Trackpad</string>
+    <string name="screen_sharing_keyboard">Klávesnice</string>
+    <string name="mirror_notification_channel">Sdílení obrazovky</string>
+    <string name="mirror_notification_text">Obrazovka telefonu se zobrazuje na Macu</string>
+    <string name="update_version_mismatch">Na Macu je AirBridge %1$s. Aktualizujte obě aplikace, aby zůstaly kompatibilní.</string>
+    <string name="home_disconnect_confirm">Odpojit se od zařízení %1$s?</string>
+    <string name="home_monitor_title">Vytížení Macu</string>
+    <string name="home_monitor_disk">Disk</string>
+
+    <!-- Statistics -->
+    <string name="stats_sent_row">Odesláno</string>
+    <string name="stats_received_row">Přijato</string>
+    <!-- Update check -->
+    <string name="update_check">Vyhledat aktualizace</string>
+    <string name="update_unavailable">Dočasně nedostupné</string>
+    <string name="update_checking">Kontrola…</string>
+    <string name="update_up_to_date">Máte nejnovější verzi</string>
+    <string name="update_installed_version">Nainstalovaná verze: %1$s</string>
+    <string name="update_failed">Aktualizace se nepodařilo vyhledat</string>
+    <string name="update_available_title">Dostupná aktualizace: %1$s</string>
+    <string name="update_published">Vydáno: %1$s</string>
+    <string name="update_whats_new">Novinky</string>
+    <string name="update_download_install">Stáhnout a nainstalovat</string>
+    <string name="update_downloading">Stahování… %1$d %%</string>
+    <string name="update_verify_failed">Stažený soubor neprošel ověřením</string>
+
+    <!-- Diagnostics -->
+    <string name="settings_diagnostics">Diagnostika</string>
+    <string name="settings_export_diagnostics">Exportovat diagnostickou zprávu</string>
+    <string name="settings_export_diagnostics_desc">Vytvoří textový soubor s verzí aplikace, informacemi o zařízení, stavem připojení a posledními záznamy protokolu. Bez vašeho pokynu se nic neodesílá.</string>
+    <string name="settings_export_diagnostics_failed">Diagnostickou zprávu se nepodařilo vytvořit</string>
+    <string name="home_section_activity">Aktivita</string>
+    <string name="activity_downloading">Stahování z Macu, %1$d %%</string>
+    <plurals name="activity_file_count">
+        <item quantity="one">%d soubor</item>
+        <item quantity="few">%d soubory</item>
+        <item quantity="many">%d souboru</item>
+        <item quantity="other">%d souborů</item>
+    </plurals>
+    <string name="quick_file">Soubor</string>
+    <string name="quick_photo">Fotka</string>
+    <string name="quick_scan">Naskenovat dokument</string>
+    <string name="quick_clipboard">Schránka</string>
+    <string name="quick_mac_screen">Obrazovka Macu</string>
+    <string name="mac_screen_needs_permission">Povolte Záznam obrazovky v aplikaci AirBridge na Macu</string>
+    <string name="mac_screen_needs_relaunch">Chcete-li zobrazit obrazovku Macu, spusťte na něm AirBridge znovu</string>
+    <string name="mac_screen_hevc_unsupported">Tento telefon nemůže přehrát obraz v HEVC. Vypněte HEVC pro tento režim v aplikaci AirBridge na Macu.</string>
+    <string name="mac_screen_video_unsupported">Tento telefon nemůže přehrát obraz z Macu</string>
+    <string name="clipboard_copied">Zkopírováno do schránky</string>
+    <string name="home_section_headphones">Sluchátka</string>
+    <string name="headphones_on_mac">Přehrávání na Macu</string>
+    <string name="headphones_moving">Přepínání…</string>
+    <string name="headphones_moved">Přepnuto na tento telefon</string>
+    <string name="headphones_switch_here">Přepnout sem</string>
+    <string name="time_ago_now">právě teď</string>
+    <plurals name="time_ago_minutes">
+        <item quantity="one">před %d minutou</item>
+        <item quantity="few">před %d minutami</item>
+        <item quantity="many">před %d minuty</item>
+        <item quantity="other">před %d minutami</item>
+    </plurals>
+    <plurals name="time_ago_hours">
+        <item quantity="one">před %d hodinou</item>
+        <item quantity="few">před %d hodinami</item>
+        <item quantity="many">před %d hodiny</item>
+        <item quantity="other">před %d hodinami</item>
+    </plurals>
+    <plurals name="time_ago_days">
+        <item quantity="one">před %d dnem</item>
+        <item quantity="few">před %d dny</item>
+        <item quantity="many">před %d dne</item>
+        <item quantity="other">před %d dny</item>
+    </plurals>
+    <string name="settings_hide_diagnostics">Skrýt diagnostiku</string>
+    <string name="settings_hide_diagnostics_desc">Odebere tuto část z Nastavení. Znovu ji zobrazíte, když v části O aplikaci sedmkrát klepnete na číslo verze.</string>
+    <string name="diagnostics_unlocked">Diagnostika zapnuta v Nastavení</string>
+    <string name="diagnostics_already_unlocked">Diagnostika je už zapnutá</string>
+    <plurals name="diagnostics_taps_to_go">
+        <item quantity="one">Zbývá %d klepnutí</item>
+        <item quantity="few">Zbývají %d klepnutí</item>
+        <item quantity="many">Zbývá %d klepnutí</item>
+        <item quantity="other">Zbývá %d klepnutí</item>
+    </plurals>
+    <string name="headphones_connected_mac">Připojeno k Macu</string>
+    <string name="pairing_status_paired">Spárováno</string>
+    <string name="repair_needed_unpaired">Zařízení %s odebralo tento telefon ze spárovaných zařízení. Spárujte je znovu naskenováním QR kódu na Macu.</string>
+    <string name="share_open_on_mac">Otevřít na Macu</string>
+    <string name="share_opening_on_mac">Otevírání na Macu…</string>
+    <string name="capture_scan_name">Sken %1$s</string>
+    <string name="capture_photo_name">Fotka %1$s</string>
+    <string name="capture_prompt_scan">Naskenujte dokument pro Mac</string>
+    <string name="capture_prompt_photo">Pořiďte fotku pro Mac</string>
+    <string name="capture_prompt_text">Klepnutím otevřete</string>
+    <string name="widget_description">Schránka, soubor, fotka, sken nebo obrazovka Macu jedním klepnutím</string>
+    <string name="widget_mac_not_connected">Nepřipojeno k Macu</string>
+    <string name="widget_clipboard_label">Odeslat schránku</string>
+    <string name="widget_clipboard_description">Odešle schránku na Mac jedním klepnutím</string>
+    <string name="widget_quick_actions_label">Rychlé akce</string>
+    <string name="widget_toolbar_label">Panel rychlých akcí</string>
+    <string name="widget_toolbar_description">Rychlé akce v jedné řadě</string>
+    <string name="shortcut_clipboard_short">Schránka</string>
+    <string name="shortcut_file_short">Soubor</string>
+    <string name="shortcut_photo_short">Fotka</string>
+    <string name="shortcut_mac_screen_short">Obrazovka Macu</string>
+    <string name="shortcut_disabled">Tato zkratka už není k dispozici</string>
+    <string name="share_shortcut_long">Odeslat do zařízení %1$s</string>
+    <string name="widget_settings_title">Nastavení widgetu</string>
+    <string name="widget_settings_colors">Barvy</string>
+    <string name="widget_colors_wallpaper">Podle tapety</string>
+    <string name="widget_colors_monochrome">Monochromatické</string>
+    <string name="widget_settings_theme">Motiv</string>
+    <string name="widget_settings_shape">Tvar tlačítek</string>
+    <string name="widget_settings_shape_random">Náhodný tvar pro každé tlačítko, dalším klepnutím vylosujete nový</string>
+    <string name="widget_settings_shape_option">Tvar %1$d z %2$d</string>
+    <string name="widget_settings_transparency">Průhlednost pozadí: %1$d %%</string>
+    <string name="widget_settings_done">Hotovo</string>
+    <string name="home_send_title">Odeslat na Mac</string>
+    <string name="home_send_scan">Skenovat</string>
+    <string name="home_monitor_cpu_long">Procesor</string>
+    <string name="home_monitor_ram_long">Paměť</string>
+    <string name="transfer_to_mac">Odesílání na Mac</string>
+    <string name="transfer_from_mac">Příjem z Macu</string>
+    <string name="transfer_bytes_of">%1$s z %2$s</string>
+    <string name="transfer_eta">zbývá asi %1$s</string>
+    <string name="home_power_charging">nabíjí se</string>
+    <string name="home_power_adapter">napájení ze sítě</string>
+    <string name="home_power_battery">napájení z baterie</string>
+    <string name="home_power_joiner">, %1$s</string>
+    <string name="mac_files_action_open">Otevřít</string>
+    <string name="mac_files_action_upload_here">Nahrát sem soubor</string>
+    <string name="mac_files_action_preview">Náhled</string>
+    <string name="mac_files_action_download">Stáhnout</string>
+    <string name="mac_files_action_share">Sdílet</string>
+    <string name="mac_files_action_save">Uložit do stažených</string>
+    <string name="mac_files_viewer_close">Zavřít náhled</string>
+    <string name="mac_files_retry">Zkusit znovu</string>
+    <string name="mac_files_share_failed">Soubor se nepodařilo stáhnout z Macu</string>
+    <string name="mac_files_options">Možnosti</string>
+    <string name="settings_storage_internal">Interní úložiště</string>
+    <string name="settings_permissions">Oprávnění</string>
+    <string name="settings_permissions_all">Všechna povinná oprávnění jsou povolená</string>
+    <plurals name="settings_permissions_missing">
+        <item quantity="one">Chybí %1$d povinné oprávnění</item>
+        <item quantity="few">Chybí %1$d povinná oprávnění</item>
+        <item quantity="many">Chybí %1$d povinného oprávnění</item>
+        <item quantity="other">Chybí %1$d povinných oprávnění</item>
+    </plurals>
+</resources>

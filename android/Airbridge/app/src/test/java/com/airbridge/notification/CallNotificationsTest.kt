@@ -26,6 +26,19 @@ class CallNotificationsTest {
     @Test fun germanActions() =
         assertEquals(1 to 0, CallNotifications.matchCallActions(listOf("Ablehnen", "Annehmen")))
 
+    @Test fun actionsInOtherLanguages() {
+        for (titles in listOf(
+            listOf("Refuser", "Répondre"), listOf("Rechazar", "Responder"), listOf("Rifiuta", "Rispondi"),
+            listOf("Recusar", "Atender"), listOf("Відхилити", "Відповісти"), listOf("Odmítnout", "Přijmout"),
+        )) assertEquals(titles.toString(), 1 to 0, CallNotifications.matchCallActions(titles))
+    }
+
+    @Test fun messageButtonsAreNotAnswerOrDecline() {
+        assertEquals(2 to 1, CallNotifications.matchCallActions(listOf("Responder con un mensaje", "Rechazar", "Responder")))
+        assertEquals(null to 1, CallNotifications.matchCallActions(listOf("Répondre par SMS", "Refuser l’appel")))
+        assertEquals(null to null, CallNotifications.matchCallActions(listOf("Відповісти повідомленням", "Odmítnout se zprávou")))
+    }
+
     @Test fun ongoingCallActions() =
         assertEquals(null to null, CallNotifications.matchCallActions(listOf("Speaker", "Hang up")))
 }

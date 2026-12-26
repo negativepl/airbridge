@@ -313,13 +313,38 @@ object CallNotifications {
             else -> false
         }
 
-    private val answerWords = listOf("answer", "accept", "odbierz", "odebrać", "odebrac", "annehmen", "beantworten")
-    private val declineWords = listOf("decline", "reject", "dismiss", "odrzuć", "odrzuc", "ablehnen", "abweisen")
+    private val answerWords = listOf(
+        "answer", "accept", "odbierz", "odebrać", "odebrac", "annehmen", "beantworten",
+        "répondre", "accepter", "décrocher",
+        "contestar", "responder", "aceptar",
+        "rispondi", "accetta",
+        "atender", "aceitar",
+        "відповісти", "прийняти",
+        "přijmout", "zvednout",
+    )
+    private val declineWords = listOf(
+        "decline", "reject", "dismiss", "odrzuć", "odrzuc", "ablehnen", "abweisen",
+        "refuser", "rejeter",
+        "rechazar", "declinar",
+        "rifiuta", "respingi",
+        "recusar", "rejeitar",
+        "відхилити", "відмовити",
+        "odmítnout", "zamítnout",
+    )
+
+    /** Parts of the titles of buttons that answer or decline with a text message. */
+    private val messageWords = listOf(
+        "sms", "messag", "mensa", "nachricht", "wiadomo", "повідомлен", "zpráv",
+    )
 
     /** Indexes of the Answer and Decline actions among the notification's action titles. */
     internal fun matchCallActions(titles: List<String>): Pair<Int?, Int?> {
-        fun find(words: List<String>) = titles.indexOfFirst { t -> words.any { t.trim().lowercase().startsWith(it) } }
-            .takeIf { it >= 0 }
+        val names = titles.map { it.trim().lowercase() }
+        // The exact title first. "Reply with a message" starts with the word for
+        // Answer in several languages, so such a button never matches by its start.
+        fun find(words: List<String>) = names.indexOfFirst { it in words }.takeIf { it >= 0 }
+            ?: names.indexOfFirst { name -> words.any(name::startsWith) && messageWords.none { it in name } }
+                .takeIf { it >= 0 }
         return find(answerWords) to find(declineWords)
     }
 }

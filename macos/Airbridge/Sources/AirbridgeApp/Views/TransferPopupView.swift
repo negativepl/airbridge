@@ -1288,9 +1288,7 @@ struct TransferPopupView: View {
     // MARK: - Helpers
 
     private func formatBytes(_ size: Int64) -> String {
-        if size > 1024 * 1024 { return String(format: "%.1f MB", Double(size) / (1024.0 * 1024.0)) }
-        if size > 1024 { return String(format: "%.0f KB", Double(size) / 1024.0) }
-        return "\(size) B"
+        ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 }
 

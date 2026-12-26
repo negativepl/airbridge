@@ -17,6 +17,12 @@
 		<string>pl</string>
 		<string>en</string>
 		<string>de</string>
+		<string>fr</string>
+		<string>es</string>
+		<string>it</string>
+		<string>pt-BR</string>
+		<string>uk</string>
+		<string>cs</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>AirBridge</string>

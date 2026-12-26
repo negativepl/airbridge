@@ -152,7 +152,7 @@
     <string name="settings_headphone_handoff_desc">Move the selected Bluetooth headphones between this phone and the Mac with one tap</string>
     <string name="settings_headphone_device">Headphones</string>
     <string name="settings_headphone_device_none">Not selected</string>
-    <string name="settings_headphone_permission">Bluetooth permission is required to manage headphones</string>
+    <string name="settings_headphone_permission">The “Nearby devices” permission is required to manage headphones</string>
     <string name="settings_headphone_auto">Suggest switching</string>
     <string name="settings_headphone_auto_desc">Ask before moving the headphones to the device that starts playing</string>
     <string name="headphone_takeover_failed">Headphone handoff failed. Make sure the headphones are on and paired with both devices.</string>

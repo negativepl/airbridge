@@ -1,0 +1,6 @@
+/* Localized Info.plist strings — Ukrainian */
+CFBundleDisplayName = "AirBridge";
+CFBundleName = "AirBridge";
+NSLocalNetworkUsageDescription = "AirBridge потребує доступу до локальної мережі, щоб знаходити спарені пристрої через Wi-Fi та обмінюватися з ними даними.";
+NSBluetoothAlwaysUsageDescription = "AirBridge використовує Bluetooth, щоб одним клацанням перемикати навушники між цим Mac і телефоном.";
+NSScreenCaptureUsageDescription = "AirBridge потребує доступу до запису екрана, щоб показувати екран Mac на телефоні.";

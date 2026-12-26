@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirBridge</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">AirBridge</string>
+    <string name="onboarding_welcome_desc">Tu teléfono y tu Mac, por fin conectados.</string>
+    <string name="onboarding_feature_clipboard">Sincroniza el portapapeles entre el teléfono y el Mac</string>
+    <string name="onboarding_feature_files">Explora y transfiere archivos y fotos, sin usar la nube</string>
+    <string name="onboarding_feature_notifications">Las notificaciones del teléfono en el Mac</string>
+    <string name="onboarding_feature_more">…y mucho más</string>
+    <string name="onboarding_connect_title">Cómo funciona</string>
+    <string name="onboarding_connect_desc">Algunas cosas que conviene saber:</string>
+    <string name="onboarding_how_wifi">El teléfono y el Mac deben estar en la misma red Wi-Fi</string>
+    <string name="onboarding_how_auto">El Mac se detecta automáticamente, sin direcciones IP ni configuración</string>
+    <string name="onboarding_how_local">No se necesita Internet. Todo funciona a través de la red local</string>
+    <string name="onboarding_how_privacy">Tus datos no salen de casa ni pasan por la nube</string>
+    <string name="onboarding_how_pairing">Vincula una vez con un código QR y la conexión será automática</string>
+    <string name="onboarding_permissions_title">Permisos</string>
+    <string name="onboarding_permissions_desc">Cada permiso activa una función. Los datos se transfieren directamente por la red local y nunca llegan a la nube.</string>
+    <string name="onboarding_perm_notifications_desc">Notificaciones</string>
+    <string name="onboarding_perm_notifications_why">Progreso de las transferencias y solicitudes de archivos</string>
+    <string name="onboarding_perm_sms_desc">Mensajes SMS</string>
+    <string name="onboarding_perm_sms_why">Leer y enviar SMS desde el Mac</string>
+    <string name="onboarding_perm_photos_desc">Galería de fotos</string>
+    <string name="onboarding_perm_photos_why">Ver y descargar fotos en el Mac</string>
+    <string name="onboarding_perm_contacts_desc">Contactos</string>
+    <string name="onboarding_perm_contacts_why">Nombres de contactos en lugar de números en los mensajes</string>
+    <string name="onboarding_perm_files_desc">Archivos</string>
+    <string name="onboarding_perm_files_why">Explorar y transferir los archivos del teléfono desde el Mac</string>
+    <string name="onboarding_perm_calls_desc">Llamadas en el Mac</string>
+    <string name="onboarding_perm_calls_short">Contestar o rechazar las llamadas entrantes en el Mac</string>
+    <string name="onboarding_perm_overlay_desc">Mostrar sobre otras aplicaciones</string>
+    <string name="onboarding_perm_overlay_why">Empezar a compartir la pantalla desde el Mac con la app en segundo plano</string>
+    <string name="onboarding_perm_notiflistener_desc">Notificaciones en el Mac</string>
+    <string name="onboarding_perm_notiflistener_why">Ver las notificaciones del teléfono en el Mac</string>
+    <string name="onboarding_perm_essential_header">Necesarios</string>
+    <string name="onboarding_perm_optional_header">Opcionales</string>
+    <string name="onboarding_feature_mirror">Muestra la pantalla del teléfono en el Mac y viceversa</string>
+    <string name="onboarding_perm_granted_short">Permitido</string>
+    <string name="onboarding_next">Siguiente</string>
+
+    <!-- Main screen -->
+    <string name="not_connected">Sin conexión</string>
+    <string name="connecting">Conectando…</string>
+    <string name="send_to_mac">Enviar al Mac</string>
+    <string name="disconnect">Desconectar</string>
+    <string name="reconnect">Volver a conectar</string>
+
+    <!-- Quick actions -->
+    <string name="action_send_file">Enviar archivo</string>
+    <string name="action_send_photo">Enviar foto</string>
+    <string name="action_send_clipboard">Enviar portapapeles</string>
+    <string name="clipboard_empty">El portapapeles está vacío</string>
+
+    <!-- Home quick action tiles (short labels for a 4-up row) -->
+
+    <!-- Activity -->
+    <string name="no_activity">Aún no hay transferencias</string>
+    <string name="activity_sent">Enviado al Mac</string>
+    <string name="activity_clipboard_text">Texto del portapapeles</string>
+    <string name="activity_received">Recibido del Mac</string>
+
+    <!-- Permissions -->
+
+    <!-- Send confirmation -->
+    <string name="send_confirm_title">Listo para enviar</string>
+    <string name="send_confirm_button">Enviar</string>
+    <string name="send_confirm_cancel">Cancelar</string>
+    <string name="send_confirm_size">Tamaño: %s</string>
+
+    <!-- Transfer progress -->
+    <string name="notification_running_background">Activo en segundo plano</string>
+    <string name="notification_title_file_sent">Archivo enviado</string>
+    <string name="notification_title_file_error">Error al enviar</string>
+    <string name="notification_title_receive_error">Error al recibir</string>
+    <string name="notification_title_file_received">Archivo recibido</string>
+    <string name="notification_title_file_rejected">Archivo rechazado</string>
+    <string name="notification_title_receiving">Recibiendo archivo de %s</string>
+    <string name="notification_title_sending">Enviando a %s</string>
+    <string name="notification_accept_file">%s quiere enviarte un archivo</string>
+    <string name="notification_accept_file_detail">%1$s (%2$s)</string>
+    <plurals name="notification_accept_files">
+        <item quantity="one">%1$s quiere enviarte %2$d archivo</item>
+        <item quantity="many">%1$s quiere enviarte %2$d de archivos</item>
+        <item quantity="other">%1$s quiere enviarte %2$d archivos</item>
+    </plurals>
+    <plurals name="files_count">
+        <item quantity="one">%1$d archivo</item>
+        <item quantity="many">%1$d de archivos</item>
+        <item quantity="other">%1$d archivos</item>
+    </plurals>
+    <string name="notification_title_files_rejected">Archivos rechazados</string>
+    <string name="notification_batch_file_position">%1$s (%2$d de %3$d)</string>
+    <string name="notification_accept">Aceptar</string>
+    <string name="notification_reject">Rechazar</string>
+    <string name="transfer_offer_timeout">El Mac no ha respondido. Transferencia cancelada</string>
+    <string name="transfer_cancel">Cancelar transferencia</string>
+
+    <!-- Feedback -->
+    <string name="sent_to_mac">Enviado al Mac</string>
+    <string name="share_sending">Enviando al Mac con AirBridge…</string>
+
+    <!-- Share sheet -->
+    <string name="share_sheet_title">Compartir con AirBridge</string>
+    <string name="share_sheet_devices">Dispositivos</string>
+    <string name="share_sheet_connected">Conectado</string>
+    <string name="share_sheet_offline">Sin conexión</string>
+    <string name="share_sheet_no_devices">No hay dispositivos vinculados</string>
+    <string name="share_sheet_no_devices_desc">Primero vincula un Mac en la app AirBridge.</string>
+    <string name="share_sheet_send">Enviar</string>
+    <plurals name="share_sheet_text_preview">
+        <item quantity="one">Texto, %1$d carácter</item>
+        <item quantity="many">Texto, %1$d de caracteres</item>
+        <item quantity="other">Texto, %1$d caracteres</item>
+    </plurals>
+    <plurals name="share_sheet_multiple_files">
+        <item quantity="one">%1$d archivo</item>
+        <item quantity="many">%1$d de archivos</item>
+        <item quantity="other">%1$d archivos</item>
+    </plurals>
+
+    <!-- Navigation -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_mac_files">Archivos</string>
+    <string name="page_mac_files">Archivos del Mac</string>
+    <string name="mac_files_permission_needed">Permite el acceso a los archivos en el Mac</string>
+    <string name="mac_files_root">Mac</string>
+    <string name="mac_files_empty_folder">Esta carpeta está vacía</string>
+    <string name="mac_files_download_failed">Error al descargar. Toca para reintentar.</string>
+    <string name="nav_screen_sharing">Pantalla</string>
+    <string name="page_screen_sharing">Compartir pantalla</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="nav_about">Acerca de</string>
+    <string name="nav_back">Atrás</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Apariencia</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_dark">Oscuro</string>
+    <string name="settings_dynamic_color">Color dinámico</string>
+    <string name="settings_dynamic_color_off">Blanco y negro</string>
+    <string name="settings_color_style_system">Sistema</string>
+    <string name="settings_color_style_tonal">Tonal</string>
+    <string name="settings_color_style_vibrant">Vívido</string>
+    <string name="settings_color_style_fidelity">Fiel</string>
+    <string name="settings_color_intensity">Estilo de color</string>
+    <string name="settings_connection">Conexión</string>
+    <string name="settings_auto_connect">Conectar automáticamente</string>
+    <string name="settings_auto_connect_desc">Buscar el Mac automáticamente al abrir la app</string>
+
+    <!-- Headphone handoff -->
+    <string name="settings_headphones">Auriculares</string>
+    <string name="settings_headphone_handoff">Cambio de auriculares</string>
+    <string name="settings_headphone_handoff_desc">Pasa los auriculares Bluetooth seleccionados de este teléfono al Mac y viceversa con un toque</string>
+    <string name="settings_headphone_device">Auriculares</string>
+    <string name="settings_headphone_device_none">Ninguno</string>
+    <string name="settings_headphone_permission">Se necesita el permiso “Dispositivos cercanos” para gestionar los auriculares</string>
+    <string name="settings_headphone_auto">Sugerir el cambio</string>
+    <string name="settings_headphone_auto_desc">Preguntar antes de pasar los auriculares al dispositivo que empieza a reproducir</string>
+    <string name="headphone_takeover_failed">No se ha podido cambiar de dispositivo. Comprueba que los auriculares estén encendidos y vinculados con ambos dispositivos.</string>
+    <string name="headphone_prompt_title">Auriculares</string>
+    <string name="headphone_prompt_text_phone">¿Cambiar a este teléfono?</string>
+    <string name="headphone_prompt_action">Cambiar</string>
+    <string name="channel_service_name">Servicio en segundo plano</string>
+    <string name="channel_service_desc">Mantiene AirBridge activo en segundo plano</string>
+    <string name="channel_files_name">Transferencias de archivos</string>
+    <string name="channel_files_desc">Notificaciones sobre el envío y la recepción de archivos</string>
+    <string name="channel_headphone_name">Cambio de auriculares</string>
+    <string name="channel_headphone_desc">Notificaciones sobre el cambio automático de auriculares</string>
+    <string name="settings_download_folder">Carpeta de descargas</string>
+    <string name="settings_download_folder_desc">Los archivos recibidos se guardarán aquí</string>
+    <string name="settings_download_folder_unsupported">No se puede usar esta carpeta. Elige una del almacenamiento del teléfono o de su tarjeta de memoria.</string>
+
+    <!-- About -->
+    <string name="about_description">Conecta tu teléfono Android con tu Mac. Sincroniza el portapapeles y transfiere archivos por la red local, sin usar la nube.</string>
+    <string name="about_created_by">Responsable del proyecto</string>
+    <string name="about_author">Marcin Baszewski</string>
+    <string name="about_role_manager">Coordinador del proyecto</string>
+    <string name="about_role_foreman">Capataz</string>
+    <string name="about_role_engineer">Ingeniero de software</string>
+    <string name="about_role_intern">Becario</string>
+    <string name="about_source_code">Código fuente en GitHub</string>
+    <string name="about_report_issue">Informar de un problema</string>
+    <string name="about_row_title">Acerca de AirBridge</string>
+    <string name="about_open_source">AirBridge es de código abierto</string>
+    <string name="about_license">Licencia MIT</string>
+    <!-- Pairing -->
+    <string name="pairing_scan_title">Escanear código QR</string>
+    <string name="pairing_scan_desc">Abre AirBridge en el Mac y haz clic en “Enlazar dispositivo”</string>
+    <string name="pairing_camera_required">Se necesita el permiso de cámara para escanear códigos QR.</string>
+    <string name="pairing_skip">Omitir</string>
+    <string name="pairing_no_devices">No hay dispositivos vinculados</string>
+    <string name="pairing_add_mac">Vincular un Mac</string>
+    <string name="pairing_add_new_mac">Vincular otro Mac</string>
+    <string name="pairing_remove">Quitar</string>
+    <string name="pairing_remove_confirm">¿Quitar la vinculación con %s?</string>
+    <string name="pairing_paired_on">Vinculado el %s</string>
+    <string name="pairing_connected">Conectado</string>
+    <string name="pairing_in_progress">Vinculando…</string>
+    <string name="pairing_in_progress_desc">Conectando al Mac</string>
+    <string name="pairing_success_title">Vinculado</string>
+    <string name="pairing_success_desc">Conectado a %s</string>
+    <string name="pairing_success_continue">Continuar</string>
+    <string name="pairing_failed_title">No se ha podido vincular</string>
+    <string name="pairing_scan_again">Volver a escanear</string>
+    <string name="pairing_close">Cerrar</string>
+    <string name="pairing_failed_mac_outdated">Este código QR procede de una versión anterior de AirBridge. Actualiza AirBridge en el Mac y escanea un código nuevo.</string>
+    <string name="pairing_failed_no_key">No se ha podido crear la clave de seguridad de este teléfono. Reinicia el teléfono e inténtalo de nuevo.</string>
+    <string name="pairing_failed_unreachable">No se ha podido contactar con el Mac. Comprueba que ambos dispositivos estén en la misma red Wi-Fi y que AirBridge esté abierto en el Mac.</string>
+    <string name="pairing_failed_rejected">El Mac no ha aceptado este código QR. Muestra un código nuevo en el Mac y escanéalo.</string>
+    <string name="pairing_failed_not_verified">No se ha podido confirmar la identidad del Mac, por lo que se ha detenido la vinculación. Muestra un código nuevo en el Mac y escanéalo.</string>
+    <string name="repair_needed_no_pin">Tras la actualización de seguridad, hay que volver a vincular %s. Abre AirBridge en el Mac y escanea el código QR.</string>
+    <string name="repair_needed_cert_changed">El certificado de seguridad de %s ha cambiado. AirBridge no se conectará hasta que repitas la vinculación escaneando el código QR en el Mac.</string>
+    <string name="repair_action_scan">Volver a vincular</string>
+    <string name="notification_ring_title">AirBridge está sonando</string>
+    <string name="notification_ring_text">Toca “Detener” para silenciar</string>
+    <string name="notification_ring_stop">Detener</string>
+    <string name="screen_sharing_show_mac">Mostrar la pantalla del Mac</string>
+    <string name="screen_sharing_show_mac_desc">Ver y controlar la pantalla principal del Mac.</string>
+    <string name="screen_sharing_second_display">Teléfono como segunda pantalla</string>
+    <string name="screen_sharing_second_display_desc">Un escritorio adicional adaptado a la pantalla del teléfono.</string>
+    <string name="screen_sharing_connect_first">Conéctate al Mac para compartir su pantalla.</string>
+    <string name="screen_sharing_trackpad">Trackpad</string>
+    <string name="screen_sharing_keyboard">Teclado</string>
+    <string name="mirror_notification_channel">Compartir pantalla</string>
+    <string name="mirror_notification_text">La pantalla del teléfono se muestra en el Mac</string>
+    <string name="update_version_mismatch">El Mac tiene AirBridge %1$s. Actualiza las dos apps para que sigan siendo compatibles.</string>
+    <string name="home_disconnect_confirm">¿Desconectar de %1$s?</string>
+    <string name="home_monitor_title">Recursos del Mac</string>
+    <string name="home_monitor_disk">Disco</string>
+
+    <!-- Statistics -->
+    <string name="stats_sent_row">Enviado</string>
+    <string name="stats_received_row">Recibido</string>
+    <!-- Update check -->
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_unavailable">No disponible temporalmente</string>
+    <string name="update_checking">Buscando…</string>
+    <string name="update_up_to_date">Tienes la última versión</string>
+    <string name="update_installed_version">Versión instalada: %1$s</string>
+    <string name="update_failed">No se han podido buscar actualizaciones</string>
+    <string name="update_available_title">Actualización disponible: %1$s</string>
+    <string name="update_published">Lanzamiento: %1$s</string>
+    <string name="update_whats_new">Novedades</string>
+    <string name="update_download_install">Descargar e instalar</string>
+    <string name="update_downloading">Descargando… %1$d %%</string>
+    <string name="update_verify_failed">No se ha podido verificar el archivo descargado</string>
+
+    <!-- Diagnostics -->
+    <string name="settings_diagnostics">Diagnóstico</string>
+    <string name="settings_export_diagnostics">Exportar informe de diagnóstico</string>
+    <string name="settings_export_diagnostics_desc">Crea un archivo de texto con la versión de la app, información del dispositivo, el estado de la conexión y los registros recientes. No se envía nada sin tu intervención.</string>
+    <string name="settings_export_diagnostics_failed">No se ha podido crear el informe de diagnóstico</string>
+    <string name="home_section_activity">Actividad</string>
+    <string name="activity_downloading">Descargando del Mac, %1$d %%</string>
+    <plurals name="activity_file_count">
+        <item quantity="one">%d archivo</item>
+        <item quantity="many">%d de archivos</item>
+        <item quantity="other">%d archivos</item>
+    </plurals>
+    <string name="quick_file">Archivo</string>
+    <string name="quick_photo">Foto</string>
+    <string name="quick_scan">Escanear documento</string>
+    <string name="quick_clipboard">Portapapeles</string>
+    <string name="quick_mac_screen">Pantalla del Mac</string>
+    <string name="mac_screen_needs_permission">Permite “Grabación de pantalla” en la app AirBridge del Mac</string>
+    <string name="mac_screen_needs_relaunch">Reinicia AirBridge en el Mac para mostrar su pantalla</string>
+    <string name="mac_screen_hevc_unsupported">Este teléfono no puede mostrar la imagen en HEVC. Desactiva HEVC para este modo en la app AirBridge del Mac.</string>
+    <string name="mac_screen_video_unsupported">Este teléfono no puede mostrar la imagen del Mac</string>
+    <string name="clipboard_copied">Copiado en el portapapeles</string>
+    <string name="home_section_headphones">Auriculares</string>
+    <string name="headphones_on_mac">Reproduciendo en el Mac</string>
+    <string name="headphones_moving">Cambiando…</string>
+    <string name="headphones_moved">Conectados a este teléfono</string>
+    <string name="headphones_switch_here">Cambiar a este teléfono</string>
+    <string name="time_ago_now">ahora mismo</string>
+    <plurals name="time_ago_minutes">
+        <item quantity="one">hace %d minuto</item>
+        <item quantity="many">hace %d de minutos</item>
+        <item quantity="other">hace %d minutos</item>
+    </plurals>
+    <plurals name="time_ago_hours">
+        <item quantity="one">hace %d hora</item>
+        <item quantity="many">hace %d de horas</item>
+        <item quantity="other">hace %d horas</item>
+    </plurals>
+    <plurals name="time_ago_days">
+        <item quantity="one">hace %d día</item>
+        <item quantity="many">hace %d de días</item>
+        <item quantity="other">hace %d días</item>
+    </plurals>
+    <string name="settings_hide_diagnostics">Ocultar diagnóstico</string>
+    <string name="settings_hide_diagnostics_desc">Quita esta sección de Ajustes. Para recuperarla, toca siete veces el número de versión en “Acerca de AirBridge”.</string>
+    <string name="diagnostics_unlocked">Diagnóstico activado en Ajustes</string>
+    <string name="diagnostics_already_unlocked">El diagnóstico ya está activado</string>
+    <plurals name="diagnostics_taps_to_go">
+        <item quantity="one">Falta %d toque</item>
+        <item quantity="many">Faltan %d de toques</item>
+        <item quantity="other">Faltan %d toques</item>
+    </plurals>
+    <string name="headphones_connected_mac">Conectados al Mac</string>
+    <string name="pairing_status_paired">Vinculado</string>
+    <string name="repair_needed_unpaired">%s ha quitado este teléfono de sus dispositivos vinculados. Para volver a vincularlo, escanea el código QR en el Mac.</string>
+    <string name="share_open_on_mac">Abrir en el Mac</string>
+    <string name="share_opening_on_mac">Abriendo en el Mac…</string>
+    <string name="capture_scan_name">Escaneo %1$s</string>
+    <string name="capture_photo_name">Foto %1$s</string>
+    <string name="capture_prompt_scan">Escanea un documento para el Mac</string>
+    <string name="capture_prompt_photo">Haz una foto para el Mac</string>
+    <string name="capture_prompt_text">Toca para abrir</string>
+    <string name="widget_description">El portapapeles, un archivo, una foto, un escaneo o la pantalla del Mac con un toque</string>
+    <string name="widget_mac_not_connected">Sin conexión con el Mac</string>
+    <string name="widget_clipboard_label">Enviar portapapeles</string>
+    <string name="widget_clipboard_description">Envía el portapapeles al Mac con un toque</string>
+    <string name="widget_quick_actions_label">Acciones rápidas</string>
+    <string name="widget_toolbar_label">Barra de acciones rápidas</string>
+    <string name="widget_toolbar_description">Las acciones rápidas en una fila</string>
+    <string name="shortcut_clipboard_short">Portapapeles</string>
+    <string name="shortcut_file_short">Archivo</string>
+    <string name="shortcut_photo_short">Foto</string>
+    <string name="shortcut_mac_screen_short">Pantalla del Mac</string>
+    <string name="shortcut_disabled">Este acceso directo ya no está disponible</string>
+    <string name="share_shortcut_long">Enviar a %1$s</string>
+    <string name="widget_settings_title">Ajustes del widget</string>
+    <string name="widget_settings_colors">Colores</string>
+    <string name="widget_colors_wallpaper">Fondo de pantalla</string>
+    <string name="widget_colors_monochrome">Monocromo</string>
+    <string name="widget_settings_theme">Tema</string>
+    <string name="widget_settings_shape">Forma de los botones</string>
+    <string name="widget_settings_shape_random">Forma aleatoria para cada botón, toca otra vez para cambiarla</string>
+    <string name="widget_settings_shape_option">Forma %1$d de %2$d</string>
+    <string name="widget_settings_transparency">Transparencia del fondo: %1$d %%</string>
+    <string name="widget_settings_done">Hecho</string>
+    <string name="home_send_title">Enviar al Mac</string>
+    <string name="home_send_scan">Escanear</string>
+    <string name="home_monitor_cpu_long">Procesador</string>
+    <string name="home_monitor_ram_long">Memoria</string>
+    <string name="transfer_to_mac">Enviando al Mac</string>
+    <string name="transfer_from_mac">Recibiendo del Mac</string>
+    <string name="transfer_bytes_of">%1$s de %2$s</string>
+    <string name="transfer_eta">termina en aprox. %1$s</string>
+    <string name="home_power_charging">cargando</string>
+    <string name="home_power_adapter">enchufado</string>
+    <string name="home_power_battery">con batería</string>
+    <string name="home_power_joiner">, %1$s</string>
+    <string name="mac_files_action_open">Abrir</string>
+    <string name="mac_files_action_upload_here">Subir un archivo aquí</string>
+    <string name="mac_files_action_preview">Vista previa</string>
+    <string name="mac_files_action_download">Descargar</string>
+    <string name="mac_files_action_share">Compartir</string>
+    <string name="mac_files_action_save">Guardar en Descargas</string>
+    <string name="mac_files_viewer_close">Cerrar vista previa</string>
+    <string name="mac_files_retry">Reintentar</string>
+    <string name="mac_files_share_failed">No se ha podido obtener el archivo del Mac</string>
+    <string name="mac_files_options">Opciones</string>
+    <string name="settings_storage_internal">Almacenamiento interno</string>
+    <string name="settings_permissions">Permisos</string>
+    <string name="settings_permissions_all">Todos los permisos necesarios concedidos</string>
+    <plurals name="settings_permissions_missing">
+        <item quantity="one">Falta %1$d permiso necesario</item>
+        <item quantity="many">Faltan %1$d de permisos necesarios</item>
+        <item quantity="other">Faltan %1$d permisos necesarios</item>
+    </plurals>
+</resources>
