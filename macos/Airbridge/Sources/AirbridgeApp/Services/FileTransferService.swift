@@ -21,6 +21,12 @@ final class FileTransferService: MessageHandler {
     private(set) var transferSpeed: Double = 0
     private(set) var transferEta: Int = 0
     private(set) var isWaitingForAccept: Bool = false
+    /// A folder is being packed before it is offered to the phone. Counts as
+    /// waiting too, so everything that leaves a wait alone leaves this alone.
+    private(set) var isPacking = false
+    /// Why something asked for outside the app could not be sent. A notice:
+    /// the island drops it when it closes.
+    private(set) var sendProblem: SendProblem?
     private(set) var isRejected: Bool = false
     /// A transfer ended abnormally (peer disconnected, timed out, or the
     /// upload stalled) — drives the island's transient failure state.
@@ -64,7 +70,10 @@ final class FileTransferService: MessageHandler {
         case single(URL, destinationDir: String?)
         /// Several files under one offer — only for phones that take batches.
         case batch([URL], destinationDir: String?)
+        /// Holds folders, which are packed when their turn comes.
+        case unpacked([URL])
     }
+    @ObservationIgnored private var packing: Task<Void, Never>?
     @ObservationIgnored private var sendQueue: [SendItem] = []
     /// Fired when an upload to the phone has landed, with the folder it went
     /// to (nil = the phone's default download folder). The Files browser
@@ -149,6 +158,7 @@ final class FileTransferService: MessageHandler {
     /// pending hide and cleanup no longer count.
     private func claimIsland() {
         islandClaim += 1
+        sendProblem = nil
         if isRejected || isFailed || fileTransferProgress >= 1 {
             isRejected = false
             isFailed = false
@@ -470,10 +480,76 @@ final class FileTransferService: MessageHandler {
         processQueue()
     }
 
+    /// Sends files as they are and every folder as one ZIP.
+    func sendPacked(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard connectionService?.isConnected == true else { return show(.notConnected) }
+        guard urls.contains(where: FolderArchive.isFolder) else { return sendFiles(urls) }
+        sendQueue.append(.unpacked(urls))
+        processQueue()
+    }
+
+    private func packFolders(among urls: [URL]) {
+        claimIsland()
+        fileTransferProgress = 0
+        isWaitingForAccept = true
+        isPacking = true
+        isReceivingFile = false
+        isAwaitingAcceptedTransfer = false
+        fileTransferFileName = urls.first(where: FolderArchive.isFolder)?.lastPathComponent ?? ""
+        TransferPopup.shared.show()
+
+        packing = Task {
+            var ready: [URL] = []
+            var problem: SendProblem?
+            for url in urls where problem == nil && !Task.isCancelled {
+                guard FolderArchive.isFolder(url) else { ready.append(url); continue }
+                fileTransferFileName = url.lastPathComponent
+                do {
+                    ready.append(try await FolderArchive.make(of: url))
+                } catch {
+                    problem = .notPacked(folder: url.lastPathComponent)
+                }
+            }
+            let cancelled = Task.isCancelled
+            // The phone may have gone while a large folder was being packed.
+            if problem == nil, connectionService?.isConnected != true { problem = .notConnected }
+
+            // Before the state is reset, so the island leaves showing it.
+            if cancelled { TransferPopup.shared.hide(delay: 0) }
+            packing = nil
+            isPacking = false
+            isWaitingForAccept = false
+            isSendingFromQueue = false
+            if cancelled || problem != nil {
+                FolderArchive.discard(ready)
+                if !hasIncomingOffer { fileTransferFileName = "" }
+                if !cancelled, let problem { show(problem) }
+                processQueue()
+            } else {
+                // Next in line, ahead of what was added in the meantime.
+                let later = sendQueue
+                sendQueue = []
+                sendFiles(ready)
+                sendQueue += later
+            }
+        }
+    }
+
+    private func show(_ problem: SendProblem) {
+        sendProblem = problem
+        TransferPopup.shared.show()
+        TransferPopup.shared.restartIdleAutoHide()
+    }
+
+    /// Called by the island when it closes.
+    func dismissSendProblem() { sendProblem = nil }
+
     /// Cancel a pending offer that's waiting for accept/reject.
     /// Triggers the same path as a rejection.
     func cancelPendingTransfer() {
         guard isWaitingForAccept else { return }
+        if let packing { return packing.cancel() }
         if let transferId = pendingOutgoingTransferId {
             // Tell the phone to drop its incoming-offer notification instead
             // of leaving it to sit there until its own 60s timeout.
@@ -496,7 +572,10 @@ final class FileTransferService: MessageHandler {
 
     /// The user disconnected the phone: files still waiting their turn would
     /// each wait a minute for an answer that cannot come.
-    func dropQueuedSends() { sendQueue.removeAll() }
+    func dropQueuedSends() {
+        sendQueue.removeAll()
+        packing?.cancel()
+    }
 
     private func processQueue() {
         guard !isSendingFromQueue, !sendQueue.isEmpty else { return }
@@ -506,6 +585,8 @@ final class FileTransferService: MessageHandler {
             sendSingleFile(url: url, destinationDir: destinationDir)
         case .batch(let urls, let destinationDir):
             sendBatch(urls: urls, destinationDir: destinationDir)
+        case .unpacked(let urls):
+            packFolders(among: urls)
         }
     }
 
@@ -637,7 +718,7 @@ final class FileTransferService: MessageHandler {
                 TransferPopup.shared.hide(delay: 2.0)
                 let claim = self.islandClaim
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
-                self.finishBatch(claim)
+                self.finishBatch(claim, urls: urls)
                 return
             }
 
@@ -702,12 +783,13 @@ final class FileTransferService: MessageHandler {
                 TransferPopup.shared.hide(delay: 2.0)
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
             }
-            self.finishBatch(claim)
+            self.finishBatch(claim, urls: urls)
         }
     }
 
     /// Resets the outgoing state after a batch and moves the queue on.
-    private func finishBatch(_ claim: Int) {
+    private func finishBatch(_ claim: Int, urls: [URL]) {
+        FolderArchive.discard(urls)
         clearResult(of: claim)
         batchCount = 0
         batchPosition = 0
@@ -853,6 +935,7 @@ final class FileTransferService: MessageHandler {
                 // across the dying popup.
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
                 self.clearResult(of: claim)
+                FolderArchive.discard([url])
                 self.isSendingFromQueue = false
                 self.processQueue()
                 return
@@ -926,6 +1009,7 @@ final class FileTransferService: MessageHandler {
             }
 
             self.clearResult(of: claim)
+            FolderArchive.discard([url])
             self.isSendingFromQueue = false
             self.processQueue()
         }
@@ -1360,6 +1444,13 @@ extension FileTransferService {
             fileTransferProgress = 0.64
         case _ where kind.hasPrefix("pull:"):
             TransferPopup.shared.show(preview: .clipboardFailed(ClipboardPullFailure(status: String(kind.dropFirst(5)))))
+        case "not-connected": show(.notConnected)
+        case "not-packed": show(.notPacked(folder: "Lisbon Weekend"))
+        case "packing":
+            TransferPopup.shared.show()
+            fileTransferFileName = "Lisbon Weekend"
+            isPacking = true
+            isWaitingForAccept = true
         case "waiting":
             TransferPopup.shared.show()
             fileTransferFileName = "Lisbon Weekend Final Cut 2026.mov"
@@ -1382,6 +1473,7 @@ extension FileTransferService {
             connectionService?.incomingCall = nil
             connectionService?.activeCall = nil
             pendingCapture = nil
+            isPacking = false
             isWaitingForAccept = false
             isReceivingFile = false
             batchCount = 0

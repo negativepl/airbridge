@@ -115,6 +115,7 @@ enum L10n {
     static var fetchClipboard: String { isPL ? "Pobierz schowek z telefonu" : "Get Clipboard from Phone" }
     static var clipboardSensitive: String { isPL ? "Treść ukryta" : "Hidden content" }
     static var clipboardPullFailed: String { isPL ? "Nie pobrano schowka" : "Clipboard not fetched" }
+    static var notSentToPhone: String { isPL ? "Nie wysłano na telefon" : "Not sent to the phone" }
     static var clipboardSection: String { isPL ? "Schowek" : "Clipboard" }
     static var clipboardSectionFooter: String {
         isPL ? "Tekst skopiowany na Macu trafia na telefon automatycznie. Tekst z telefonu pobierzesz skrótem, gdy telefon jest odblokowany."

@@ -3,6 +3,9 @@ import AppKit
 import Protocol
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Finder's "Send to Phone"; made with the services in `AirbridgeApp.init`.
+    @MainActor static var finderSend: FinderSendService?
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
@@ -29,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         PermissionCenter.shared.start()
+
+        FolderArchive.removeLeftovers()
+        Self.finderSend?.register()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -92,6 +98,7 @@ struct AirbridgeApp: App {
         sms.configure(connectionService: connection)
         notifications.configure(connectionService: connection)
         filesBrowser.configure(connectionService: connection, fileTransferService: fileTransfer)
+        AppDelegate.finderSend = FinderSendService(fileTransferService: fileTransfer) { [weak connection] in connection?.isConnected == true }
         TransferPopup.shared.configure(connectionService: connection, fileTransferService: fileTransfer, clipboardService: clipboard)
         #if DEBUG
         IslandDebugRecorder.simulate = { [weak fileTransfer] kind in fileTransfer?.debugSimulate(kind) }

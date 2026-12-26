@@ -23,6 +23,8 @@ enum TransferPopupState: Equatable {
     case clipboardReceived(preview: String, url: URL?)
     /// The phone's clipboard was asked for and could not be had.
     case clipboardFailed(ClipboardPullFailure)
+    /// Something could not be sent to the phone at all.
+    case notSent(SendProblem)
     /// A call is ringing on the phone: who is calling, and which of Answer /
     /// Decline the phone's call notification offers.
     case incomingCall(caller: String, canAnswer: Bool, canDecline: Bool)
@@ -40,14 +42,14 @@ enum TransferPopupState: Equatable {
     /// stays until closed: the user may be off fetching a file.
     var autoHides: Bool {
         switch self {
-        case .idle, .clipboardReceived, .clipboardFailed: return true
+        case .idle, .clipboardReceived, .clipboardFailed, .notSent: return true
         default: return false
         }
     }
 
     var filename: String {
         switch self {
-        case .idle, .headphonePrompt, .clipboardReceived, .clipboardFailed, .incomingCall, .callInProgress, .captureWaiting, .shelf:
+        case .idle, .headphonePrompt, .clipboardReceived, .clipboardFailed, .notSent, .incomingCall, .callInProgress, .captureWaiting, .shelf:
             return ""
         case .incoming(let f, _),
              .waiting(let f),

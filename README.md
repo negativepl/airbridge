@@ -111,6 +111,7 @@ On Macs with a notch, AirBridge uses the area around it as an island. Transfers 
 - **File shelf:** clicking the left side of the notch opens a shelf for files to send to the phone. Files can be dragged onto it.
 - **Clipboard history:** clicking the right side opens recent clipboard entries from both devices, marked with where each came from.
 - **Basket:** shaking a dragged file anywhere on screen opens a small basket that holds it for the shelf.
+- **Send to Phone in Finder:** right-clicking files or folders in Finder offers Send to Phone. Files go as they are, and each folder goes as one ZIP file.
 - **Quick Drop:** a global shortcut (`⌃⌥⌘A` by default) opens the shelf from anywhere, or a drop zone when the shelf is turned off.
 
 On Macs without a notch, the island appears at the top edge of the screen.

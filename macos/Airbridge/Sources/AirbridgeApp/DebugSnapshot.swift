@@ -27,6 +27,9 @@ enum DebugSnapshot {
     /// hidden, so it does not flash before the window is moved.
     static let isBackstage = DemoMode.isEnabled && !UserDefaults.standard.bool(forKey: "AirbridgeDemoFront")
 
+    /// Behind the desktop picture.
+    static let backstageLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+
     private static func goBackstage() {
         NSApp.setActivationPolicy(.prohibited)
         // Drawn in the colors of the window in use, though it never is.
@@ -38,7 +41,7 @@ enum DebugSnapshot {
         Task { @MainActor in
             while mainWindowEvenHidden() == nil { try? await Task.sleep(for: .milliseconds(20)) }
             for window in NSApp.windows where window.canBecomeMain {
-                window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+                window.level = backstageLevel
                 window.ignoresMouseEvents = true
                 window.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces]
             }

@@ -61,8 +61,12 @@ enum DemoStage {
             popup.showShelf(on: screen, tab: .files)
         case "sending": DebugSnapshot.islandDemo?()
         default:
-            guard let scenario = IslandPreview(rawValue: kind) else { stage.orderOut(nil); return }
-            popup.preview(scenario)
+            if let scenario = IslandPreview(rawValue: kind) {
+                popup.preview(scenario)
+            } else {
+                // The states with no preview in Settings: "island-packing", "island-not-connected".
+                IslandDebugRecorder.simulate?(kind)
+            }
         }
         if let panel = popup.debugPanel {
             stage.level = NSWindow.Level(rawValue: panel.level.rawValue - 1)
@@ -72,6 +76,9 @@ enum DemoStage {
         }
         popup.closeShelf()
         ShelfStore.shared.clear()
+        // A simulated state would stay for the next picture.
+        if IslandPreview(rawValue: kind) == nil { IslandDebugRecorder.simulate?("reset") }
+        popup.hide(delay: 0, force: true)
         try? await Task.sleep(for: .milliseconds(700))
     }
 
@@ -83,7 +90,7 @@ enum DemoStage {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.hasShadow = false
-        window.level = level
+        window.level = DebugSnapshot.isBackstage ? NSWindow.Level(rawValue: DebugSnapshot.backstageLevel.rawValue - 1) : level
         window.contentView = NSHostingView(rootView: content.frame(width: size.width, height: size.height).ignoresSafeArea())
         window.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height), display: true)
         window.orderFrontRegardless()

@@ -37,6 +37,26 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AirBridge needs access to your local network to discover and communicate with paired devices over Wi-Fi.</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Send to Phone</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>sendToPhone</string>
+			<key>NSPortName</key>
+			<string>AirBridge</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>AirBridge needs screen recording to show your Mac's screen on your phone (reverse mirroring).</string>
 </dict>

@@ -380,7 +380,7 @@ struct TransferPopupView: View {
             return CGSize(width: w, height: h * 0.90)
         case .headphonePrompt:
             return CGSize(width: w, height: h * 0.90)
-        case .clipboardReceived, .clipboardFailed:
+        case .clipboardReceived, .clipboardFailed, .notSent:
             return CGSize(width: w, height: h)
         case .incomingCall:
             return CGSize(width: w, height: h)
@@ -478,6 +478,9 @@ struct TransferPopupView: View {
         if let failure = clipboardService.pullFailure {
             return .clipboardFailed(failure)
         }
+        if let problem = fileTransferService.sendProblem {
+            return .notSent(problem)
+        }
         // Ask-first headphone prompt — below every transfer state (those
         // take priority over the question) but above idle.
         if connectionService.headphonePromptVisible {
@@ -498,7 +501,7 @@ struct TransferPopupView: View {
         if case .shelf = state, ClipboardHistory.shared.copyFlash { return .success }
         switch state {
         case .complete: return .success
-        case .rejected, .failed, .clipboardFailed: return .failure
+        case .rejected, .failed, .clipboardFailed, .notSent: return .failure
         default: return .none
         }
     }
@@ -564,6 +567,7 @@ struct TransferPopupView: View {
         case .captureWaiting: return 11
         case .shelf: return 12
         case .clipboardFailed: return 13
+        case .notSent: return 14
         }
     }
 
@@ -617,7 +621,9 @@ struct TransferPopupView: View {
         case .clipboardReceived(let preview, let url):
             clipboardReceivedView(preview: preview, url: url)
         case .clipboardFailed(let failure):
-            clipboardFailedView(failure)
+            noticeView(L10n.clipboardPullFailed, failure.message)
+        case .notSent(let problem):
+            noticeView(L10n.notSentToPhone, problem.message)
         case .incomingCall(let caller, let canAnswer, let canDecline):
             incomingCallView(caller: caller, canAnswer: canAnswer, canDecline: canDecline)
         case .callInProgress(let caller, let startedAt, let headphonesMoved):
@@ -770,7 +776,7 @@ struct TransferPopupView: View {
         #endif
         .onChange(of: state) { _, newState in
             switch newState {
-            case .rejected, .failed, .clipboardFailed:
+            case .rejected, .failed, .clipboardFailed, .notSent:
                 shakeTrigger += 1
             default: break
             }
@@ -1009,6 +1015,7 @@ struct TransferPopupView: View {
     private func transferLane(phase: TransferPhase, name: String, progress: Double, isReceiving: Bool) -> some View {
         let received = phase == .done && isReceiving && !isPreviewing ? fileTransferService.lastReceivedFileURL : nil
         let hasFile = received != nil || (phase == .done && isReceiving && isPreviewing)
+        let isPacking = phase == .waiting && fileTransferService.isPacking
         return islandRow {
             TransferRing(phase: phase, progress: progress, isReceiving: isReceiving)
         } texts: {
@@ -1022,7 +1029,7 @@ struct TransferPopupView: View {
                         .foregroundStyle(phase == .done ? .primary : .secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .id(phase)
+                        .id(LaneCaptionID(phase: phase, isPacking: isPacking))
                         .transition(captionTransition)
                 }
                 headline(received?.lastPathComponent ?? name)
@@ -1073,6 +1080,8 @@ struct TransferPopupView: View {
     /// One caption line for the lane; time left rides along while sending.
     private func laneCaption(_ phase: TransferPhase, isReceiving: Bool) -> String {
         switch phase {
+        case .waiting where fileTransferService.isPacking && !isPreviewing:
+            return L10n.isPL ? "Pakuję folder…" : "Packing the folder…"
         case .waiting:
             return L10n.isPL ? "Czekam na akceptację…" : "Waiting for acceptance…"
         case .moving:
@@ -1254,13 +1263,13 @@ struct TransferPopupView: View {
         .onTapGesture { dismissClipboardReceipt() }
     }
 
-    private func clipboardFailedView(_ failure: ClipboardPullFailure) -> some View {
+    private func noticeView(_ title: String, _ message: String) -> some View {
         islandRow {
-            glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: failure)
+            glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: message)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
-                headline(L10n.clipboardPullFailed)
-                Text(failure.message).font(.ab(.subheadline)).foregroundStyle(.secondary)
+                headline(title)
+                Text(message).font(.ab(.subheadline)).foregroundStyle(.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         } controls: {
@@ -1272,6 +1281,7 @@ struct TransferPopupView: View {
 
     private func dismissClipboardReceipt() {
         clipboardService.dismissIncomingPreview()
+        fileTransferService.dismissSendProblem()
         TransferPopup.shared.hide(delay: 0)
     }
 
@@ -1352,6 +1362,9 @@ struct IslandIconButton: View {
 
 /// The transfer lane's phases (file scope so TransferRing can see it).
 private enum TransferPhase: Hashable { case waiting, moving, done }
+
+/// Packing and waiting share a phase but not a caption.
+private struct LaneCaptionID: Hashable { let phase: TransferPhase; let isPacking: Bool }
 
 /// The lane's glyph: an empty track while waiting, filling with progress,
 /// closing into a white disc with the checkmark. Same diameter as
@@ -1577,7 +1590,7 @@ final class TransferPopup {
         let transfers = fileTransferService
         return connectionService.incomingCall == nil && connectionService.activeCall == nil
             && !connectionService.headphonePromptVisible && clipboardService.incomingPreview == nil
-            && clipboardService.pullFailure == nil
+            && clipboardService.pullFailure == nil && transfers.sendProblem == nil
             && !transfers.hasIncomingOffer && !transfers.isWaitingForAccept && !transfers.isAwaitingAcceptedTransfer
             && !transfers.isRejected && !transfers.isFailed && transfers.fileTransferProgress == 0
             && transfers.pendingCapture == nil
@@ -1699,6 +1712,9 @@ final class TransferPopup {
         window.becomesKeyOnlyIfNeeded = true
         window.contentView = dropView
         window.level = NSWindow.Level(Int(CGWindowLevelForKey(.popUpMenuWindow)))
+        #if DEBUG
+        if DebugSnapshot.isBackstage { window.level = DebugSnapshot.backstageLevel }
+        #endif
         window.hasShadow = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -1861,6 +1877,7 @@ final class TransferPopup {
             // holds what it shows from here on; left in the service, it would
             // come back with whatever the island opens for next.
             self.clipboardService?.dismissIncomingPreview()
+            self.fileTransferService?.dismissSendProblem()
             self.presentation.isExiting = true
             #if DEBUG
             IslandHitchProbe.run(on: panel.contentView, label: "exit")
