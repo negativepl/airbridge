@@ -23,6 +23,7 @@ class ResumeReceiver : BroadcastReceiver() {
             demo = BuildConfig.DEMO,
             hasPairedMac = PairedDeviceStore(context).getAll().isNotEmpty(),
             stoppedByUser = isStoppedByUser(context),
+            autoConnect = context.getSharedPreferences("airbridge_prefs", Context.MODE_PRIVATE).getBoolean("auto_connect", true),
         )
         Log.i(TAG, "${intent.action}: resuming the service: $resume")
         if (!resume) return
@@ -45,9 +46,13 @@ class ResumeReceiver : BroadcastReceiver() {
         internal fun isResumeAction(action: String?): Boolean =
             action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED
 
-        /** Nothing to connect to without a paired Mac, and a disconnect chosen on this phone outlives an update and a restart. */
-        internal fun shouldResume(demo: Boolean, hasPairedMac: Boolean, stoppedByUser: Boolean): Boolean =
-            !demo && hasPairedMac && !stoppedByUser
+        /**
+         * Nothing to connect to without a paired Mac, and a disconnect chosen on
+         * this phone outlives an update and a restart. With connecting
+         * automatically turned off in Settings, the app waits to be opened.
+         */
+        internal fun shouldResume(demo: Boolean, hasPairedMac: Boolean, stoppedByUser: Boolean, autoConnect: Boolean): Boolean =
+            !demo && hasPairedMac && !stoppedByUser && autoConnect
 
         private fun isStoppedByUser(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_STOPPED_BY_USER, false)

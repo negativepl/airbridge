@@ -16,21 +16,26 @@ class ResumeReceiverTest {
 
     @Test
     fun `a paired phone resumes`() {
-        assertTrue(ResumeReceiver.shouldResume(demo = false, hasPairedMac = true, stoppedByUser = false))
+        assertTrue(ResumeReceiver.shouldResume(demo = false, hasPairedMac = true, stoppedByUser = false, autoConnect = true))
     }
 
     @Test
     fun `a phone disconnected by the user stays disconnected`() {
-        assertFalse(ResumeReceiver.shouldResume(demo = false, hasPairedMac = true, stoppedByUser = true))
+        assertFalse(ResumeReceiver.shouldResume(demo = false, hasPairedMac = true, stoppedByUser = true, autoConnect = true))
     }
 
     @Test
     fun `a phone without a paired Mac does not start the service`() {
-        assertFalse(ResumeReceiver.shouldResume(demo = false, hasPairedMac = false, stoppedByUser = false))
+        assertFalse(ResumeReceiver.shouldResume(demo = false, hasPairedMac = false, stoppedByUser = false, autoConnect = true))
     }
 
     @Test
     fun `the demo build never starts the service`() {
-        assertFalse(ResumeReceiver.shouldResume(demo = true, hasPairedMac = true, stoppedByUser = false))
+        assertFalse(ResumeReceiver.shouldResume(demo = true, hasPairedMac = true, stoppedByUser = false, autoConnect = true))
+    }
+
+    @Test
+    fun `with connecting automatically off the app waits to be opened`() {
+        assertFalse(ResumeReceiver.shouldResume(demo = false, hasPairedMac = true, stoppedByUser = false, autoConnect = false))
     }
 }

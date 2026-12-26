@@ -1275,8 +1275,11 @@ class AirbridgeService : Service() {
                 // Normal reconnect — send auth handshake
                 val timestamp = System.currentTimeMillis()
                 val timestampBytes = timestamp.toString().toByteArray(Charsets.UTF_8)
-                val signature = keyManager.sign(timestampBytes)
+                // First, because it creates a missing key. Up to 3.7.0 a failed
+                // pairing on Android 10 or 12 left the Mac saved without one: the
+                // Mac now answers "not_paired" and Home offers to pair again.
                 val publicKey = keyManager.getRawPublicKeyBase64()
+                val signature = keyManager.sign(timestampBytes)
                 val authMsg = Message.AuthRequest(
                     publicKey = publicKey,
                     signature = signature,
