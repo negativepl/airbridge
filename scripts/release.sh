@@ -7,6 +7,9 @@
 #   - Changes committed and tagged (v1.2.3)
 #   - gh CLI authenticated
 #
+# BUILD_ONLY=1 builds and signs the app (ZIP) and the APK for a check before the
+# release: no tag needed, no disk image, nothing installed or published.
+#
 
 set -euo pipefail
 
@@ -33,7 +36,7 @@ echo "=== Building AirBridge $TAG ==="
 echo ""
 
 # Check tag exists
-if ! git tag -l "$TAG" | grep -q "$TAG"; then
+if [ "${BUILD_ONLY:-}" != "1" ] && ! git tag -l "$TAG" | grep -q "$TAG"; then
     echo "Error: Tag $TAG not found. Run bump-version.sh first, commit, and tag."
     exit 1
 fi
@@ -120,16 +123,21 @@ echo "  App bundle staged: $APP_BUNDLE (signed: AirBridge Signing)"
 
 # Sync the freshly built release into /Applications — the canonical install.
 INSTALLED_APP="/Applications/AirBridge.app"
-killall AirbridgeApp 2>/dev/null || true
-sleep 0.3
-rm -rf "$INSTALLED_APP"   # ditto merges into an existing tree; replace instead
-ditto "$APP_BUNDLE" "$INSTALLED_APP"
-echo "  Installed: $INSTALLED_APP"
+if [ "${BUILD_ONLY:-}" != "1" ]; then
+    killall AirbridgeApp 2>/dev/null || true
+    sleep 0.3
+    rm -rf "$INSTALLED_APP"   # ditto merges into an existing tree; replace instead
+    ditto "$APP_BUNDLE" "$INSTALLED_APP"
+    echo "  Installed: $INSTALLED_APP"
+fi
 
 # Disk image with a shortcut to Applications
 DMG_PATH="$ROOT/AirBridge.dmg"
-"$ROOT/scripts/make-dmg.sh" "$APP_BUNDLE" "$DMG_PATH"
-echo "  DMG: $DMG_PATH"
+# Making it opens a Finder window for a moment, so a check goes without it.
+if [ "${BUILD_ONLY:-}" != "1" ]; then
+    "$ROOT/scripts/make-dmg.sh" "$APP_BUNDLE" "$DMG_PATH"
+    echo "  DMG: $DMG_PATH"
+fi
 
 # Zip the staged bundle for the in-app updater (macOS side downloads this,
 # not the DMG — no Finder chrome/Applications-symlink needed for a silent swap).
@@ -170,6 +178,14 @@ fi
 cp "$APK_PATH" "$ROOT/AirBridge.apk"
 cp "$APK_PATH" "$ROOT/AirBridge-$VERSION.apk"
 echo "  APK: $ROOT/AirBridge.apk"
+
+if [ "${BUILD_ONLY:-}" = "1" ]; then
+    cp "$ZIP_PATH" "$ROOT/AirBridge-$VERSION.zip"
+    echo "  ZIP: $ROOT/AirBridge-$VERSION.zip"
+    echo ""
+    echo "=== $TAG built, nothing installed or published (BUILD_ONLY=1) ==="
+    exit 0
+fi
 
 # 3. Create GitHub release
 echo ""

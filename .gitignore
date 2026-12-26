@@ -21,6 +21,7 @@ local.properties
 
 # Release artifacts
 *.apk
+*.zip
 *.dmg
 *.hprof
 
