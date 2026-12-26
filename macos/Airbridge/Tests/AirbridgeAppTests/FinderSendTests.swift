@@ -211,6 +211,15 @@ final class FinderSendTests: XCTestCase {
         XCTAssertTrue(reported)
     }
 
+    /// A Mac in a language AirBridge does not have falls back to this one.
+    func testOtherLanguagesFallBackToEnglish() throws {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources").standardizedFileURL
+        for name in ["Info.plist", "Widget-Info.plist"] {
+            let info = try XCTUnwrap(NSDictionary(contentsOf: resources.appendingPathComponent(name)))
+            XCTAssertEqual(info["CFBundleDevelopmentRegion"] as? String, "en", name)
+        }
+    }
+
     /// Info.plist names the method Finder calls.
     func testTheMethodInInfoPlistExists() throws {
         let plist = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/Info.plist")
