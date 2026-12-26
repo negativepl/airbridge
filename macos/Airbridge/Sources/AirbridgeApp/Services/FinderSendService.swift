@@ -5,15 +5,17 @@ import AppKit
 @MainActor
 final class FinderSendService: NSObject {
     private let fileTransferService: FileTransferService
-    private let isConnected: () -> Bool
+    /// The phone is connected and has said what it can take: until then
+    /// several files would go as separate offers, each to be accepted.
+    private let isPhoneReady: () -> Bool
     /// A click may start the app itself, and the phone needs a moment to
     /// connect then. Internal so tests can shorten it.
     var connectionGrace: TimeInterval = 15
     private let startedAt = Date()
 
-    init(fileTransferService: FileTransferService, isConnected: @escaping () -> Bool) {
+    init(fileTransferService: FileTransferService, isPhoneReady: @escaping () -> Bool) {
         self.fileTransferService = fileTransferService
-        self.isConnected = isConnected
+        self.isPhoneReady = isPhoneReady
     }
 
     /// Finder finds the app under the port name from Info.plist. Only once the
@@ -44,7 +46,7 @@ final class FinderSendService: NSObject {
         // Finder waits for the service to return, so the work goes on after it.
         Task {
             let deadline = startedAt.addingTimeInterval(connectionGrace)
-            while !isConnected(), Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+            while !isPhoneReady(), Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
             fileTransferService.sendPacked(urls)
         }
     }

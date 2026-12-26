@@ -422,7 +422,7 @@ struct TransferPopupView: View {
         }
         if fileTransferService.hasIncomingOffer {
             return .incoming(
-                filename: fileTransferService.fileTransferFileName,
+                filename: fileTransferService.incomingOfferName,
                 sizeBytes: fileTransferService.incomingOfferFileSize
             )
         }

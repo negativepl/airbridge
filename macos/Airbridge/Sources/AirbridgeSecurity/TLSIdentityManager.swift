@@ -42,16 +42,28 @@ public final class TLSIdentityManager: @unchecked Sendable {
     public func identity() throws -> SecIdentity {
         lock.lock(); defer { lock.unlock() }
         if let cached { return cached }
-        let p12: Data
-        if let existing = storage.load(account: Self.account) {
-            p12 = existing
-        } else {
-            p12 = try Self.generatePKCS12()
-            storage.save(p12, account: Self.account)
-        }
-        let identity = try Self.importIdentity(from: p12)
+        let identity = try storedIdentity() ?? newIdentity()
         cached = identity
         return identity
+    }
+
+    /// nil when there is none yet, or when it is one macOS never takes.
+    private func storedIdentity() throws -> SecIdentity? {
+        guard let stored = storage.load(account: Self.account) else { return nil }
+        return try Self.importIdentity(from: stored)
+    }
+
+    /// Saved only once macOS has taken it. About one key in 200 starts with a
+    /// zero byte, which `openssl` leaves out and the import then rejects: the
+    /// next one is tried.
+    private func newIdentity() throws -> SecIdentity {
+        for _ in 0..<10 {
+            let p12 = try Self.generatePKCS12()
+            guard let identity = try Self.importIdentity(from: p12) else { continue }
+            storage.save(p12, account: Self.account)
+            return identity
+        }
+        throw TLSIdentityError.importFailed(errSecSuccess)
     }
 
     /// Lowercase SHA-256 hex over the certificate DER.
@@ -115,7 +127,9 @@ public final class TLSIdentityManager: @unchecked Sendable {
         }
     }
 
-    private static func importIdentity(from p12: Data) throws -> SecIdentity {
+    /// nil when the import reports success and brings nothing (see `newIdentity`):
+    /// such an identity has never worked, so replacing it breaks no pairing.
+    private static func importIdentity(from p12: Data) throws -> SecIdentity? {
         // Import WYŁĄCZNIE do pamięci procesu — żadnego keychaina. To definitywnie
         // eliminuje wszystkie monity macOS o hasło/dostęp do pęku: dla self-signed
         // apki keychain jest nie do ucywilizowania (ACL przypięty do cdhash zmienia
@@ -129,12 +143,9 @@ public final class TLSIdentityManager: @unchecked Sendable {
         ]
         var items: CFArray?
         let status = SecPKCS12Import(p12 as CFData, options as CFDictionary, &items)
-        guard status == errSecSuccess,
-              let array = items as? [[String: Any]],
-              let first = array.first,
-              let identityRef = first[kSecImportItemIdentity as String] else {
-            throw TLSIdentityError.importFailed(status)
-        }
+        guard status == errSecSuccess else { throw TLSIdentityError.importFailed(status) }
+        guard let first = (items as? [[String: Any]])?.first,
+              let identityRef = first[kSecImportItemIdentity as String] else { return nil }
         // kSecImportItemIdentity is guaranteed SecIdentityRef by the Security framework.
         return (identityRef as! SecIdentity)
     }

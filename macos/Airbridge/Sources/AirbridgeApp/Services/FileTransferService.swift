@@ -56,6 +56,9 @@ final class FileTransferService: MessageHandler {
 
     private(set) var incomingOfferTransferId: String? = nil
     private(set) var incomingOfferFileSize: Int64 = 0
+    /// What the phone offers. Kept apart from `fileTransferFileName`, which a
+    /// folder being packed meanwhile also writes.
+    private(set) var incomingOfferName = ""
     var hasIncomingOffer: Bool { !pendingOffers.isEmpty }
 
     // MARK: - Private
@@ -243,9 +246,10 @@ final class FileTransferService: MessageHandler {
         pendingOffersTotalSize += fileSize
         incomingOfferTransferId = transferId
         incomingOfferFileSize = pendingOffersTotalSize
-        fileTransferFileName = pendingOffers.count > 1
+        incomingOfferName = pendingOffers.count > 1
             ? String(localized: "\(pendingOffers.count) files")
             : filename
+        fileTransferFileName = incomingOfferName
         isReceivingFile = true
         isWaitingForAccept = false
         fileTransferProgress = 0
@@ -299,6 +303,7 @@ final class FileTransferService: MessageHandler {
             return
         }
         claimIsland()
+        fileTransferFileName = incomingOfferName
         isReceivingFile = true
         isAwaitingAcceptedTransfer = true
         receiveChime.expect(offers.count)

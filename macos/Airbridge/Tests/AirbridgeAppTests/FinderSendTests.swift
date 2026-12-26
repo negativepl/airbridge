@@ -163,6 +163,20 @@ final class FinderSendTests: XCTestCase {
         XCTAssertTrue(next)
     }
 
+    /// The question about a file from the phone keeps that file's name.
+    func testAnOfferDuringPackingKeepsItsName() async throws {
+        _ = try write("Folder/a.txt")
+        connect()
+        service.sendPacked([root.appendingPathComponent("Folder")])
+        service.handleMessage(.fileTransferOffer(transferId: "t", filename: "photo.jpg", mimeType: "image/jpeg", fileSize: 5, destinationDir: nil), from: "1.1.1.1:5")
+        let packed = await waitUntil { self.service.fileTransferFileName == "Folder.zip" }
+        XCTAssertTrue(packed)
+        XCTAssertTrue(service.hasIncomingOffer)
+        XCTAssertEqual(service.incomingOfferName, "photo.jpg")
+        service.acceptIncomingOffer()
+        XCTAssertEqual(service.fileTransferFileName, "photo.jpg")
+    }
+
     func testThePhoneLeavingDuringPackingIsReported() async throws {
         _ = try write("Folder/a.txt")
         connect()
