@@ -198,7 +198,12 @@ Links shared to AirBridge from any Android app open on the Mac straight away, in
 - Devices on the same Wi-Fi find each other automatically over Bonjour.
 - **macOS:** menu bar item, Launch at Login, and the Batteries widget, and settings for the shortcuts, download folder, sounds, the island and headphones.
 - **Android:** a Share sheet target, home screen widgets, Quick Settings tiles (send clipboard, file or photo, scan, Mac screen), guided setup for permissions and pairing, and dynamic colour.
-- English, German, French, Spanish, Italian, Portuguese (Brazil), Polish, Ukrainian and Czech, following the system language. Corrections to translations are welcome.
+
+### Languages
+
+Both apps are available in nine languages: English, German, French, Spanish, Italian, Portuguese (Brazil), Polish, Ukrainian and Czech. They follow the system language. On Android 13 and later, a different language can be chosen for AirBridge alone in the system settings.
+
+Corrections to translations are welcome in [Issues](https://github.com/negativepl/airbridge/issues).
 
 ---
 
@@ -275,9 +280,13 @@ Turning off AirDrop, Handoff, AirPlay Receiver, Continuity Camera and iPhone wid
 | Google Pixel 11 Pro | Android 17, Android 18 (Developer Preview) |
 | OPPO Find X9 Ultra | ColorOS 16 (Android 16) |
 | OPPO Find N6 | ColorOS 16 (Android 16) |
+| Samsung Galaxy M31s * | Android 12 |
 | MacBook Pro 16″ (M1 Max) | macOS 26 (Tahoe), macOS 27 (beta) |
 | MacBook Pro 16″ (M4 Max) | macOS 26 (Tahoe) |
 | MacBook Pro 16″ (M5 Max) | macOS 27.3.1 |
+| MacBook Air (M5) * | macOS 27 |
+
+\* Pairing and headphone handoff confirmed by a user in [issue #2](https://github.com/negativepl/airbridge/issues/2).
 
 Other recent Android phones and Apple Silicon Macs should work as well.
 
