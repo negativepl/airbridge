@@ -1,5 +1,6 @@
 package com.airbridge.service
 
+import com.airbridge.cleanUp
 import com.airbridge.network.PinnedTls
 import com.airbridge.protocol.ContentType
 import com.airbridge.protocol.Message
@@ -82,8 +83,8 @@ class WebSocketClientTest {
             assertTrue("should stop retrying", exhausted.await(5, TimeUnit.SECONDS))
             assertEquals(3, server.requestCount)
         } finally {
-            runCatching { client.disconnect() }
-            runCatching { server.shutdown() }
+            cleanUp { client.disconnect() }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -100,8 +101,8 @@ class WebSocketClientTest {
             assertTrue("should stop retrying", exhausted.await(5, TimeUnit.SECONDS))
             assertEquals(4, server.requestCount)
         } finally {
-            runCatching { client.disconnect() }
-            runCatching { server.shutdown() }
+            cleanUp { client.disconnect() }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -133,11 +134,11 @@ class WebSocketClientTest {
         } finally {
             // Cleanup nie może maskować asercji — MockWebServer potrafi rzucić
             // przy zamykaniu, gdy zombie-socket wciąż trzyma połączenie.
-            runCatching { client.disconnect() }
-            runCatching { first.socket?.close(1000, null) }
-            runCatching { second.socket?.close(1000, null) }
-            runCatching { serverA.shutdown() }
-            runCatching { serverB.shutdown() }
+            cleanUp { client.disconnect() }
+            cleanUp { first.socket?.close(1000, null) }
+            cleanUp { second.socket?.close(1000, null) }
+            cleanUp { serverA.shutdown() }
+            cleanUp { serverB.shutdown() }
         }
     }
 
@@ -173,10 +174,10 @@ class WebSocketClientTest {
             )
             assertTrue("client should stay connected", client.isConnected)
         } finally {
-            runCatching { client.disconnect() }
-            runCatching { first.socket?.close(1000, null) }
-            runCatching { second.socket?.close(1000, null) }
-            runCatching { server.shutdown() }
+            cleanUp { client.disconnect() }
+            cleanUp { first.socket?.close(1000, null) }
+            cleanUp { second.socket?.close(1000, null) }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -218,11 +219,11 @@ class WebSocketClientTest {
         } finally {
             // Cleanup nie może maskować asercji — MockWebServer potrafi rzucić
             // przy zamykaniu, gdy zombie-socket wciąż trzyma połączenie.
-            runCatching { client.disconnect() }
-            runCatching { first.socket?.close(1000, null) }
-            runCatching { second.socket?.close(1000, null) }
-            runCatching { serverA.shutdown() }
-            runCatching { serverB.shutdown() }
+            cleanUp { client.disconnect() }
+            cleanUp { first.socket?.close(1000, null) }
+            cleanUp { second.socket?.close(1000, null) }
+            cleanUp { serverA.shutdown() }
+            cleanUp { serverB.shutdown() }
         }
     }
 

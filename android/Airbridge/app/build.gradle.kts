@@ -67,7 +67,7 @@ kotlin {
 
 dependencies {
     // Compose BOM
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     // M3 Expressive (LoadingIndicator, ButtonGroup, FAB menu, MaterialShapes): 1.5.0 z BOM.
@@ -77,11 +77,11 @@ dependencies {
     implementation("com.materialkolor:material-kolor:5.0.1")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     // Image loading
-    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     // Networking
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // QR scanning — versions bumped for 16 KB page-size alignment of bundled
@@ -113,7 +113,7 @@ dependencies {
     // Testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // TLS test fixtures (HeldCertificate/HandshakeCertificates) for pinned-TLS tests
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")

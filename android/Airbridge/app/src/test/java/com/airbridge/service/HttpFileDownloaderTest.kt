@@ -1,5 +1,6 @@
 package com.airbridge.service
 
+import com.airbridge.cleanUp
 import com.airbridge.network.PinnedTls
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -54,7 +55,7 @@ class HttpFileDownloaderTest {
             assertEquals(body, file!!.readText())
             file.delete()
         } finally {
-            runCatching { server.shutdown() }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -84,7 +85,7 @@ class HttpFileDownloaderTest {
                 elapsedMs < 10_000
             )
         } finally {
-            runCatching { server.shutdown() }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -117,7 +118,7 @@ class HttpFileDownloaderTest {
             canceller.join(5_000)
             assertNull("cancelled download must fail", file)
         } finally {
-            runCatching { server.shutdown() }
+            cleanUp { server.shutdown() }
         }
     }
 
@@ -140,7 +141,7 @@ class HttpFileDownloaderTest {
             ) { _, _ -> }
             assertNull("checksum mismatch must fail the download", file)
         } finally {
-            runCatching { server.shutdown() }
+            cleanUp { server.shutdown() }
         }
     }
 }

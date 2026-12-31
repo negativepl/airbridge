@@ -1,5 +1,6 @@
 package com.airbridge.mirror
 
+import com.airbridge.cleanUp
 import com.airbridge.network.PinnedTls
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -41,7 +42,7 @@ class MirrorClientTest {
         // Best-effort teardown of the test double: MockWebServer's task-runner threads may
         // still be draining the WebSocket queue, and okhttp 5's close() raises an
         // AssertionError on that timeout. runCatching swallows it (also covers IOException).
-        runCatching { server.shutdown() }
+        cleanUp { server.shutdown() }
     }
 
     @Test fun `sends HELLO on connect`() {

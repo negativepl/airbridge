@@ -37,5 +37,6 @@ object WallpaperCache {
     /** Drop the cached wallpaper, e.g. when the pairing is removed. */
     fun delete(context: Context, deviceName: String) {
         runCatching { fileFor(context, deviceName).delete() }
+            .onFailure { Log.w(TAG, "delete failed for $deviceName", it) }
     }
 }

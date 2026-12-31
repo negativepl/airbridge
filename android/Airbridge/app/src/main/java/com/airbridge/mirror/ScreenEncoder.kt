@@ -148,9 +148,12 @@ class ScreenEncoder(
         stopped = true   // before teardown, so in-flight callbacks bail out
         started = false
         virtualDisplay?.release(); virtualDisplay = null
-        encoder?.runCatching { stop() }
-        encoder?.runCatching { release() }; encoder = null
-        runCatching { mediaProjection.unregisterCallback(projectionCallback) }
+        encoder?.let {
+            bestEffort(TAG, "stop") { it.stop() }
+            bestEffort(TAG, "release") { it.release() }
+        }
+        encoder = null
+        bestEffort(TAG, "unregisterCallback") { mediaProjection.unregisterCallback(projectionCallback) }
         configEmitted = false; pendingVps = null; pendingSps = null; pendingPps = null
     }
 

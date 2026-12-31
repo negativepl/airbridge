@@ -121,7 +121,7 @@ class ScreenDecoder(
                 // ahead with timestamps was measured to starve the decoder of output
                 // buffers (bursts and 100 ms stalls), so frames are never held back.
                 if (info.size > 0) outputGaps.record()
-                runCatching { codec.releaseOutputBuffer(index, info.size > 0) }
+                bestEffort(TAG, "releaseOutputBuffer") { codec.releaseOutputBuffer(index, info.size > 0) }
             }
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
                 if (stopped) return
@@ -144,14 +144,14 @@ class ScreenDecoder(
             c.configure(format, surface, null, 0)
             c.start()
         } catch (e: Exception) {
-            c.runCatching { release() }
+            bestEffort(TAG, "release") { c.release() }
             return fail("decoder did not start", e)
         }
         synchronized(lock) {
             if (stopped) {
                 // stop() raced the (network-thread) config — don't leak the codec.
-                c.runCatching { stop() }
-                c.runCatching { release() }
+                bestEffort(TAG, "stop") { c.stop() }
+                bestEffort(TAG, "release") { c.release() }
                 return
             }
             codec = c
@@ -195,8 +195,10 @@ class ScreenDecoder(
             pendingFrames.clear(); freeInputs.clear()
             codec.also { codec = null }
         }
-        c?.runCatching { stop() }
-        c?.runCatching { release() }
+        if (c != null) {
+            bestEffort(TAG, "stop") { c.stop() }
+            bestEffort(TAG, "release") { c.release() }
+        }
     }
 
     private fun withStartCode(nalu: ByteArray): ByteArray =
