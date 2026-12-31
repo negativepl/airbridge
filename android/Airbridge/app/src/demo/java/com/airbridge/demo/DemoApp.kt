@@ -34,7 +34,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The demo build's application: a connected "MacBook Pro" with invented files,
@@ -47,7 +51,8 @@ import kotlinx.coroutines.launch
  * "mac-screen" the Mac's screen with a picture in place of the video (pushed
  * into the app's files folder with run-as, as mac-screen.png), anything else (or
  * nothing) the idle Home. --es demo_theme light|dark and --es demo_style
- * system|tonal|vibrant|fidelity set the appearance first.
+ * system|tonal|vibrant|fidelity set the appearance first. --ei demo_photo_ms
+ * sets how long a photo takes to arrive when opened in the Files tab.
  */
 class DemoApp : AirbridgeApp() {
 
@@ -59,6 +64,7 @@ class DemoApp : AirbridgeApp() {
         seedConnection()
         seedActivity()
         serveFileListings()
+        servePhotos()
         registerActivityLifecycleCallbacks(SceneSwitcher())
     }
 
@@ -144,6 +150,19 @@ class DemoApp : AirbridgeApp() {
         }
     }
 
+    /** Delivers a photo opened in the Files tab after [photoDelayMs], as the Mac would. */
+    private fun servePhotos() {
+        scope.launch {
+            AirbridgeService.macPreview.filterNotNull().filter { it.file == null }.collect { preview ->
+                val photo = withContext(Dispatchers.Default) { File(cacheDir, "preview").apply { mkdirs() }.resolve(preview.name).also { DemoImages.writePhoto(preview.name, it) } }
+                delay(photoDelayMs)
+                AirbridgeService.macPreview.update { if (it?.path == preview.path) it.copy(progress = 1f, file = photo.path) else it }
+            }
+        }
+    }
+
+    private var photoDelayMs = 300L
+
     private inner class SceneSwitcher : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
             // Screenshots are taken over adb on a locked test phone: the demo
@@ -155,6 +174,7 @@ class DemoApp : AirbridgeApp() {
             if (activity is ReverseMirrorActivity) return DemoMacScreen.showIn(activity)
             if (activity !is MainActivity) return
             applyAppearance(activity.intent)
+            activity.intent?.getIntExtra(EXTRA_PHOTO_MS, -1)?.takeIf { it >= 0 }?.let { photoDelayMs = it.toLong() }
             when (activity.intent?.getStringExtra(EXTRA_SCENE)) {
                 "transfer" -> showTransfer()
                 "mac-screen" -> currentMirrorIntent(activity, 0)?.let(activity::startActivity)
@@ -243,6 +263,7 @@ class DemoApp : AirbridgeApp() {
         private const val EXTRA_SCENE = "demo_scene"
         private const val EXTRA_THEME = "demo_theme"
         private const val EXTRA_STYLE = "demo_style"
+        private const val EXTRA_PHOTO_MS = "demo_photo_ms"
         private const val TRANSFER_FILE = "Product Launch Film.mov"
         private const val TRANSFER_NOTIFICATION_ID = 2
         private const val MINUTE = 60_000L

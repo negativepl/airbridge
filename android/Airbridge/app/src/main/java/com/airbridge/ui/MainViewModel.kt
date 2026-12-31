@@ -133,7 +133,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadMacFile(path: String) = AirbridgeService.downloadMacFile(path)
 
     val macPreview = AirbridgeService.macPreview
-    fun previewMacFile(path: String, share: Boolean = false) = AirbridgeService.previewMacFile(path, share)
+    fun previewMacFile(path: String, share: Boolean = false) {
+        // No service in the demo build: DemoApp answers the request itself.
+        if (com.airbridge.BuildConfig.DEMO) {
+            macPreview.value = AirbridgeService.Companion.MacPreview(path, path.substringAfterLast('/'), share = share)
+            return
+        }
+        AirbridgeService.previewMacFile(path, share)
+    }
     fun closeMacPreview() = AirbridgeService.closeMacPreview()
     fun saveMacPreview() = AirbridgeService.saveMacPreview()
 

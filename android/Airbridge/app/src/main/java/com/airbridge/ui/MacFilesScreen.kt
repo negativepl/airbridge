@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -444,7 +446,7 @@ internal fun folderDepth(path: String): Int =
  * Decodes a base64-encoded JPEG/PNG string and renders it as a square thumbnail.
  */
 /** Decoded thumbnails by Mac path, so a folder opened again never decodes them twice. */
-private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(96)
+private val thumbCache = android.util.LruCache<String, ImageBitmap>(96)
 
 /**
  * A file's thumbnail, decoded off the main thread: decoding JPEGs in
@@ -454,17 +456,7 @@ private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graph
  */
 @Composable
 private fun ThumbImage(path: String, base64: String) {
-    val key = "$path#${base64.length}"
-    val image by produceState(thumbCache.get(key), key) {
-        if (value == null) {
-            value = withContext(Dispatchers.Default) {
-                runCatching {
-                    val bytes = Base64.decode(base64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                }.getOrNull()
-            }?.also { thumbCache.put(key, it) }
-        }
-    }
+    val image = rememberMacThumb(path, base64)
     Crossfade(image, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "thumb") { picture ->
         if (picture != null) {
             Image(
@@ -483,6 +475,25 @@ private fun ThumbImage(path: String, base64: String) {
                 modifier = Modifier.size(40.dp)
             )
         }
+    }
+}
+
+/** The decoded thumbnail of a Mac file: at once when it was shown before, null until it is ready. */
+@Composable
+internal fun rememberMacThumb(path: String, base64: String?): ImageBitmap? {
+    val id = "$path#${base64?.length}"
+    // Keyed as a whole: a state kept from another file would show its picture.
+    return key(id) {
+        produceState(thumbCache.get(id)) {
+            if (value == null && base64 != null) {
+                value = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val bytes = Base64.decode(base64, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                }?.also { thumbCache.put(id, it) }
+            }
+        }.value
     }
 }
 

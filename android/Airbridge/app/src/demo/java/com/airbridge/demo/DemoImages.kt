@@ -9,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -53,10 +54,19 @@ internal object DemoImages {
     }
 
     /** A small landscape for a photo, its colours chosen by [name]. */
-    fun thumbnailBase64(name: String): String {
+    fun thumbnailBase64(name: String): String = encode(landscape(name, 256), 85)
+
+    /** The same landscape as a full-size photo. */
+    fun writePhoto(name: String, file: File) {
+        val bitmap = landscape(name, 3072)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        bitmap.recycle()
+    }
+
+    private fun landscape(name: String, s: Int): Bitmap {
+        val unit = s / 256f
         val keyword = KEYWORDS.indexOfFirst { name.contains(it, ignoreCase = true) }
         val palette = PALETTES[if (keyword >= 0) keyword else Math.floorMod(name.hashCode(), PALETTES.size)]
-        val s = 256
         val bitmap = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -74,16 +84,16 @@ internal object DemoImages {
             path.moveTo(0f, s.toFloat())
             var x = 0f
             while (x <= s) {
-                val y = base + 18f * sin((x / s) * 2 * PI * (1 + i * 0.5) + name.length + i).toFloat()
+                val y = base + 18f * unit * sin((x / s) * 2 * PI * (1 + i * 0.5) + name.length + i).toFloat()
                 path.lineTo(x, y)
-                x += 4f
+                x += 4f * unit
             }
             path.lineTo(s.toFloat(), s.toFloat())
             path.close()
             paint.color = color
             canvas.drawPath(path, paint)
         }
-        return encode(bitmap, 85)
+        return bitmap
     }
 
     private fun glow(canvas: Canvas, paint: Paint, cx: Float, cy: Float, r: Float, color: Int) {

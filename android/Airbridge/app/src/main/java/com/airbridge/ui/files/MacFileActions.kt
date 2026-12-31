@@ -2,16 +2,13 @@ package com.airbridge.ui.files
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,17 +51,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -79,9 +78,9 @@ import coil3.compose.AsyncImage
 import com.airbridge.R
 import com.airbridge.protocol.FileEntry
 import com.airbridge.service.AirbridgeService.Companion.MacPreview
-import kotlinx.coroutines.Dispatchers
+import com.airbridge.ui.rememberMacThumb
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 private val imageExtensions = setOf("jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp")
@@ -173,11 +172,19 @@ fun MacFileActionsSheet(
     }
 }
 
+/** What was tapped in the viewer before the file had arrived. */
+private enum class ViewerAction { Save, Share }
+
+/** A picture that takes longer than this to arrive gets a loading indicator. */
+private const val VIEWER_LOADER_DELAY_MS = 500L
+
 /**
- * Full-screen viewer for a Mac image fetched into the cache. While it
- * arrives, the row's thumbnail fills the screen under a contained loading
- * indicator; the picture then cross-fades in. Pinch or double-tap to zoom.
- * Save puts a copy in the download folder; share hands it to the share sheet.
+ * Full-screen viewer for a Mac image fetched into the cache. The row's
+ * thumbnail fills the screen from the first frame and stays there until the
+ * full picture has been decoded and has faded in over it, so opening a photo
+ * only ever makes it sharper. The loading indicator is for slow transfers
+ * alone. Pinch or double-tap to zoom. Save puts a copy in the download folder;
+ * share hands it to the share sheet; tapped early, both wait for the file.
  */
 @Composable
 fun MacFileViewer(
@@ -194,42 +201,50 @@ fun MacFileViewer(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            val thumb by produceState<ImageBitmap?>(null, thumbBase64) {
-                value = thumbBase64?.let {
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                            val bytes = Base64.decode(it, Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        }.getOrNull()
-                    }
+            // The full picture is on screen, or cannot be shown at all.
+            var settled by remember(preview.path) { mutableStateOf(false) }
+            var waiting by remember(preview.path) { mutableStateOf<ViewerAction?>(null) }
+            LaunchedEffect(preview.file, preview.failed, waiting) {
+                // Nothing is carried over to a retry: the tap may be long forgotten.
+                if (preview.failed) waiting = null
+                val file = preview.file ?: return@LaunchedEffect
+                when (waiting) {
+                    ViewerAction.Save -> onSave()
+                    ViewerAction.Share -> shareCachedFile(context, file, preview.name)
+                    null -> return@LaunchedEffect
+                }
+                waiting = null
+            }
+
+            ZoomableImage(
+                file = preview.file,
+                thumb = rememberMacThumb(preview.path, thumbBase64),
+                onSettled = { settled = true }
+            )
+
+            val loading = !settled && !preview.failed
+            var slow by remember(preview.path) { mutableStateOf(false) }
+            LaunchedEffect(loading) {
+                slow = false
+                if (loading) {
+                    delay(VIEWER_LOADER_DELAY_MS)
+                    slow = true
                 }
             }
-            val enter = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val exit = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            AnimatedContent(
-                targetState = preview.file,
-                transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) },
-                modifier = Modifier.fillMaxSize(),
-                label = "viewer"
-            ) { file ->
-                if (file != null) {
-                    ZoomableImage(file)
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        thumb?.let {
-                            Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                        }
-                        if (preview.failed) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(stringResource(R.string.mac_files_share_failed), color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                                Spacer(Modifier.height(12.dp))
-                                Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
-                                    Text(stringResource(R.string.mac_files_retry))
-                                }
-                            }
-                        } else {
-                            ContainedLoadingIndicator(modifier = Modifier.size(64.dp))
-                        }
+            AnimatedVisibility(
+                visible = loading && (slow || waiting != null),
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                ContainedLoadingIndicator(modifier = Modifier.size(64.dp))
+            }
+            if (preview.failed) {
+                Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.mac_files_share_failed), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.mac_files_retry))
                     }
                 }
             }
@@ -262,8 +277,9 @@ fun MacFileViewer(
                 )
             }
 
-            // Bottom: save and share, once the file is here.
-            if (preview.file != null) {
+            // Bottom: save and share, there from the start: a tap before the
+            // file has arrived is carried out when it does.
+            if (!preview.failed) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -271,12 +287,12 @@ fun MacFileViewer(
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FilledTonalButton(onClick = onSave, shapes = ButtonDefaults.shapes()) {
+                    FilledTonalButton(onClick = { waiting = ViewerAction.Save }, shapes = ButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.mac_files_action_save))
                     }
-                    Button(onClick = { shareCachedFile(context, preview.file, preview.name) }, shapes = ButtonDefaults.shapes()) {
+                    Button(onClick = { waiting = ViewerAction.Share }, shapes = ButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.mac_files_action_share))
@@ -287,18 +303,25 @@ fun MacFileViewer(
     }
 }
 
-/** The picture, fitted; pinch to zoom and pan, double-tap to toggle 2.5x (on the expressive spring). */
+/**
+ * The picture, fitted: [thumb] until [file] has been decoded, then [file] fades
+ * in over it. Pinch to zoom and pan, double-tap to toggle 2.5x (on the
+ * expressive spring), from the first frame on: both share one transformation.
+ */
 @Composable
-private fun ZoomableImage(file: String) {
+private fun ZoomableImage(file: String?, thumb: ImageBitmap?, onSettled: () -> Unit) {
     val scale = remember { Animatable(1f) }
     val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val springOffset = MaterialTheme.motionScheme.defaultSpatialSpec<Offset>()
-    AsyncImage(
-        model = File(file),
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
+    var decoded by remember(file) { mutableStateOf(false) }
+    val sharpness = remember(file) { Animatable(0f) }
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    LaunchedEffect(decoded) { if (decoded) sharpness.animateTo(1f, fade) }
+    // Gone once covered: it would show through a picture with transparency.
+    val covered by remember(file) { derivedStateOf { sharpness.value == 1f } }
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
@@ -331,5 +354,19 @@ private fun ZoomableImage(file: String) {
                 translationX = offset.value.x
                 translationY = offset.value.y
             }
-    )
+    ) {
+        if (thumb != null && !covered) {
+            Image(thumb, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        if (file != null) {
+            AsyncImage(
+                model = File(file),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { decoded = true; onSettled() },
+                onError = { onSettled() },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharpness.value }
+            )
+        }
+    }
 }
