@@ -60,6 +60,12 @@ final class SmsService: MessageHandler, ActiveDeviceObserver {
         }
     }
 
+    /// The newest conversations, and the open thread's newest messages.
+    func refresh() {
+        loadConversations()
+        if let currentThreadId { loadMessages(threadId: currentThreadId) }
+    }
+
     /// The next page of conversations, when the phone has more.
     func loadMoreConversations() {
         guard conversations.count < totalConversations else { return }
@@ -154,9 +160,16 @@ final class SmsService: MessageHandler, ActiveDeviceObserver {
             conversationsWatchdogTask?.cancel()
             conversationsLoadFailed = false
             if page == 0 {
-                conversations = convos
+                // As with messages below: older pages already loaded stay, or
+                // a refresh would close a conversation picked from one of them.
+                // More than the phone has means one was deleted there.
+                let fresh = Set(convos.map(\.id))
+                let oldestFresh = convos.last?.date ?? .max
+                let merged = convos + conversations.filter { !fresh.contains($0.id) && $0.date <= oldestFresh }
+                conversations = merged.count > total ? convos : merged
             } else {
-                conversations.append(contentsOf: convos)
+                let known = Set(conversations.map(\.id))
+                conversations.append(contentsOf: convos.filter { !known.contains($0.id) })
             }
             totalConversations = total
             isLoadingConversations = false

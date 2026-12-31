@@ -54,7 +54,8 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
 
     /// Show the last listing this phone gave us, if any, before asking again.
     private func restoreFromCache() {
-        guard photos.isEmpty, let deviceKey,
+        // Emptied by deleting what it held: the file may not have caught up.
+        guard photos.isEmpty, !isCurrent, let deviceKey,
               let cached = cache.load(CachedListing.self, device: deviceKey, name: "gallery") else { return }
         photos = cached.photos
         totalCount = cached.totalCount
@@ -179,29 +180,132 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         }
     }
 
-    func downloadPhoto(photoId: String) {
-        guard let connectionService else { return }
-        let message = Message.galleryDownloadRequest(photoId: photoId)
-        connectionService.fileTransferService?.expectFiles(1)
+    func downloadPhotos(_ ids: [String]) {
+        guard let connectionService, !ids.isEmpty else { return }
+        // Together: one sound once the last one is here.
+        connectionService.fileTransferService?.expectFiles(ids.count)
+        let phone = deviceKey
         Task {
-            try? await connectionService.sendToActive(message)
+            for id in ids where deviceKey == phone {
+                try? await connectionService.sendToActive(.galleryDownloadRequest(photoId: id))
+            }
         }
     }
 
-    /// Ask the phone to delete a photo. The phone shows its own consent sheet;
-    /// the photo leaves this listing only when it confirms the deletion.
-    func deletePhoto(photoId: String) {
-        guard let connectionService else { return }
-        deleteError = nil
-        Diag.log("Gallery", "delete requested for photo \(photoId)")
+    // MARK: - Deleting
+
+    struct DeletionFailure: Equatable {
+        let count: Int
+        /// Turned down on the phone, rather than gone wrong.
+        let declined: Bool
+    }
+
+    /// The photos the phone did not delete, for the view to show.
+    var deletionFailure: DeletionFailure?
+
+    /// On their way out: asked for, and still in the listing.
+    private(set) var deletingPhotos: Set<String> = []
+
+    /// How long the phone may keep silent before the photos it has not
+    /// answered for count as not deleted. Long, as it may be asking its user.
+    @ObservationIgnored var deletionTimeout: Duration = .seconds(60)
+    @ObservationIgnored private var deletionWatchdog: Task<Void, Never>?
+
+    /// Asked for and not answered yet.
+    @ObservationIgnored private var unansweredDeletions: Set<String> = []
+    /// Deleted on the phone, still listed here (see `settleDeletion`).
+    @ObservationIgnored private var deletedPhotos: Set<String> = []
+    @ObservationIgnored private var failedDeletions: [String] = []
+    @ObservationIgnored private var deletionSweep: Task<Void, Never>?
+
+    /// Asks the phone to delete photos. It may ask its user first; a photo
+    /// leaves this listing only once the phone confirms the deletion.
+    func deletePhotos(_ ids: [String]) {
+        guard let connectionService, !ids.isEmpty else { return }
+        deletionFailure = nil
+        unansweredDeletions.formUnion(ids)
+        deletingPhotos.formUnion(ids)
+        watchDeletions()
+        Diag.log("Gallery", "delete requested for \(ids.count) photo(s)")
+        let phone = deviceKey
         Task {
-            do { try await connectionService.sendToActive(Message.galleryDeleteRequest(photoId: photoId)) }
-            catch { Diag.log("Gallery", "delete request failed to send: \(error)") }
+            // Never on to another phone, where the same number is another photo.
+            for id in ids where deviceKey == phone {
+                do { try await connectionService.sendToActive(.galleryDeleteRequest(photoId: id)) }
+                catch {
+                    Diag.log("Gallery", "delete request failed to send: \(error)")
+                    if deviceKey == phone { settleDeletion(of: id, failure: "not_sent") }
+                }
+            }
         }
     }
 
-    /// Last deletion failure ("declined", "not_found", …), for the view to show.
-    var deleteError: String?
+    /// The phone answers photo by photo. They leave the grid together, at most
+    /// a few times a second, rather than shifting it once for each.
+    private func settleDeletion(of id: String, failure: String?) {
+        unansweredDeletions.remove(id)
+        watchDeletions()
+        if let failure { failedDeletions.append(failure) } else { deletedPhotos.insert(id) }
+        guard unansweredDeletions.isEmpty else {
+            if deletionSweep == nil {
+                deletionSweep = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !Task.isCancelled { self?.removeDeletedPhotos() }
+                }
+            }
+            return
+        }
+        removeDeletedPhotos()
+        deletingPhotos = []
+        if !failedDeletions.isEmpty {
+            deletionFailure = DeletionFailure(count: failedDeletions.count,
+                                              declined: failedDeletions.allSatisfy { $0 == "declined" })
+            failedDeletions = []
+        }
+        // Little or nothing left on screen to scroll, which is what asks for more.
+        if photos.count < pageSize, photos.count < totalCount { loadNextPage() }
+    }
+
+    private func watchDeletions() {
+        deletionWatchdog?.cancel()
+        guard !unansweredDeletions.isEmpty else { return }
+        deletionWatchdog = Task { [weak self, deletionTimeout] in
+            try? await Task.sleep(for: deletionTimeout)
+            guard !Task.isCancelled, let self else { return }
+            for id in unansweredDeletions { settleDeletion(of: id, failure: "no_answer") }
+        }
+    }
+
+    private func removeDeletedPhotos() {
+        deletionSweep?.cancel()
+        deletionSweep = nil
+        guard !deletedPhotos.isEmpty else { return }
+        let before = photos.count
+        photos.removeAll { deletedPhotos.contains($0.id) }
+        for id in deletedPhotos {
+            thumbnails.clear(id)
+            previewImages[id] = nil
+        }
+        deletingPhotos.subtract(deletedPhotos)
+        deletedPhotos = []
+        totalCount = max(0, totalCount - (before - photos.count))
+        // The phone's pages moved up by as many: whole pages only, so the next
+        // one asked for starts no later than where this listing ends.
+        currentPage = min(currentPage, photos.count / pageSize - 1)
+        if let deviceKey {
+            cache.save(CachedListing(photos: photos, totalCount: totalCount), device: deviceKey, name: "gallery")
+        }
+    }
+
+    private func forgetDeletions() {
+        deletionSweep?.cancel()
+        deletionSweep = nil
+        deletionWatchdog?.cancel()
+        deletingPhotos = []
+        unansweredDeletions = []
+        deletedPhotos = []
+        failedDeletions = []
+    }
 
     // MARK: - ActiveDeviceObserver
 
@@ -215,6 +319,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         loadFailed = false
         isCurrent = false
         updatesTop = false
+        forgetDeletions()
         photos = []
         clearThumbnails()
         previewImages = [:]
@@ -232,6 +337,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         case .galleryResponse(let newPhotos, let total, let page):
             loadWatchdogTask?.cancel()
             loadFailed = false
+            removeDeletedPhotos()   // before the phone's own total replaces the count
             if page == 0 {
                 let updated = updatesTop ? Self.listing(photos, updatedWith: newPhotos, total: total) : newPhotos
                 // Whole pages only: a part of one is asked for again.
@@ -257,17 +363,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
             }
 
         case .galleryDeleteResponse(let photoId, let success, let error):
-            if success {
-                photos.removeAll { $0.id == photoId }
-                thumbnails.clear(photoId)
-                previewImages[photoId] = nil
-                totalCount = max(0, totalCount - 1)
-                if let deviceKey {
-                    cache.save(CachedListing(photos: photos, totalCount: totalCount), device: deviceKey, name: "gallery")
-                }
-            } else {
-                deleteError = error ?? "delete_failed"
-            }
+            settleDeletion(of: photoId, failure: success ? nil : error ?? "delete_failed")
 
         case .galleryThumbnailResponse(let photoId, let data):
             let deviceKey = deviceKey

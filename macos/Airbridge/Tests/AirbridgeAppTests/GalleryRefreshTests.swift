@@ -111,4 +111,138 @@ final class GalleryRefreshTests: XCTestCase {
         answer([1], total: 1)
         XCTAssertFalse(service.loadFailed)
     }
+
+    // MARK: - Deleting several photos
+
+    private func confirm(_ id: Int, error: String? = nil) {
+        service.handleMessage(.galleryDeleteResponse(photoId: "\(id)", success: error == nil, error: error))
+    }
+
+    func testDeletedPhotosLeaveTogether() {
+        loadTwoPages()
+        service.deletePhotos(["200", "199", "198"])
+        confirm(200)
+        confirm(199)
+        XCTAssertEqual(ids.count, 100, "the grid does not shift for each one")
+        confirm(198)
+        XCTAssertEqual(ids, Array((101...197).reversed()))
+        XCTAssertEqual(service.totalCount, 197)
+        XCTAssertNil(service.deletionFailure)
+    }
+
+    func testSlowDeletionShowsWhatIsGoneSoFar() async {
+        loadTwoPages()
+        service.deletePhotos(["200", "199"])
+        confirm(200)
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(ids.first, 199)
+        XCTAssertEqual(service.totalCount, 199)
+    }
+
+    func testOneMessageForAllThatCouldNotBeDeleted() {
+        loadTwoPages()
+        service.deletePhotos(["200", "199", "198"])
+        confirm(200, error: "declined")
+        XCTAssertNil(service.deletionFailure)
+        confirm(199)
+        confirm(198, error: "delete_failed")
+        XCTAssertEqual(service.deletionFailure, .init(count: 2, declined: false))
+        XCTAssertEqual(ids.first, 200)
+        XCTAssertFalse(ids.contains(199))
+    }
+
+    /// Deleting moves the phone's pages up: page 2 would skip as many photos.
+    func testNextPageAfterDeletingSkipsNothing() {
+        service.loadPhotos()
+        answer(Array((151...200).reversed()), total: 200)
+        service.loadNextPage()
+        answer(Array((101...150).reversed()), total: 200, page: 1)
+        let gone = Array(171...200)
+        service.deletePhotos(gone.map(String.init))
+        gone.forEach { confirm($0) }
+        XCTAssertEqual(ids, Array((101...170).reversed()))
+        service.loadNextPage()
+        // Page 1 of the 170 left on the phone.
+        answer(Array((71...120).reversed()), total: 170, page: service.currentPage + 1)
+        XCTAssertEqual(ids, Array((71...170).reversed()))
+    }
+
+    func testDeletingEverythingLoadedAsksForTheRest() {
+        loadTwoPages()
+        service.deletePhotos(ids.map(String.init))
+        ids.forEach { confirm($0) }
+        XCTAssertTrue(service.photos.isEmpty)
+        XCTAssertTrue(service.isLoading)
+        answer(Array((51...100).reversed()), total: 100)
+        XCTAssertEqual(ids, Array((51...100).reversed()))
+        XCTAssertEqual(service.currentPage, 0)
+    }
+
+    func testListingDuringDeletionIsNotCountedTwice() {
+        loadTwoPages()
+        service.deletePhotos(["200", "199"])
+        confirm(200)
+        service.refreshNewest()
+        answer(Array((150...199).reversed()), total: 199)
+        XCTAssertEqual(service.totalCount, 199)
+        confirm(199)
+        XCTAssertEqual(service.totalCount, 198)
+    }
+
+    func testDeletionIsForgottenWithThePhone() {
+        loadTwoPages()
+        service.deletePhotos(["200", "199"])
+        confirm(200, error: "declined")
+        service.activeDeviceChanged()
+        service.loadPhotos()
+        answer([200, 199], total: 2)
+        service.deletePhotos(["199"])
+        confirm(199)
+        XCTAssertNil(service.deletionFailure)
+        XCTAssertEqual(ids, [200])
+    }
+
+    func testPhotosAreMarkedUntilThePhoneAnswers() async {
+        loadTwoPages()
+        service.deletePhotos(["200", "199", "198"])
+        XCTAssertEqual(service.deletingPhotos, ["200", "199", "198"], "from the moment it was asked for")
+        confirm(200)
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(service.deletingPhotos, ["199", "198"])
+        confirm(199, error: "delete_failed")
+        confirm(198)
+        XCTAssertTrue(service.deletingPhotos.isEmpty)
+        XCTAssertEqual(ids.first, 199)
+    }
+
+    func testSecondDeletionJoinsTheOneUnderWay() {
+        loadTwoPages()
+        service.deletePhotos(["200"])
+        service.deletePhotos(["199"])
+        XCTAssertEqual(service.deletingPhotos, ["200", "199"])
+        confirm(199)
+        XCTAssertTrue(service.deletingPhotos.contains("200"))
+        confirm(200)
+        XCTAssertTrue(service.deletingPhotos.isEmpty)
+        XCTAssertEqual(ids.first, 198)
+    }
+
+    func testSilentPhoneEndsTheWait() async {
+        service.deletionTimeout = .milliseconds(50)
+        loadTwoPages()
+        service.deletePhotos(["200", "199"])
+        confirm(200)
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(service.deletingPhotos.isEmpty)
+        XCTAssertEqual(service.deletionFailure, .init(count: 1, declined: false))
+        XCTAssertEqual(ids.first, 199)
+    }
+
+    func testDisconnectingEndsTheWaitWithoutAnError() {
+        loadTwoPages()
+        service.deletePhotos(["200"])
+        service.activeDeviceChanged()
+        XCTAssertTrue(service.deletingPhotos.isEmpty)
+        XCTAssertNil(service.deletionFailure)
+    }
 }

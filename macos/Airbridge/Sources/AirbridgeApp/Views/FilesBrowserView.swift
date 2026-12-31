@@ -13,7 +13,10 @@ struct FilesBrowserView: View {
 
     @AppStorage("files.viewMode") private var viewModeRaw: String = FileViewMode.list.rawValue
     @State private var searchText: String = ""
-    @State private var selection: Set<FileEntry.ID> = []
+    @State private var selection = GridSelection()
+    @FocusState private var iconsFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @State private var iconColumns = 1
     @State private var sortOrder: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name)]
     /// Which columns show, their order and widths — the header's right-click
     /// menu, as the Finder's; kept with the window.
@@ -53,6 +56,7 @@ struct FilesBrowserView: View {
                     placement: .toolbar,
                     prompt: String(localized: "Search everywhere")
                 )
+                .searchFocused($searchFocused)
             }
         }
     }
@@ -83,7 +87,7 @@ struct FilesBrowserView: View {
             }
             // Back or up selects the folder you came from, as the Finder does.
             .onChange(of: service.currentPath) { _, _ in
-                selection = service.revealOnOpen.map { [$0] } ?? []
+                selection.replace(with: service.revealOnOpen.map { [$0] } ?? [])
             }
             // Sorting happens on the phone: a column click asks for the listing
             // in the new order.
@@ -212,6 +216,14 @@ struct FilesBrowserView: View {
             }
             stateOverlay
         }
+        // ⌫, and ⌘⌫ as the Finder. As key presses: the menu's commands stop
+        // at the window here (macOS 27.3), while in the gallery, inside its
+        // Info column's split view, they arrive.
+        .onKeyPress(keys: [.delete, .deleteForward, "\u{7f}"]) { press in
+            guard press.modifiers.isDisjoint(with: [.option, .control, .shift]), !entries(selection.ids).isEmpty else { return .ignored }
+            entriesPendingDeletion = entries(selection.ids)
+            return .handled
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transaction { $0.animation = nil }
         .task(id: waitKey) {
@@ -279,11 +291,12 @@ struct FilesBrowserView: View {
     }
 
     private func table(_ proxy: ScrollViewProxy) -> some View {
-        Table(service.entries, selection: $selection, sortOrder: $sortOrder,
+        Table(service.entries, selection: Binding(get: { selection.ids }, set: { selection.replace(with: $0) }), sortOrder: $sortOrder,
               columnCustomization: $columnCustomization) {
             TableColumn(String(localized: "Name"), value: \.name) { entry in
                 HStack(spacing: 6) {
                     FileIcon(entry: entry, thumbnail: service.thumbnail(for: entry.relativePath), size: 18)
+                        .accessibilityHidden(true)
                     Text(service.isSearching ? entry.relativePath : entry.name)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -334,7 +347,7 @@ struct FilesBrowserView: View {
         // rows on screen. Replacing every row of one table played its row
         // animation, and a click in the first ~0.5 s waited for it to finish
         // (measured 2026-10-10: 570–580 ms).
-        .id(service.tableID)
+        .tableFocus(id: service.tableID, searching: searchFocused)
         .onKeyPress(.space) { previewSelection() }
     }
 
@@ -342,7 +355,7 @@ struct FilesBrowserView: View {
 
     private var iconView: some View {
         ScrollViewReader { proxy in
-            icons
+            icons(proxy)
                 .onChange(of: service.entries.count, initial: true) { _, _ in reveal(proxy) }
         }
     }
@@ -350,39 +363,70 @@ struct FilesBrowserView: View {
     /// Selects and scrolls to the folder you came from once it is listed.
     private func reveal(_ proxy: ScrollViewProxy) {
         guard let id = service.revealOnOpen, service.entries.contains(where: { $0.id == id }) else { return }
-        selection = [id]
+        selection.select(id)
         proxy.scrollTo(id, anchor: .center)
         service.consumeReveal()
     }
 
-    private var icons: some View {
+    nonisolated private static let iconMinWidth: CGFloat = 104
+    nonisolated private static let iconSpacing: CGFloat = 8
+
+    private func icons(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             // Top-aligned rows: a two-line name grows down, the icons stay level.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 128), spacing: 8, alignment: .top)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.iconMinWidth, maximum: 128), spacing: Self.iconSpacing, alignment: .top)],
                       spacing: 16) {
                 ForEach(service.entries) { entry in
                     FileIconItem(entry: entry,
                                  thumbnail: service.thumbnail(for: entry.relativePath),
                                  name: service.isSearching ? entry.relativePath : entry.name,
                                  isSelected: selection.contains(entry.id))
-                        .onTapGesture {
-                            selection = [entry.id]
-                            if NSApp.currentEvent?.clickCount == 2 { service.activate(entry) }
-                        }
-                        .contextMenu { contextMenu(for: [entry]) }
+                        .onTapGesture { click(entry) }
+                        // On one of several selected icons the menu is for all of them.
+                        .contextMenu { contextMenu(for: selection.contains(entry.id) ? entries(selection.ids) : [entry]) }
+                        .accessibilityElement()
+                        .accessibilityLabel(entry.name)
+                        .accessibilityValue(kindText(entry))
+                        .accessibilityAddTraits(selection.contains(entry.id) ? .isSelected : [])
+                        .accessibilityAction { selection.select(entry.id) }
+                        .accessibilityAction(named: Text("Open")) { service.activate(entry) }
                         .onAppear { loadMoreIfLast(entry) }
                         .id(entry.id)
                 }
             }
+            // As many as the adaptive columns above fit in; the arrow keys go
+            // up and down by it.
+            .onGeometryChange(for: Int.self) {
+                Int(($0.size.width + Self.iconSpacing) / (Self.iconMinWidth + Self.iconSpacing))
+            } action: { iconColumns = $0 }
             .padding(16)
         }
         .contentShape(Rectangle())
-        .onTapGesture { selection = [] }
+        .onTapGesture {
+            iconsFocused = true
+            selection.clear()
+        }
         .focusable()
         .focusEffectDisabled()
+        .focused($iconsFocused)
+        .onAppear { if !searchFocused { iconsFocused = true } }
+        // A shortcut of its own, ahead of the menu's Select All, which takes
+        // ⌘A and does nothing here. Off while the search field has the focus.
+        .background {
+            Button { selection.selectAll(service.entries.map(\.id)) } label: { Color.clear }
+                .buttonStyle(.plain)
+                .keyboardShortcut("a", modifiers: .command)
+                .disabled(searchFocused)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onArrowKeys { direction, extending in
+            guard let id = selection.move(direction, columns: iconColumns, in: service.entries.map(\.id), extending: extending) else { return }
+            proxy.scrollTo(id)
+        }
         .onKeyPress(.space) { previewSelection() }
         .onKeyPress(.return) {
-            guard let entry = entries(selection).first else { return .ignored }
+            guard let entry = entries(selection.ids).first else { return .ignored }
             service.activate(entry)
             return .handled
         }
@@ -464,8 +508,17 @@ struct FilesBrowserView: View {
         service.entries.filter { ids.contains($0.id) }
     }
 
+    private func click(_ entry: FileEntry) {
+        iconsFocused = true
+        let event = NSApp.currentEvent
+        let modifiers = event?.modifierFlags ?? []
+        selection.click(entry.id, modifiers: modifiers, in: service.entries.map(\.id))
+        // Double-click opens; the click count keeps the single click instant.
+        if event?.clickCount == 2, modifiers.isDisjoint(with: [.shift, .command]) { service.activate(entry) }
+    }
+
     private func previewSelection() -> KeyPress.Result {
-        guard let entry = entries(selection).first(where: { !$0.isDirectory }) else { return .ignored }
+        guard let entry = entries(selection.ids).first(where: { !$0.isDirectory }) else { return .ignored }
         service.preview(entry)
         return .handled
     }

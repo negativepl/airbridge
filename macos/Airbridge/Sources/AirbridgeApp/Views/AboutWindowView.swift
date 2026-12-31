@@ -1,147 +1,66 @@
 import SwiftUI
-import AppKit
 
-/// Minimalist About window shown from Apple menu → "O aplikacji AirBridge".
-///
-/// Replaces the default macOS `orderFrontStandardAboutPanel` (old Aqua-style
-/// white panel) with a compact, native-feeling SwiftUI window: hero icon +
-/// app name + tagline, two credit rows (author, Claude), one primary GitHub
-/// button, and a subtle footer with version + MIT. Sized to fit without
-/// scrolling.
+/// The About window from the app menu: what the app is, its version, and where
+/// to find the rest. The team is in Settings (`AboutSection`).
 struct AboutWindowView: View {
-    @Environment(\.dismiss) private var dismiss
+    private static let repository = URL(string: "https://github.com/negativepl/airbridge")!
 
     private let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
 
     var body: some View {
-        VStack(spacing: 18) {
-            // Icon
+        VStack(spacing: 0) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable()
-                .frame(width: 112, height: 112)
-                .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+                .frame(width: 96, height: 96)
+                .accessibilityHidden(true)
 
-            // Name + version
-            VStack(spacing: 4) {
-                Text("AirBridge")
-                    .font(.abAppName)
+            Text(verbatim: "AirBridge")
+                .font(.abAppName)
+                .padding(.top, 12)
 
-                Text(String(localized: "Version \(version)"))
-                    .font(.ab(.footnote))
-                    .foregroundStyle(.secondary)
-            }
-
-            // Tagline
-            Text("Connect your phone with your Mac locally, without the cloud.")
+            Text("Version \(version)")
                 .font(.ab(.subheadline))
                 .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .padding(.top, 2)
+
+            Text("Connect your phone with your Mac locally, without the cloud.")
+                .font(.ab(.body))
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 32)
+                .padding(.top, 14)
 
-            // Credits — the same team roster as the About tab: Marcin at the
-            // top, then the Claude crew with their roles.
-            VStack(spacing: 0) {
-                creditRow(
-                    image: loadBundledImage("logo_negative"),
-                    fallback: "person.circle.fill",
-                    caption: String(localized: "Project lead"),
-                    name: "Marcin Baszewski",
-                    url: "https://github.com/negativepl"
-                )
-
-                ForEach(ClaudeTeam.members, id: \.name) { member in
-                    Divider()
-                        .padding(.horizontal, 14)
-
-                    creditRow(
-                        image: loadBundledImage("logo_claude"),
-                        fallback: "sparkles",
-                        caption: member.role,
-                        name: member.name,
-                        url: "https://anthropic.com"
-                    )
-                }
+            Form {
+                row("Source code", value: "GitHub", to: Self.repository)
+                row("What's new", to: Self.repository.appending(path: "releases"))
+                row("Report an Issue", to: Self.repository.appending(path: "issues"))
+                row("License", value: "MIT", to: AboutSection.licenseURL)
+                row("Author", value: "Marcin Baszewski", to: URL(string: "https://github.com/negativepl")!)
             }
-            .contentCard(cornerRadius: 14)
-            .padding(.horizontal, 20)
-
-            // Primary action
-            Button {
-                if let url = URL(string: "https://github.com/negativepl/airbridge") {
-                    NSWorkspace.shared.open(url)
-                }
-            } label: {
-                Label("Source Code on GitHub", systemImage: "curlybraces")
-                    .font(.ab(.subheadline, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.tint(.accentColor).interactive(), in: .capsule)
-            .padding(.horizontal, 20)
-
-            Spacer(minLength: 0)
-
-            // Footer
-            HStack(spacing: 6) {
-                Text("Open source")
-                Text("·")
-                Text("MIT")
-                Text("·")
-                Text("© 2026 Marcin Baszewski")
-            }
-            .font(.ab(.caption2))
-            .foregroundStyle(.tertiary)
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 32)
-        .padding(.bottom, 18)
-        // Taller than the original two-row layout — the team roster adds three
-        // credit rows and the window must still fit without scrolling.
-        .frame(width: 360, height: 700)
+        .padding(.top, 8)
+        .frame(width: 340)
     }
 
-    // MARK: - Credit row
-
-    private func creditRow(image: NSImage?, fallback: String, caption: String, name: String, url: String) -> some View {
-        Button {
-            if let u = URL(string: url) { NSWorkspace.shared.open(u) }
-        } label: {
-            HStack(spacing: 12) {
-                if let img = image {
-                    Image(nsImage: img)
-                        .resizable()
-                        .frame(width: 32, height: 32)
-                        .clipShape(Circle())
-                } else {
-                    Image(systemName: fallback)
-                        .font(.system(size: 22))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(caption)
-                        .font(.ab(.caption2))
-                        .foregroundStyle(.secondary)
-                    Text(name)
-                        .font(.ab(.subheadline, weight: .medium))
-                        .foregroundStyle(.primary)
-                }
-                Spacer(minLength: 0)
+    /// The whole row opens the page.
+    private func row(_ title: LocalizedStringKey, value: String = "", to url: URL) -> some View {
+        Link(destination: url) {
+            // Not LabeledContent: with the arrow in it, its value sat lower than the title.
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                Spacer()
+                Text(verbatim: value).foregroundStyle(.secondary)
                 Image(systemName: "arrow.up.right")
-                    .font(.ab(.caption, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Helpers
-
-    private func loadBundledImage(_ name: String) -> NSImage? {
-        guard let url = AppResources.bundle.url(forResource: name, withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
     }
 }

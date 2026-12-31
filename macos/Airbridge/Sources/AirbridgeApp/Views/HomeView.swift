@@ -323,14 +323,7 @@ struct HomeView: View {
             }
         }
         .padding(.vertical, 2)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            // As many as fit beside the full sidebar: narrowing it to its icons
-            // makes the photos larger, and none comes or goes on the way.
-            let sidebar = SidebarColumn.shared
-            guard !sidebar.isMoving else { return }
-            let room = width + sidebar.currentWidth - sidebar.expandedWidth
-            photoCount = min(max(Int((room + 6) / 100), 4), 12)
-        }
+        .onGeometryChange(for: Int.self) { min(max(Int(($0.size.width + 6) / 100), 4), 12) } action: { photoCount = $0 }
     }
 
     // MARK: - Batteries and storage
@@ -401,31 +394,12 @@ struct HomeView: View {
             || connectionService.headphoneHandoffPhase != .idle
     }
 
-    /// The headphones by name, where they are now and the move to the other
-    /// device.
     private var headphonesRow: some View {
-        let onPhone = connectionService.phoneHeadphoneState?.connected == true
-        let phase = connectionService.headphoneHandoffPhase
-        let toMac = onPhone || phase == .failed
-        return LabeledContent {
-            HStack(spacing: 10) {
-                Text(phase == .inProgress
-                     ? String(localized: "Moving…")
-                     : (onPhone ? String(localized: "On the phone")
-                                : String(localized: "On this Mac")))
-                Button(toMac ? String(localized: "Move to Mac")
-                             : String(localized: "Move to Phone")) {
-                    if toMac {
-                        connectionService.takeoverHeadphones()
-                    } else {
-                        connectionService.sendHeadphonesToPhone()
-                    }
-                }
-                .disabled(phase == .inProgress)
-            }
-        } label: {
-            Label(headphoneName, systemImage: "earbuds")
-        }
+        HeadphonesRow(name: headphoneName,
+                      onPhone: connectionService.phoneHeadphoneState?.connected == true,
+                      phase: connectionService.headphoneHandoffPhase,
+                      moveToMac: { connectionService.takeoverHeadphones() },
+                      moveToPhone: { connectionService.sendHeadphonesToPhone() })
     }
 
     private var headphoneName: String {
@@ -572,9 +546,7 @@ private struct PhotoTile: View {
         // The pointer is there a moment before the click: the large image is
         // then usually here when the photo opens.
         .onHover { if $0 { galleryService.requestPreview(photoId: photo.id) } }
-        .accessibilityLabel(photo.takenDate.map {
-            String(localized: "Photo, \($0.formatted(date: .long, time: .shortened))")
-        } ?? photo.filename)
+        .accessibilityLabel(photo.spokenName)
         .help(photo.takenDate?.formatted(date: .long, time: .shortened) ?? photo.filename)
     }
 }

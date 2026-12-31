@@ -38,15 +38,29 @@ enum DebugSnapshot {
             guard let method = class_getInstanceMethod(NSWindow.self, NSSelectorFromString(name)) else { continue }
             method_setImplementation(method, imp_implementationWithBlock(always))
         }
+        // Alerts and other windows opened later stay there too: the normal
+        // level means backstage in this copy.
+        if let method = class_getInstanceMethod(NSWindow.self, #selector(setter: NSWindow.level)) {
+            typealias SetLevel = @convention(c) (NSWindow, Selector, Int) -> Void
+            let original = unsafeBitCast(method_getImplementation(method), to: SetLevel.self)
+            let backstage: @convention(block) (NSWindow, Int) -> Void = { window, level in
+                let isNormal = level == NSWindow.Level.normal.rawValue
+                original(window, #selector(setter: NSWindow.level), isNormal ? backstageLevel.rawValue : level)
+            }
+            method_setImplementation(method, imp_implementationWithBlock(backstage))
+        }
         Task { @MainActor in
             while mainWindowEvenHidden() == nil { try? await Task.sleep(for: .milliseconds(20)) }
-            for window in NSApp.windows where window.canBecomeMain {
+            // Not `canBecomeMain`: no hidden window can.
+            for window in NSApp.windows where window.styleMask.contains(.titled) {
                 window.level = backstageLevel
                 window.ignoresMouseEvents = true
                 window.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces]
             }
             NSApp.unhideWithoutActivation()
-            mainWindowEvenHidden()?.orderBack(nil)
+            // Ordered while the app is still hidden, the window stays away.
+            while NSApp.isHidden { try? await Task.sleep(for: .milliseconds(20)) }
+            mainWindowEvenHidden()?.orderFrontRegardless()
         }
     }
 
@@ -102,7 +116,18 @@ enum DebugSnapshot {
         if target.hasPrefix("shot:") {
             showMainWindow()
             try? await Task.sleep(nanoseconds: 400_000_000)
-            if let main = mainWindow() { await capture(main.attachedSheet ?? main, name: String(target.dropFirst(5))) }
+            guard let main = mainWindow() else { return }
+            let name = String(target.dropFirst(5))
+            // A demo alert is drawn on a glass window of its own, so it is
+            // captured together with the window it covers.
+            if DemoMode.isEnabled, let sheet = main.attachedSheet {
+                let glass = NSApp.windows.filter { $0.isVisible && String(describing: type(of: $0)).contains("GlassEffect") }
+                guard let image = ownWindowsImage([sheet] + glass + [main], in: main.frame) else { return }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: directory.appendingPathComponent("\(name).png"))
+                return
+            }
+            await capture(main.attachedSheet ?? main, name: name)
             return
         }
         // "popover:<name>": the popover open over the main window.
@@ -136,6 +161,66 @@ enum DebugSnapshot {
             scroll.reflectScrolledClipView(scroll.contentView)
             return
         }
+        // "key:<name>:<command|shift|none>": a key press in the main window; the names are in press().
+        if target.hasPrefix("key:") {
+            let parts = target.split(separator: ":").map(String.init)
+            if parts.count == 3 { press(parts[1], modifiers: parts[2] == "command" ? .command : parts[2] == "shift" ? .shift : []) }
+            return
+        }
+        // "click:<x>x<y>:<count>:<command|shift|none>": a click in the main window.
+        if target.hasPrefix("click:") {
+            let parts = target.split(separator: ":").map(String.init)
+            let point = parts.count == 4 ? parts[1].split(separator: "x").compactMap { Double($0) } : []
+            guard point.count == 2, let count = Int(parts[2]) else { return }
+            click(CGPoint(x: point[0], y: point[1]), count: count,
+                  modifiers: parts[3] == "command" ? .command : parts[3] == "shift" ? .shift : [])
+            return
+        }
+        // "ax:<name>": what VoiceOver finds in the main window, as text.
+        if target.hasPrefix("ax:") {
+            var lines: [String] = []
+            // SwiftUI's elements answer the accessibility methods without
+            // declaring the protocol, so they are asked by name.
+            func ask(_ element: NSObject, _ name: String) -> Any? {
+                element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil
+            }
+            func walk(_ element: NSObject, _ depth: Int) {
+                guard depth < 60 else { return }
+                let actions = (ask(element, "accessibilityCustomActions") as? [NSAccessibilityCustomAction])?.map { $0.name } ?? []
+                lines.append(String(repeating: " ", count: depth) + [
+                    ask(element, "accessibilityRole") as? String, ask(element, "accessibilityLabel") as? String,
+                    ask(element, "accessibilityValue").map { "\($0)" },
+                    ask(element, "isAccessibilitySelected") as? Bool == true ? "SELECTED" : nil, actions.isEmpty ? nil : "actions=\(actions)",
+                ].compactMap { $0 }.joined(separator: " | "))
+                (ask(element, "accessibilityChildren") as? [NSObject])?.forEach { walk($0, depth + 1) }
+            }
+            // SwiftUI builds its elements only once an assistive app has asked.
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            try? await Task.sleep(for: .milliseconds(300))
+            if let window = mainWindow() {
+                lines.append("first responder: \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
+                walk(window, 0)
+            }
+            try? lines.joined(separator: "\n").write(to: directory.appendingPathComponent("\(target.dropFirst(3)).txt"), atomically: true, encoding: .utf8)
+            return
+        }
+        // "menubar:<name>": the app's own menu, first submenu, as text.
+        if target.hasPrefix("menubar:") {
+            let items = NSApp.mainMenu?.items.first?.submenu?.items ?? []
+            try? items.map { "\($0.title) | \($0.keyEquivalent) | \($0.isEnabled)" }.joined(separator: "\n")
+                .write(to: directory.appendingPathComponent("\(target.dropFirst(8)).txt"), atomically: true, encoding: .utf8)
+            return
+        }
+        // "alert:<n>": presses the n-th button of the open alert.
+        if target.hasPrefix("alert:"), let n = Int(target.dropFirst(6)) {
+            func buttons(_ view: NSView) -> [NSButton] {
+                (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+            }
+            let all = mainWindow()?.attachedSheet?.contentView.map(buttons)?.filter { !$0.isHidden && !$0.title.isEmpty } ?? []
+            Diag.log("Snapshot", "alert buttons: \(all.map(\.title))")
+            if all.indices.contains(n) { all[n].performClick(nil) }
+            return
+        }
         // "action:gallery-open" — runs a debug action without capturing.
         if target.hasPrefix("action:") {
             NotificationCenter.default.post(name: .airbridgeDebugAction, object: String(target.dropFirst(7)))
@@ -155,6 +240,76 @@ enum DebugSnapshot {
         if let main = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             await capture(main, name: target)
         }
+    }
+
+    /// A backstage window is never key, and macOS keeps a plain click on such
+    /// a window (⌘-clicks go through) and has no target for menu commands.
+    /// From the first click or key press on it says it is key.
+    private static let actsAsKeyWindow: Void = {
+        guard isBackstage else { return }
+        let always: @convention(block) (AnyObject) -> Bool = { _ in true }
+        let front: @convention(block) (AnyObject) -> NSWindow? = { _ in
+            MainActor.assumeIsolated { mainWindow().map { $0.attachedSheet ?? $0 } }
+        }
+        // A key nothing takes makes macOS beep, and nobody sees why: log it.
+        let quiet: @convention(block) (AnyObject, Selector) -> Void = { _, selector in
+            Diag.log("Snapshot", "nothing took \(NSStringFromSelector(selector))")
+        }
+        for type in [NSResponder.self, NSWindow.self] {
+            guard let method = class_getInstanceMethod(type, #selector(NSResponder.noResponder(for:))) else { continue }
+            method_setImplementation(method, imp_implementationWithBlock(quiet))
+        }
+        for name in ["isKeyWindow", "isMainWindow"] {
+            guard let method = class_getInstanceMethod(NSWindow.self, NSSelectorFromString(name)) else { continue }
+            method_setImplementation(method, imp_implementationWithBlock(always))
+        }
+        if let method = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)) {
+            method_setImplementation(method, imp_implementationWithBlock(always))
+        }
+        for name in ["keyWindow", "mainWindow"] {
+            guard let method = class_getInstanceMethod(NSApplication.self, NSSelectorFromString(name)) else { continue }
+            method_setImplementation(method, imp_implementationWithBlock(front))
+        }
+    }()
+
+    /// Clicks the main window's content at a point counted from its top left.
+    static func click(_ point: CGPoint, count: Int, modifiers: NSEvent.ModifierFlags) {
+        actsAsKeyWindow
+        guard let window = mainWindow(), let height = window.contentView?.frame.height else { return }
+        if isBackstage {
+            // The first click on a window that is not in front belongs to it, not to its content.
+            let always: @convention(block) (AnyObject, NSEvent?) -> Bool = { _, _ in true }
+            var view = window.contentView?.hitTest(CGPoint(x: point.x, y: height - point.y))
+            while let current = view {
+                if let method = class_getInstanceMethod(type(of: current), #selector(NSView.acceptsFirstMouse(for:))) {
+                    method_setImplementation(method, imp_implementationWithBlock(always))
+                }
+                view = current.superview
+            }
+        }
+        for clickCount in 1...max(count, 1) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: point.x, y: height - point.y), modifierFlags: modifiers,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: clickCount, pressure: type == .leftMouseDown ? 1 : 0) else { return }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+    }
+
+    private static func press(_ key: String, modifiers: NSEvent.ModifierFlags) {
+        let keys: [String: (String, UInt16)] = ["a": ("a", 0), "escape": ("\u{1b}", 53), "delete": ("\u{7f}", 51), "return": ("\r", 36), "minus": ("-", 27), "r": ("r", 15), "comma": (",", 43), "space": (" ", 49),
+                                                "up": ("\u{f700}", 126), "down": ("\u{f701}", 125), "left": ("\u{f702}", 123), "right": ("\u{f703}", 124)]
+        actsAsKeyWindow
+        guard let window = mainWindow().map({ $0.attachedSheet ?? $0 }), let (characters, code) = keys[key],
+              let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
+        // Through the app's queue, as a real press: handed straight to the
+        // window it skips SwiftUI's keyboard shortcuts.
+        NSApp.postEvent(event, atStart: false)
     }
 
     private static func mainWindow() -> NSWindow? {

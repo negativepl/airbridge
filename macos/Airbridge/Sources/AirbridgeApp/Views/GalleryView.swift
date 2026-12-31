@@ -17,14 +17,15 @@ struct GalleryView: View {
     /// opening or closing a photo never moves it. Presented by the main
     /// window (see GalleryInspector).
     let inspector: GalleryInspector
-    @State private var selection: String?
+    @State private var selection = GridSelection()
+    @FocusState private var gridFocused: Bool
     /// "11.06–09.09.2025": the dates of the photos in view, under the title.
     @State private var visibleRange = ""
     /// Where the scroll is, written on every scrolled frame. A plain reference
     /// (not observed) so scrolling never re-renders the gallery; read when a
     /// zoom or a close needs it.
     @State private var scrollProbe = ScrollProbe()
-    @State private var photoPendingDeletion: GalleryPhotoMeta?
+    @State private var photosPendingDeletion: [GalleryPhotoMeta] = []
     /// Scroll the grid to a photo (a fresh value each time, so a repeat counts).
     @State private var scrollRequest: ScrollRequest?
     /// Zoom level as a column count, like Photos: resizing the window scales
@@ -44,6 +45,7 @@ struct GalleryView: View {
         ZStack {
             content
                 .allowsHitTesting(viewer.photo == nil)
+                .accessibilityHidden(viewer.photo != nil)
             if let photo = openPhotoMeta {
                 let id = photo.id, opening = viewer.opening
                 PhotoViewer(
@@ -60,7 +62,7 @@ struct GalleryView: View {
                     prepareClose: { id in
                         // The tile is off screen: bring it in with the smallest
                         // scroll, so the grid stays where the user left it.
-                        selection = id
+                        selection.select(id)
                         scrollRequest = ScrollRequest(id: id, anchor: nil)
                     },
                     actions: viewerActions,
@@ -78,24 +80,34 @@ struct GalleryView: View {
                         guard opening == viewer.opening else { return }
                         viewer.land()
                         withAnimation(Self.chromeMorph) { viewer.chrome = false }
+                        gridFocused = true
                     }
                 )
                 .id(opening)
                 .zIndex(1)
             }
         }
+        // Edit ▸ Delete and ⌫, in the grid and over a photo; ⌘⌫ too, as the
+        // Finder (the toolbar button's own shortcut does not reach it).
+        .onDeleteCommand(perform: deleteCommand)
+        .onCommand(#selector(NSResponder.deleteToBeginningOfLine(_:)), perform: deleteCommand)
         // The viewer's area, so a new viewer knows it on its first frame.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [scrollProbe] in
             scrollProbe.viewerArea = $0
         }
-        .onChange(of: infoPhoto, initial: true) { _, photo in
-            inspector.photo = photo
+        .onChange(of: infoPhotos, initial: true) { _, photos in
+            inspector.photos = photos
+        }
+        // Deleted, or gone from the phone. While the listing is fetched afresh
+        // it is empty and says nothing about what was selected.
+        .onChange(of: galleryService.photos) { _, photos in
+            if !photos.isEmpty || !galleryService.isLoading { selection.keep(Set(photos.map(\.id))) }
         }
         // Opened from Home: under the photo, unseen, the grid goes to its tile,
         // so closing it finds the tile there. Also on the gallery's first showing.
         .onChange(of: viewer.opening, initial: true) {
             guard let id = viewer.photo, !viewer.zooms else { return }
-            selection = id
+            selection.select(id)
             scrollRequest = ScrollRequest(id: id, anchor: nil)
         }
         // The open photo left the listing (deleted on the phone): without its
@@ -115,7 +127,6 @@ struct GalleryView: View {
             case "gallery-open":
                 if viewer.photo == nil,
                    let id = scrollProbe.visibleIDs.dropFirst(min(6, max(scrollProbe.visibleIDs.count - 1, 0))).first {
-                    selection = id
                     open(id)
                 }
             case "gallery-info": toggleInfo()
@@ -123,7 +134,15 @@ struct GalleryView: View {
             case "gallery-info-off": inspector.shown = false
             case "gallery-next": if let id = viewer.photo { step(from: id, by: 1) }
             case let action? where action.hasPrefix("gallery-select-"):
-                selection = String(action.dropFirst("gallery-select-".count))
+                selection.select(String(action.dropFirst("gallery-select-".count)))
+            // "gallery-click-<place in the grid>-<count>-<shift|command|none>": a real click on the tile.
+            case let action? where action.hasPrefix("gallery-click-"):
+                let parts = action.dropFirst("gallery-click-".count).split(separator: "-").map(String.init)
+                guard parts.count == 3, let n = Int(parts[0]), let clicks = Int(parts[1]),
+                      galleryService.photos.indices.contains(n),
+                      let frame = scrollProbe.tileFrames[galleryService.photos[n].id] else { return }
+                DebugSnapshot.click(CGPoint(x: frame.midX, y: frame.midY), count: clicks,
+                                    modifiers: parts[2] == "shift" ? .shift : parts[2] == "command" ? .command : [])
             default: break
             }
         }
@@ -144,48 +163,70 @@ struct GalleryView: View {
             // dropped the old listing and the main window closed the photo;
             // neither is repeated here, as this may run only once the gallery
             // is on screen again, with a photo just opened from Home.
-            selection = nil
+            selection.clear()
             // Its answer would go to the phone now active.
-            photoPendingDeletion = nil
+            photosPendingDeletion = []
             if connectionService.isConnected, !galleryService.isCurrent { galleryService.refreshNewest() }
         }
         .alert(
-            photoPendingDeletion.map { String(localized: "Delete \"\($0.filename)\" from the phone?") } ?? "",
-            isPresented: Binding(get: { photoPendingDeletion != nil }, set: { if !$0 { photoPendingDeletion = nil } }),
-            presenting: photoPendingDeletion
-        ) { photo in
+            deletionTitle,
+            isPresented: Binding(get: { !photosPendingDeletion.isEmpty }, set: { if !$0 { photosPendingDeletion = [] } }),
+            presenting: photosPendingDeletion
+        ) { doomed in
             Button("Delete", role: .destructive) {
                 // Deleting the open photo shows its neighbour, as Photos does;
                 // the last one left closes the viewer.
-                if viewer.photo == photo.id {
-                    let photos = galleryService.photos
-                    if let i = photos.firstIndex(where: { $0.id == photo.id }) {
+                if let open = viewer.photo, doomed.contains(where: { $0.id == open }) {
+                    // Past those already on their way out.
+                    let photos = galleryService.photos.filter { $0.id == open || !galleryService.deletingPhotos.contains($0.id) }
+                    if let i = photos.firstIndex(where: { $0.id == open }) {
                         let neighbour = photos.indices.contains(i + 1) ? photos[i + 1] : (i > 0 ? photos[i - 1] : nil)
                         if let neighbour {
-                            selection = neighbour.id
+                            selection.select(neighbour.id)
                             viewer.step(to: neighbour.id)
                         } else {
                             viewer.close()
                         }
                     }
                 }
-                galleryService.deletePhoto(photoId: photo.id)
-                photoPendingDeletion = nil
+                galleryService.deletePhotos(doomed.map(\.id))
+                selection.keep(Set(selectableIDs))
+                photosPendingDeletion = []
             }
-            Button("Cancel", role: .cancel) { photoPendingDeletion = nil }
-        } message: { _ in
-            Text("The photo will be removed from the phone's library. This cannot be undone.")
+            Button("Cancel", role: .cancel) { photosPendingDeletion = [] }
+        } message: { doomed in
+            Text(doomed.count > 1
+                 ? String(localized: "The photos will be removed from the phone's library. This cannot be undone.")
+                 : String(localized: "The photo will be removed from the phone's library. This cannot be undone."))
         }
         .alert(
-            String(localized: "Could Not Delete Photo"),
-            isPresented: Binding(get: { galleryService.deleteError != nil }, set: { if !$0 { galleryService.deleteError = nil } })
-        ) {
-            Button("OK") { galleryService.deleteError = nil }
-        } message: {
-            Text(galleryService.deleteError == "declined"
+            failureTitle,
+            isPresented: Binding(get: { galleryService.deletionFailure != nil }, set: { if !$0 { galleryService.deletionFailure = nil } }),
+            presenting: galleryService.deletionFailure
+        ) { _ in
+            Button("OK") { galleryService.deletionFailure = nil }
+        } message: { failure in
+            Text(failure.declined
                  ? String(localized: "The deletion was declined on the phone.")
+                 : failure.count > 1
+                 ? String(localized: "The phone could not delete these photos.")
                  : String(localized: "The phone could not delete this photo."))
         }
+    }
+
+    private var deletionTitle: String {
+        guard let first = photosPendingDeletion.first else { return "" }
+        if photosPendingDeletion.count > 1 {
+            return String(localized: "Delete \(photosPendingDeletion.count) photos from the phone?")
+        }
+        return String(localized: "Delete \"\(first.filename)\" from the phone?")
+    }
+
+    private var failureTitle: String {
+        let count = galleryService.deletionFailure?.count ?? 1
+        return count > 1
+            ? String(localized: "Could Not Delete \(count) Photos")
+            : String(localized: "Could Not Delete Photo")
     }
 
     @ViewBuilder
@@ -229,17 +270,12 @@ struct GalleryView: View {
                 ) {
                     ForEach(galleryService.photos) { photo in
                         GalleryTile(photo: photo, galleryService: galleryService,
-                                    isSelected: selection == photo.id && (viewer.photo != photo.id || viewer.landed),
-                                    isOpen: viewer.photo == photo.id, probe: scrollProbe)
-                            .onTapGesture {
-                                selection = photo.id
-                                // Ask for the large image on the first click: a
-                                // double-click then usually opens it already sharp.
-                                galleryService.requestPreview(photoId: photo.id)
-                                // Double-click opens, like Photos; reading the
-                                // click count keeps the single click instant.
-                                if NSApp.currentEvent?.clickCount == 2 { open(photo.id) }
-                            }
+                                    isSelected: selection.contains(photo.id) && (viewer.photo != photo.id || viewer.landed),
+                                    isOpen: viewer.photo == photo.id,
+                                    isDeleting: galleryService.deletingPhotos.contains(photo.id), probe: scrollProbe)
+                            .onTapGesture { click(photo.id) }
+                            .accessibilityAction { selection.select(photo.id) }
+                            .accessibilityAction(named: Text("Open")) { open(photo.id) }
                             .contextMenu { contextMenu(photo) }
                             .onAppear { prefetchIfNear(photo) }
                     }
@@ -255,6 +291,8 @@ struct GalleryView: View {
                     .opacity(galleryService.isLoading ? 1 : 0)
                     .frame(height: 44)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { selection.clear() }
             // One continuous grid, as Photos' library: the dates of the photos in
             // view go under the title instead of day headers splitting the grid.
             .onScrollTargetVisibilityChange(idType: String.self) { visibleIDs in
@@ -281,25 +319,81 @@ struct GalleryView: View {
         // plain window background up there, where toggling the Info column
         // left a lighter band.
         .toolbarBackgroundVisibility(hidesHeaderBackground ? .hidden : .automatic, for: .windowToolbar)
-        .navigationSubtitle(showsViewerChrome ? (openPhotoPosition ?? visibleRange) : visibleRange)
+        .navigationSubtitle(showsViewerChrome ? (openPhotoPosition ?? visibleRange) : gridSubtitle)
         .focusable()
         .focusEffectDisabled()
+        .focused($gridFocused)
+        .onAppear { if viewer.photo == nil { gridFocused = true } }
+        .onArrowKeys { direction, extending in
+            guard let id = selection.move(direction, columns: columns, in: selectableIDs, extending: extending) else { return }
+            scrollRequest = ScrollRequest(id: id, anchor: nil)
+        }
         .onKeyPress(.return) {
-            guard let selection else { return .ignored }
-            open(selection)
+            guard let id = selection.single else { return .ignored }
+            open(id)
             return .handled
         }
+        .onKeyPress(.escape) {
+            guard selection.count > 0 else { return .ignored }
+            selection.clear()
+            return .handled
+        }
+        .onCommand(#selector(NSResponder.selectAll(_:))) { selection.selectAll(selectableIDs) }
         .toolbar { toolbar }
+    }
+
+    private func click(_ id: String) {
+        gridFocused = true
+        let event = NSApp.currentEvent
+        let modifiers = event?.modifierFlags ?? []
+        selection.click(id, modifiers: modifiers, in: selectableIDs)
+        if modifiers.isDisjoint(with: [.shift, .command]) {
+            // Ask for the large image on the first click: a double-click then
+            // usually opens it already sharp.
+            galleryService.requestPreview(photoId: id)
+            // Double-click opens, like Photos; reading the click count keeps
+            // the single click instant.
+            if event?.clickCount == 2 { open(id) }
+        }
+    }
+
+    private func deleteCommand() {
+        if viewer.photo == nil {
+            photosPendingDeletion = selectedPhotos
+        } else if showsViewerChrome, !viewer.leaving, let photo = openPhotoMeta {
+            photosPendingDeletion = [photo]
+        }
+    }
+
+    /// In the grid's order.
+    private var selectedPhotos: [GalleryPhotoMeta] {
+        galleryService.photos.filter { selection.contains($0.id) }
+    }
+
+    /// In the grid's order, without those on their way out.
+    private var selectableIDs: [String] {
+        galleryService.photos.map(\.id).filter { !galleryService.deletingPhotos.contains($0) }
+    }
+
+    /// How many are selected or being deleted, else the dates in view.
+    private var gridSubtitle: String {
+        if selection.count > 1 { return String(localized: "\(selection.count) photos selected") }
+        return deletionStatus ?? visibleRange
+    }
+
+    private var deletionStatus: String? {
+        let count = galleryService.deletingPhotos.count
+        return count > 0 ? String(localized: "Deleting \(count) photos…") : nil
     }
 
     private func toggleInfo() {
         inspector.shown.toggle()
     }
 
-    /// The photo the inspector describes: the open one, else the selected one.
-    private var infoPhoto: GalleryPhotoMeta? {
-        guard let id = viewer.photo ?? selection else { return nil }
-        return galleryService.photos.first { $0.id == id }
+    /// What the inspector describes: the open photo, else the selected ones.
+    private var infoPhotos: [GalleryPhotoMeta] {
+        if viewer.photo != nil { return openPhotoMeta.map { [$0] } ?? [] }
+        return selection.count > 0 ? selectedPhotos : []
     }
 
     /// The viewer's title and toolbar, while its photo still exists.
@@ -317,6 +411,10 @@ struct GalleryView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         let isOpen = showsViewerChrome
+        // With several photos selected the last button deletes them.
+        let deletes = isOpen || selection.count > 1
+        // The button that was pressed shows that the deletion is under way.
+        let status = deletes ? nil : deletionStatus
         ToolbarItem(placement: .navigation) {
             Button { viewerActions.back() } label: {
                 Label("Back", systemImage: "chevron.backward")
@@ -349,24 +447,30 @@ struct GalleryView: View {
             .keyboardShortcut(isOpen ? nil : KeyboardShortcut("+", modifiers: .command))
             .help(isOpen ? String(localized: "Download the original to this Mac") : "")
             .disabled(!isOpen && columns <= Self.columnRange.lowerBound)
-            Button(role: isOpen ? .destructive : nil) {
-                if isOpen, let photo = openPhotoMeta { photoPendingDeletion = photo } else { galleryService.clearAndReload() }
+            Button(role: deletes ? .destructive : nil) {
+                // Not disabled meanwhile: that would dim the spinner.
+                if status != nil { return }
+                if isOpen, let photo = openPhotoMeta { photosPendingDeletion = [photo] }
+                else if deletes { photosPendingDeletion = selectedPhotos }
+                else { galleryService.clearAndReload() }
             } label: {
-                ToolbarSymbolLabel(title: isOpen ? String(localized: "Delete from Phone") : String(localized: "Refresh"),
-                                   symbol: isOpen ? "trash" : "arrow.clockwise")
+                ToolbarSymbolLabel(title: status ?? (deletes ? String(localized: "Delete from Phone") : String(localized: "Refresh")),
+                                   symbol: status != nil ? nil : deletes ? "trash" : "arrow.clockwise")
             }
-            .keyboardShortcut(isOpen ? KeyboardShortcut(.delete, modifiers: .command) : nil)
+            .keyboardShortcut(deletes ? KeyboardShortcut(.delete, modifiers: .command) : nil)
         }
         ToolbarItem(placement: .primaryAction) { InfoButton(action: toggleInfo) }
     }
 
     @ViewBuilder
     private func contextMenu(_ photo: GalleryPhotoMeta) -> some View {
-        Button("Open") { open(photo.id) }
-        Button("Download") { galleryService.downloadPhoto(photoId: photo.id) }
+        // On one of several selected photos the menu is for all of them.
+        let many = selection.count > 1 && selection.contains(photo.id)
+        if !many { Button("Open") { open(photo.id) } }
+        Button("Download") { galleryService.downloadPhotos(many ? selectedPhotos.map(\.id) : [photo.id]) }
         Divider()
         Button("Delete from Phone…", role: .destructive) {
-            photoPendingDeletion = photo
+            photosPendingDeletion = many ? selectedPhotos : [photo]
         }
     }
 
@@ -380,7 +484,7 @@ struct GalleryView: View {
 
     /// The viewer zooms itself out of the tile (see PhotoViewer).
     private func open(_ id: String) {
-        selection = id
+        selection.select(id)
         viewer.zoom(into: id)
     }
 
@@ -411,7 +515,7 @@ struct GalleryView: View {
         let j = i + delta
         if j >= photos.count - 3 { galleryService.loadNextPage() }
         guard photos.indices.contains(j) else { return }
-        selection = photos[j].id
+        selection.select(photos[j].id)
         viewer.step(to: photos[j].id)
         // Behind the backdrop, not seen: Esc then always finds the tile on
         // screen and the photo flies back on the next frame, without a scroll.
@@ -475,6 +579,8 @@ private struct GalleryTile: View {
     /// The photo is open in the viewer (or zooming in or out of it): its
     /// image is there, not here, and so is the selection outline.
     let isOpen: Bool
+    /// Fades at once and takes no clicks; it goes when the phone confirms.
+    let isDeleting: Bool
     /// Receives the tile's frame, where the viewer's zoom starts and ends.
     let probe: ScrollProbe
 
@@ -504,7 +610,13 @@ private struct GalleryTile: View {
                     Rectangle().strokeBorder(.tint, lineWidth: 3)
                 }
             }
+            .opacity(isDeleting ? 0.3 : 1)
+            .animation(.easeOut(duration: 0.2), value: isDeleting)
             .contentShape(Rectangle())
+            .allowsHitTesting(!isDeleting)
+            .accessibilityElement()
+            .accessibilityLabel(photo.spokenName)
+            .accessibilityAddTraits(isSelected ? [.isImage, .isSelected] : .isImage)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 probe.tileFrames[photo.id] = frame
             }
@@ -535,6 +647,11 @@ private struct InfoButton: View {
 }
 
 extension GalleryPhotoMeta {
+    /// What VoiceOver says for the photo.
+    var spokenName: String {
+        takenDate.map { String(localized: "Photo, \($0.formatted(date: .long, time: .shortened))") } ?? filename
+    }
+
     /// When the photo was taken; nil when the phone reported no date.
     var takenDate: Date? {
         dateTaken > 0 ? Date(timeIntervalSince1970: TimeInterval(dateTaken) / 1000) : nil
@@ -552,17 +669,21 @@ final class GalleryInspector {
     var shown: Bool = UserDefaults.standard.bool(forKey: "gallery.showInfo") {
         didSet { UserDefaults.standard.set(shown, forKey: "gallery.showInfo") }
     }
-    /// The open photo, else the selected one.
-    var photo: GalleryPhotoMeta?
+    /// The open photo, else the selected ones.
+    var photos: [GalleryPhotoMeta] = []
 }
 
 /// The Info inspector: the photo's details as a grouped form, as in Photos.
 struct PhotoInfo: View {
-    let photo: GalleryPhotoMeta?
+    let photos: [GalleryPhotoMeta]
 
     @ViewBuilder
     var body: some View {
-        if let photo {
+        if photos.count > 1 {
+            ContentUnavailableView(String(localized: "\(photos.count) photos selected"), systemImage: "photo.stack",
+                                   description: Text(ByteCountFormatter.string(
+                                       fromByteCount: photos.reduce(0) { $0 + $1.size }, countStyle: .file)))
+        } else if let photo = photos.first {
             PhotoInfoForm(photo: photo)
         } else {
             ContentUnavailableView("No Selection", systemImage: "photo")
@@ -815,6 +936,9 @@ private struct PhotoViewer: View {
                     .overlay { picture }
                     .clipped()
                     .contentShape(Rectangle())
+                    .accessibilityElement()
+                    .accessibilityLabel(photo.spokenName)
+                    .accessibilityAddTraits(.isImage)
                     .rotationEffect(rotation)
                     .scaleEffect(scale)
                     .offset(offset)
@@ -838,7 +962,7 @@ private struct PhotoViewer: View {
             withAnimation(reduceMotion ? nil : Self.adjust) { rotation -= .degrees(90) }
         }
         actions.download = { [galleryService] in
-            galleryService.downloadPhoto(photoId: id)
+            galleryService.downloadPhotos([id])
             actions.downloaded = true
         }
     }
@@ -1029,7 +1153,8 @@ private struct ScrollRequest: Equatable {
 /// each one to a dot first or (Magic Replace) moves each in its own way.
 private struct ToolbarSymbolLabel: View {
     let title: String
-    let symbol: String
+    /// Nil shows a spinner in its place.
+    let symbol: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1037,9 +1162,17 @@ private struct ToolbarSymbolLabel: View {
             Text(title)
         } icon: {
             ZStack {
-                Image(systemName: symbol)
-                    .id(symbol)
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+                if let symbol {
+                    Image(systemName: symbol)
+                        .id(symbol)
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+                } else {
+                    // A symbol, not a ProgressView: for one of those macOS
+                    // takes the button out of the group and moves the others.
+                    Image(systemName: "progress.indicator")
+                        .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
+                        .transition(.opacity)
+                }
             }
             // Its own animation: the symbol also changes outside any
             // withAnimation (a photo closed, a download done).

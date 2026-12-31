@@ -35,9 +35,11 @@ struct MenuBarView: View {
                     }
                 }
                 MenuRow(title: L10n.captureScan, disabled: !connectionService.phoneCanCapture) {
+                    MenuBarMenu.close()
                     fileTransferService.requestCapture(.scan)
                 }
                 MenuRow(title: L10n.capturePhoto, disabled: !connectionService.phoneCanCapture) {
+                    MenuBarMenu.close()
                     fileTransferService.requestCapture(.photo)
                 }
                 if !connectionService.phoneCanCapture {
@@ -78,17 +80,19 @@ struct MenuBarView: View {
                 MenuDivider()
             }
 
-            // Settings in a group of its own; opening and quitting the app
-            // close the menu, as in the system's own menu bar extras.
+            // Settings in a group of its own. Items that go on elsewhere close
+            // the menu, as in any menu; it stays for those that show their
+            // result in it (ringing, the headphones' move, the active phone).
             MenuRow(title: String(localized: "Settings…")) {
+                MainWindow.request(.settings)
                 openMainWindow()
-                NotificationCenter.default.post(name: .airbridgeShowSettings, object: nil)
             }
             MenuDivider()
             MenuRow(title: L10n.openAirbridge) {
                 openMainWindow()
             }
             MenuRow(title: L10n.quit) {
+                MenuBarMenu.close()
                 clipboardService.stopMonitoring()
                 Task {
                     await connectionService.stopServer()
@@ -192,8 +196,11 @@ struct MenuBarView: View {
     }
 
     private func openMainWindow() {
-        openWindow(id: "main")
+        MenuBarMenu.close()
+        // First, so the window takes the keyboard once: opened before, it
+        // lost it again to the closing menu, and its sidebar icons blinked twice.
         NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: "main")
     }
 
     /// "78%", "78%, ładowanie" or "78%, do pełna za 33 min".
@@ -266,9 +273,6 @@ struct MenuBarView: View {
 }
 
 extension Notification.Name {
-    /// Posted by the menu bar's "Settings…" item: the main window shows its
-    /// Settings tab.
-    static let airbridgeShowSettings = Notification.Name("airbridgeShowSettings")
     /// Selects a main-window tab by `NavigationItem` raw value (the object).
     static let airbridgeSelectTab = Notification.Name("airbridgeSelectTab")
     /// Debug builds: a named action for screen recordings ("gallery-open").
@@ -298,29 +302,36 @@ private struct MenuDivider: View {
 }
 
 /// A device in the menu, laid out like a Bluetooth-menu device: a round icon
-/// (accent when it is connected here), the name and one line of state, and an
-/// optional small capsule button at the end.
+/// (accent when it is connected here), the name and one line of state.
 private struct DeviceRow: View {
     let systemImage: String
     let active: Bool
     let title: String
     let subtitle: String
     var checked: Bool = false
-    var busy: Bool = false
-    var actionTitle: String? = nil
-    var action: () -> Void = {}
     /// Makes the whole row selectable (several phones: pick the active one).
     var onSelect: (() -> Void)? = nil
 
-    @State private var isHovered = false
-
     var body: some View {
+        if let onSelect {
+            Button(action: onSelect) { content }
+                .buttonStyle(MenuRowStyle())
+                .accessibilityAddTraits(checked ? .isSelected : [])
+        } else {
+            content
+                .padding(.horizontal, MenuRowStyle.margin)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 8) {
             Image(systemName: systemImage)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(active ? Color.white : Color.primary)
                 .frame(width: 26, height: 26)
                 .background(Circle().fill(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.ab(.subheadline))
@@ -332,35 +343,20 @@ private struct DeviceRow: View {
                     .contentTransition(.numericText())
             }
             Spacer(minLength: 12)
-            if busy {
-                ProgressView().controlSize(.mini)
-            } else if let actionTitle {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-            } else if checked {
+            if checked {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(onSelect != nil && isHovered ? Color.primary.opacity(0.08) : .clear)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 6)
-        .onHover { isHovered = $0 }
-        .onTapGesture { onSelect?() }
     }
 }
 
-/// A plain menu item: text only, hover fill like the system menu extras
-/// (Wi-Fi, Bluetooth, Control Center) on Tahoe.
-private struct MenuRow: View {
+/// A plain menu item: text only.
+struct MenuRow: View {
     let title: String
     /// A small spinner at the end while the row's action runs.
     var loading: Bool = false
@@ -368,44 +364,53 @@ private struct MenuRow: View {
     var disabled: Bool = false
     let action: () -> Void
 
-    @State private var isHovered = false
-    @State private var isPressed = false
-
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.ab(.subheadline))
-                .foregroundStyle(disabled ? .tertiary : .primary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            if loading {
-                ProgressView().controlSize(.mini)
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(backgroundFill)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 6)
-        .onHover { isHovered = disabled ? false : $0 }
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !disabled { isPressed = true } }
-                .onEnded { _ in
-                    isPressed = false
-                    if !disabled { action() }
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.ab(.subheadline))
+                    .foregroundStyle(disabled ? .tertiary : .primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if loading {
+                    ProgressView().controlSize(.mini)
                 }
-        )
-        .accessibilityAddTraits(disabled ? [] : .isButton)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+        }
+        .buttonStyle(MenuRowStyle())
+        .disabled(disabled)
+    }
+}
+
+/// A button drawn as an item of the system menu extras (Wi-Fi, Bluetooth,
+/// Control Center): filled under the pointer, a shade darker while pressed.
+private struct MenuRowStyle: ButtonStyle {
+    static let margin: CGFloat = 6
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration)
     }
 
-    private var backgroundFill: Color {
-        if disabled { return .clear }
-        if isPressed { return Color.primary.opacity(0.14) }
-        if isHovered { return Color.primary.opacity(0.08) }
-        return .clear
+    private struct Row: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            configuration.label
+                .background(shape.fill(Color.primary.opacity(fill)))
+                .contentShape(shape)
+                .contentShape(.focusEffect, shape)
+                .onHover { isHovered = $0 }
+                .padding(.horizontal, MenuRowStyle.margin)
+        }
+
+        private var fill: Double {
+            guard isEnabled else { return 0 }
+            return configuration.isPressed ? 0.14 : isHovered ? 0.08 : 0
+        }
     }
 }

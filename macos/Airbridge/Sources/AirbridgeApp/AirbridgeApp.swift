@@ -339,12 +339,15 @@ struct AirbridgeApp: App {
                     .disabled(!connectionService.isConnected)
             }
 
-            // View ▸ the shortcut other apps have for hiding their sidebar.
-            CommandGroup(after: .sidebar) {
-                Button(SidebarToggle.title(.shared)) { SidebarColumn.shared.toggle() }
-                    .keyboardShortcut("s", modifiers: [.control, .command])
-                    .disabled(!onboardingCompleted)
+            // View ▸ Refresh, ⌘R, for the tab on screen.
+            CommandGroup(before: .sidebar) {
+                RefreshMenuButton(galleryService: galleryService, filesBrowserService: filesBrowserService,
+                                  smsService: smsService)
+                Divider()
             }
+
+            // View ▸ Show/Hide Sidebar, with the system's own shortcut.
+            SidebarCommands()
 
             // Replace Apple menu → About with our custom SwiftUI About window
             // (a Window scene registered below with id "about"). Openable via
@@ -352,6 +355,12 @@ struct AirbridgeApp: App {
             // a SwiftUI View — hence the AboutMenuButton wrapper.
             CommandGroup(replacing: .appInfo) {
                 AboutMenuButton()
+            }
+
+            // AirBridge ▸ Settings…, ⌘,. The settings are a tab of the main
+            // window, so there is no Settings scene to add the item by itself.
+            CommandGroup(replacing: .appSettings) {
+                SettingsMenuButton()
             }
 
             // Replace the default Help menu (which shows "Help isn't available
@@ -371,8 +380,7 @@ struct AirbridgeApp: App {
             }
         }
 
-        // Custom About window — minimalist SwiftUI replacement for the stock
-        // Aqua-style `orderFrontStandardAboutPanel`. Fixed size, non-resizable,
+        // About window: the icon, name, version and license. Fixed size, non-resizable,
         // opened from Apple menu or MenuBarExtra.
         Window("AirBridge", id: "about") {
             AboutWindowView()
@@ -417,5 +425,20 @@ private struct AboutMenuButton: View {
             openWindow(id: "about")
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+}
+
+private struct SettingsMenuButton: View {
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("onboardingCompleted") private var onboardingCompleted = false
+
+    var body: some View {
+        Button("Settings…") {
+            MainWindow.request(.settings)
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut(",", modifiers: .command)
+        .disabled(!onboardingCompleted)
     }
 }

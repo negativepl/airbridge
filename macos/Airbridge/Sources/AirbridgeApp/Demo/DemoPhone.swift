@@ -76,6 +76,9 @@ final class DemoPhone {
 
     // MARK: - Requests
 
+    private var deletedPhotos: Set<String> = []
+    private var deletionsDone = ContinuousClock.now
+
     func respond(to message: Message) {
         switch message {
         case .deviceInfoRequest:
@@ -85,13 +88,23 @@ final class DemoPhone {
             deliverSoon(.clipboardResponse(requestId: requestId, status: "ok", text: "https://developer.apple.com/design", sensitive: false))
 
         case let .galleryRequest(page, pageSize):
-            let all = DemoData.photos(now: now)
+            let all = DemoData.photos(now: now).filter { !deletedPhotos.contains($0.id) }
             let slice = Array(all.dropFirst(page * pageSize).prefix(pageSize))
             deliverSoon(.galleryResponse(photos: slice, totalCount: all.count, page: page))
 
         case let .galleryThumbnailRequest(photoId):
             guard let photo = DemoData.photos(now: now).first(where: { $0.id == photoId }) else { return }
             render(photo: photo, longSide: 400) { .galleryThumbnailResponse(photoId: photoId, data: $0) }
+
+        case let .galleryDeleteRequest(photoId):
+            deletedPhotos.insert(photoId)
+            // Over a second for the first and then quickly, as a Pixel does it.
+            deletionsDone = max(deletionsDone + .milliseconds(80), .now + .milliseconds(1300))
+            let due = deletionsDone
+            Task { @MainActor in
+                try? await Task.sleep(until: due)
+                deliver(.galleryDeleteResponse(photoId: photoId, success: true, error: nil))
+            }
 
         case let .galleryPreviewRequest(photoId, maxSize):
             guard let photo = DemoData.photos(now: now).first(where: { $0.id == photoId }) else { return }
@@ -126,8 +139,8 @@ final class DemoPhone {
             }
 
         default:
-            // Everything that would change the phone (send, delete, ring,
-            // transfers) is ignored: the demo is read-only.
+            // Everything else that would change the phone (send, ring,
+            // transfers) is ignored. Deleted photos are back at the next start.
             break
         }
     }

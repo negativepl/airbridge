@@ -5,6 +5,8 @@ import AppKit
 /// `AboutWindowView`, stays as the compact variant). Team, links, the update
 /// check with its install flow, and the version line.
 struct AboutSection: View {
+    static let licenseURL = URL(string: "https://github.com/negativepl/airbridge/blob/master/LICENSE")!
+
     let updateService: UpdateService
     /// The phone's app version, for the "update both apps" note.
     var phoneAppVersion: String? = nil
@@ -197,11 +199,7 @@ struct AboutSection: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            Text("Open source")
-            Text("·")
-            Text("MIT")
-            Text("·")
-            Text("© 2026 Marcin Baszewski")
+            Link("MIT License", destination: Self.licenseURL)
             Spacer(minLength: 0)
             Text(versionHint ?? String(localized: "Version \(version)"))
                 .foregroundStyle(versionHint == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
@@ -304,8 +302,7 @@ struct AboutSection: View {
     }
 }
 
-/// The Claude models credited in About, each with its role on the team.
-/// Shared by the About tab and the compact Apple-menu About window.
+/// The Claude models credited in Settings, each with its role on the team.
 enum ClaudeTeam {
     struct Member {
         let name: String
