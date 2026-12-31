@@ -334,7 +334,7 @@ final class IslandPeekModel {
     /// The shelf is growing out of the peek: its glyphs step aside first.
     var opening = false
     /// The side under the pointer, with the clipboard history on: that
-    /// wing is lit and a click (or a short rest) opens its panel.
+    /// wing is lit and a click opens its panel.
     var side: ShelfTab?
 }
 
@@ -500,8 +500,9 @@ private final class TopEdgePanel: NSPanel {
 /// Hover over the notch (or the top-edge strip on a screen without one) for
 /// 60 ms → the peek; a click on it (or on the notch before it shows) → the
 /// shelf. With the clipboard history on, the notch has two sides: the left
-/// opens the files, the right the clipboard, on a click or after a short
-/// rest. A file dragged there opens the files at once. Over a full-screen app (see `isUsable`) the shelf stays away.
+/// opens the files, the right the clipboard, on a click. Once the shelf is
+/// open only its buttons switch it: the notch hides the pointer, so a side
+/// picked by hovering there changed by accident. A file dragged there opens the files at once. Over a full-screen app (see `isUsable`) the shelf stays away.
 @MainActor
 final class IslandShelfTrigger {
     static let shared = IslandShelfTrigger()
@@ -532,9 +533,6 @@ final class IslandShelfTrigger {
     private var restingSide: ShelfTab?
     /// A dragged file shaken anywhere on screen calls up the basket.
     private var shake = DragShakeDetector()
-    /// While the shelf is open: the pointer back over the notch switches it
-    /// to the side it is on.
-    private var shelfTimer: Timer?
 
     private init() {}
 
@@ -570,8 +568,6 @@ final class IslandShelfTrigger {
         hoverTask?.cancel()
         hoverTask = nil
         stopPolling()
-        shelfTimer?.invalidate()
-        shelfTimer = nil
         peekSlot = nil
         for slot in slots { slot.panel.orderOut(nil) }
         slots.removeAll()
@@ -824,28 +820,6 @@ final class IslandShelfTrigger {
             growingFrom: peek
         )
         hidePeek(after: .milliseconds(220))
-        startShelfWatch()
-    }
-
-    private func startShelfWatch() {
-        shelfTimer?.invalidate()
-        guard ClipboardHistory.isEnabled else { return }
-        let timer = Timer(timeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.watchShelf() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        shelfTimer = timer
-    }
-
-    private func watchShelf() {
-        guard TransferPopup.shared.isShelfOpen else {
-            shelfTimer?.invalidate()
-            shelfTimer = nil
-            return
-        }
-        let point = NSEvent.mouseLocation
-        guard let slot = slot(containing: point), Self.contains(hoverZone(slot), point) else { return }
-        TransferPopup.shared.showShelfTab(side(of: slot, at: point))
     }
 
     private func startPolling() {
