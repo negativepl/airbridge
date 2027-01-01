@@ -2191,7 +2191,8 @@ class AirbridgeService : Service() {
                                     entries = emptyList(),
                                     totalCount = 0,
                                     page = message.page,
-                                    needsPermission = true
+                                    needsPermission = true,
+                                    requestId = message.requestId
                                 )
                             )
                         } else {
@@ -2212,7 +2213,8 @@ class AirbridgeService : Service() {
                                     entries = entries,
                                     totalCount = total,
                                     page = message.page,
-                                    needsPermission = false
+                                    needsPermission = false,
+                                    requestId = message.requestId
                                 )
                             )
                         }
@@ -2270,7 +2272,8 @@ class AirbridgeService : Service() {
                             port = port,
                             certFingerprint = webSocketClient.certFingerprintInUse,
                             uri = uri,
-                            contentResolver = applicationContext.contentResolver
+                            contentResolver = applicationContext.contentResolver,
+                            transferId = message.transferId
                         ) { _, _ -> }
                     }
                 }
@@ -2688,6 +2691,7 @@ class AirbridgeService : Service() {
                 uri = uri,
                 contentResolver = applicationContext.contentResolver,
                 destinationDir = destinationDir,
+                transferId = transferId,
                 onCallCreated = { transferEntry.call = it }
             ) { bytesSent, totalBytes ->
                 lastFileSize = totalBytes

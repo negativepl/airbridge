@@ -83,7 +83,7 @@ final class RecentFilesTests: XCTestCase {
         func arrive(_ name: String) throws {
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try Data("test".utf8).write(to: temp)
-            received(name, "application/pdf", "", temp, nil, "phone")
+            received(name, "application/pdf", "", temp, nil, "phone", nil)
         }
 
         var previewed: URL?

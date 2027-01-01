@@ -108,7 +108,7 @@ final class ReceiveChimeTests: XCTestCase {
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try Data("test".utf8).write(to: temp)
             service.receiveProgressed(filename: "p\(i).jpg", bytesReceived: 4, totalBytes: 4, senderHost: "phone")
-            received("p\(i).jpg", "image/jpeg", "", temp, nil, "phone")
+            received("p\(i).jpg", "image/jpeg", "", temp, nil, "phone", nil)
             try await Task.sleep(for: .milliseconds(60))
         }
         try await Task.sleep(for: .milliseconds(150))

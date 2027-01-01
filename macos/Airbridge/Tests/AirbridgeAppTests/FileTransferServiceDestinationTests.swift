@@ -112,8 +112,8 @@ final class FileTransferServiceDestinationTests: XCTestCase {
             return url
         }
         // Both at once, as when several files are sent together.
-        received("photo.jpg", "image/jpeg", "", try temp("first"), nil, "phone")
-        received("photo.jpg", "image/jpeg", "", try temp("second"), nil, "phone")
+        received("photo.jpg", "image/jpeg", "", try temp("first"), nil, "phone", nil)
+        received("photo.jpg", "image/jpeg", "", try temp("second"), nil, "phone", nil)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(service.saveToDownloads(fileAt: try temp("third"), filename: "photo.jpg")?.lastPathComponent, "photo (3).jpg")
 

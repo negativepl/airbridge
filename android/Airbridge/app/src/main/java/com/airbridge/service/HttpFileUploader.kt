@@ -27,6 +27,8 @@ class HttpFileUploader {
         uri: Uri,
         contentResolver: ContentResolver,
         destinationDir: String? = null,
+        /** What the Mac asked for the file with, or it was offered under. */
+        transferId: String? = null,
         onCallCreated: (okhttp3.Call) -> Unit = {},
         onProgress: (bytesSent: Long, totalBytes: Long) -> Unit
     ): Boolean {
@@ -122,6 +124,7 @@ class HttpFileUploader {
             .header("X-Filename", encodedFilename)
             .header("X-Mime-Type", mimeType)
             .apply { if (destinationDir != null) header("X-Destination-Dir", percentEncode(destinationDir)) }
+            .apply { if (transferId != null) header("X-Transfer-Id", transferId) }
             .apply { if (checksum != null) header("X-Checksum-SHA256", checksum) }
             .post(body)
             .build()

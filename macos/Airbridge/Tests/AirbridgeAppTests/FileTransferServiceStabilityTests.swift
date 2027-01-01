@@ -141,7 +141,7 @@ final class FileTransferServiceStabilityTests: XCTestCase {
             }
         )
 
-        connection.httpServer.onUploadAborted?("photo.jpg", "1.2.3.4")
+        connection.httpServer.onUploadAborted?("photo.jpg", "1.2.3.4", nil)
 
         let done = await waitUntil { completed }
         XCTAssertTrue(done, "aborted preview must invoke its completion")
@@ -190,7 +190,7 @@ final class FileTransferServiceStabilityTests: XCTestCase {
         XCTAssertTrue(service.isReceivingFile)
 
         // Upload dies before any progress callback claimed the popup.
-        connection.httpServer.onUploadAborted?("a.bin", "1.1.1.1")
+        connection.httpServer.onUploadAborted?("a.bin", "1.1.1.1", nil)
 
         let reset = await waitUntil { !self.service.isReceivingFile }
         XCTAssertTrue(reset, "abort before the first byte must reset the receive state")

@@ -81,4 +81,14 @@ final class FilesMessageTests: XCTestCase {
         let msg = Message.fileDeleteResponse(path: "DCIM/old.jpg", success: false, error: "delete_failed")
         XCTAssertEqual(try roundTrip(msg), msg)
     }
+
+    func testListingCarriesTheIdItWasAskedWith() throws {
+        let request = Message.filesListRequest(path: "D", page: 0, pageSize: 400, requestId: "R1")
+        let json = try JSONEncoder().encode(request)
+        XCTAssertTrue(String(decoding: json, as: UTF8.self).contains("\"request_id\":\"R1\""))
+        XCTAssertEqual(try JSONDecoder().decode(Message.self, from: json), request)
+        let older = Data(#"{"type":"files_list_response","path":"D","entries":[],"total_count":0,"page":0,"needs_permission":false}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(Message.self, from: older),
+                       .filesListResponse(path: "D", entries: [], totalCount: 0, page: 0, needsPermission: false))
+    }
 }

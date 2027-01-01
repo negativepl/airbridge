@@ -46,6 +46,9 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
 
     private var deviceKey: String? { connectionService?.activeDevice?.publicKey }
     private let cache = DeviceDataCache.shared
+    /// Before 2027 the phone sent portrait photos lying on their side; those
+    /// were kept under "gallery-thumbs".
+    nonisolated private static let thumbnailFolder = "thumbs-gallery"
 
     private struct CachedListing: Codable {
         let photos: [GalleryPhotoMeta]
@@ -153,7 +156,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         Task {
             let cached: CGImage? = await Task.detached(priority: .userInitiated) {
                 guard let deviceKey,
-                      let data = cache.loadImageData(device: deviceKey, folder: "gallery-thumbs", key: photoId)
+                      let data = cache.loadImageData(device: deviceKey, folder: Self.thumbnailFolder, key: photoId)
                 else { return nil }
                 return ThumbnailBoxes.decode(data)
             }.value
@@ -225,7 +228,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         Task {
             do { try await connectionService.sendToActive(.galleryDownloadRequest(photoId: photo.id)) }
             catch {
-                transfers.cancelPendingPreview(filename: photo.filename)
+                transfers.cancelPreview(saveTo: url)
                 guard openingInPreview == photo.id else { return }
                 openingInPreview = nil
                 openInPreviewFailed = true
@@ -434,7 +437,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
                     guard let imageData = Data(base64Encoded: data),
                           let image = ThumbnailBoxes.decode(imageData) else { return nil }
                     if let deviceKey {
-                        cache.saveImage(imageData, device: deviceKey, folder: "gallery-thumbs", key: photoId)
+                        cache.saveImage(imageData, device: deviceKey, folder: Self.thumbnailFolder, key: photoId)
                     }
                     return image
                 }.value

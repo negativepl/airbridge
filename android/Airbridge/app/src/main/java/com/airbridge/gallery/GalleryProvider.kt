@@ -4,13 +4,13 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import androidx.core.graphics.scale
 import android.util.Base64
 import android.util.Log
+import com.airbridge.files.decodeUpright
 import com.airbridge.protocol.PhotoMeta
 import java.io.ByteArrayOutputStream
 
@@ -161,42 +161,10 @@ class GalleryProvider(private val contentResolver: ContentResolver) {
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
 
         return try {
-            // First pass: get dimensions only
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val tempStream = contentResolver.openInputStream(uri) ?: return null
-            BitmapFactory.decodeStream(tempStream, null, options)
-            tempStream.close()
-
-            val width = options.outWidth
-            val height = options.outHeight
-            var sampleSize = 1
-            while (width / sampleSize > targetSize * 2 || height / sampleSize > targetSize * 2) {
-                sampleSize *= 2
-            }
-
-            // Second pass: decode with sample size
-            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val stream2 = contentResolver.openInputStream(uri) ?: return null
-            val bitmap = BitmapFactory.decodeStream(stream2, null, decodeOptions)
-            stream2.close()
-
-            if (bitmap == null) return null
-
-            // Scale to exact target if still too large
-            val scaledBitmap = if (bitmap.width > targetSize || bitmap.height > targetSize) {
-                val scale = targetSize.toFloat() / maxOf(bitmap.width, bitmap.height)
-                val newW = (bitmap.width * scale).toInt()
-                val newH = (bitmap.height * scale).toInt()
-                val scaled = bitmap.scale(newW, newH)
-                if (scaled !== bitmap) bitmap.recycle()
-                scaled
-            } else {
-                bitmap
-            }
-
+            val bitmap = decodeUpright(ImageDecoder.createSource(contentResolver, uri), targetSize)
             val out = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            scaledBitmap.recycle()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            bitmap.recycle()
 
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (e: Exception) {

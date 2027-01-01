@@ -60,8 +60,9 @@ public enum Message: Equatable, Sendable {
     case galleryDeleteResponse(photoId: String, success: Bool, error: String?)
     case filesListRequest(path: String, page: Int, pageSize: Int,
                           sortBy: String = "name", sortDir: String = "asc",
-                          foldersFirst: Bool = true, query: String = "")
-    case filesListResponse(path: String, entries: [FileEntry], totalCount: Int, page: Int, needsPermission: Bool)
+                          foldersFirst: Bool = true, query: String = "", requestId: String? = nil)
+    /// `requestId` is the one asked with; nil from a phone that does not send it back.
+    case filesListResponse(path: String, entries: [FileEntry], totalCount: Int, page: Int, needsPermission: Bool, requestId: String? = nil)
     case fileThumbnailRequest(path: String)
     case fileThumbnailResponse(path: String, data: String)
     case fileDownloadRequest(transferId: String, path: String)
@@ -785,7 +786,7 @@ extension Message: Codable {
             try container.encode(success, forKey: .success)
             try container.encodeIfPresent(error, forKey: .error)
 
-        case .filesListRequest(let path, let page, let pageSize, let sortBy, let sortDir, let foldersFirst, let query):
+        case .filesListRequest(let path, let page, let pageSize, let sortBy, let sortDir, let foldersFirst, let query, let requestId):
             try container.encode(TypeKey.filesListRequest.rawValue, forKey: .type)
             try container.encode(path, forKey: .path)
             try container.encode(page, forKey: .page)
@@ -794,14 +795,16 @@ extension Message: Codable {
             try container.encode(sortDir, forKey: .sortDir)
             try container.encode(foldersFirst, forKey: .foldersFirst)
             try container.encode(query, forKey: .query)
+            try container.encodeIfPresent(requestId, forKey: .requestId)
 
-        case .filesListResponse(let path, let entries, let totalCount, let page, let needsPermission):
+        case .filesListResponse(let path, let entries, let totalCount, let page, let needsPermission, let requestId):
             try container.encode(TypeKey.filesListResponse.rawValue, forKey: .type)
             try container.encode(path, forKey: .path)
             try container.encode(entries, forKey: .entries)
             try container.encode(totalCount, forKey: .totalCount)
             try container.encode(page, forKey: .page)
             try container.encode(needsPermission, forKey: .needsPermission)
+            try container.encodeIfPresent(requestId, forKey: .requestId)
 
         case .fileThumbnailRequest(let path):
             try container.encode(TypeKey.fileThumbnailRequest.rawValue, forKey: .type)
@@ -1226,7 +1229,8 @@ extension Message: Codable {
             let query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
             self = .filesListRequest(path: path, page: page, pageSize: pageSize,
                                      sortBy: sortBy, sortDir: sortDir,
-                                     foldersFirst: foldersFirst, query: query)
+                                     foldersFirst: foldersFirst, query: query,
+                                     requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
 
         case .filesListResponse:
             let path = try container.decode(String.self, forKey: .path)
@@ -1234,7 +1238,8 @@ extension Message: Codable {
             let totalCount = try container.decode(Int.self, forKey: .totalCount)
             let page = try container.decode(Int.self, forKey: .page)
             let needsPermission = try container.decode(Bool.self, forKey: .needsPermission)
-            self = .filesListResponse(path: path, entries: entries, totalCount: totalCount, page: page, needsPermission: needsPermission)
+            self = .filesListResponse(path: path, entries: entries, totalCount: totalCount, page: page, needsPermission: needsPermission,
+                                      requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
 
         case .fileThumbnailRequest:
             let path = try container.decode(String.self, forKey: .path)

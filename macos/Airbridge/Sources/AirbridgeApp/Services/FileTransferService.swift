@@ -76,7 +76,7 @@ final class FileTransferService: MessageHandler {
         /// Several files under one offer — only for phones that take batches.
         case batch([URL], destinationDir: String?)
         /// Holds folders, which are packed when their turn comes.
-        case unpacked([URL])
+        case unpacked([URL], destinationDir: String?)
     }
     @ObservationIgnored private var packing: Task<Void, Never>?
     /// The folder each archive waiting to be sent was made of.
@@ -133,30 +133,54 @@ final class FileTransferService: MessageHandler {
     /// needs this set to know to reset the receive machine instead of treating
     /// the id as unknown (it's already been removed from `pendingOffers`).
     @ObservationIgnored private var acceptedIncomingTransferIds = Set<String>()
-    /// Files asked for to be looked at, by name: the next one to arrive under
-    /// that name goes to the preview cache instead of Downloads.
-    @ObservationIgnored private var pendingPreviews: [String: PendingPreview] = [:]
+    /// Files asked for to be looked at: they go to the preview cache instead
+    /// of Downloads, also when nobody waits for them any more.
+    @ObservationIgnored private var pendingPreviews: [PendingPreview] = []
 
     private final class PendingPreview {
+        let filename: String
+        /// What the phone sends back with the file; nil for a gallery photo.
+        let transferId: String?
         let cacheURL: URL
-        let onProgress: (Double) -> Void
-        let completion: (URL?) -> Void
+        /// Both nil once the preview was closed or given up on.
+        var onProgress: ((Double) -> Void)?
+        var completion: ((URL?) -> Void)?
         /// The last progress reported, for the stall watchdog.
         var lastActivity = Date()
+        /// Silent for too long: should it still come, only its id tells it
+        /// from another file of that name.
+        var isStale = false
         var watchdog: Task<Void, Never>?
 
-        init(cacheURL: URL, onProgress: @escaping (Double) -> Void, completion: @escaping (URL?) -> Void) {
+        init(filename: String, transferId: String?, cacheURL: URL,
+             onProgress: @escaping (Double) -> Void, completion: @escaping (URL?) -> Void) {
+            self.filename = filename
+            self.transferId = transferId
             self.cacheURL = cacheURL
             self.onProgress = onProgress
             self.completion = completion
         }
+
+        func finish(_ url: URL?) {
+            let completion = completion
+            self.completion = nil
+            onProgress = nil
+            completion?(url)
+        }
     }
 
-    /// The preview is over: arrived, aborted, stalled or called off.
-    private func takePendingPreview(_ filename: String) -> PendingPreview? {
-        let preview = pendingPreviews.removeValue(forKey: filename)
-        preview?.watchdog?.cancel()
-        return preview
+    /// The preview a file on its way in was asked for. By the id it was asked
+    /// with; by name when the phone does not send one back.
+    private func pendingPreview(_ filename: String, _ transferId: String?) -> PendingPreview? {
+        if let transferId { return pendingPreviews.first { $0.transferId == transferId } }
+        let named = pendingPreviews.filter { $0.filename == filename && !$0.isStale }
+        return named.first { $0.transferId == nil } ?? named.first
+    }
+
+    /// The preview is over: arrived, aborted, stalled or never asked for.
+    private func remove(_ preview: PendingPreview) {
+        preview.watchdog?.cancel()
+        pendingPreviews.removeAll { $0 === preview }
     }
 
     /// A pending preview download is abandoned (completion(nil)) after this
@@ -510,15 +534,15 @@ final class FileTransferService: MessageHandler {
     }
 
     /// Sends files as they are and every folder as one ZIP.
-    func sendPacked(_ urls: [URL]) {
+    func sendPacked(_ urls: [URL], destinationDir: String? = nil) {
         guard !urls.isEmpty else { return }
         guard connectionService?.isConnected == true else { return show(.notConnected) }
-        guard urls.contains(where: FolderArchive.isFolder) else { return sendFiles(urls) }
-        sendQueue.append(.unpacked(urls))
+        guard urls.contains(where: FolderArchive.isFolder) else { return sendFiles(urls, destinationDir: destinationDir) }
+        sendQueue.append(.unpacked(urls, destinationDir: destinationDir))
         processQueue()
     }
 
-    private func packFolders(among urls: [URL]) {
+    private func packFolders(among urls: [URL], destinationDir: String?) {
         claimIsland()
         fileTransferProgress = 0
         isWaitingForAccept = true
@@ -561,7 +585,7 @@ final class FileTransferService: MessageHandler {
                 // Next in line, ahead of what was added in the meantime.
                 let later = sendQueue
                 sendQueue = []
-                sendFiles(ready)
+                sendFiles(ready, destinationDir: destinationDir)
                 sendQueue += later
             }
         }
@@ -628,8 +652,8 @@ final class FileTransferService: MessageHandler {
             sendSingleFile(url: url, destinationDir: destinationDir)
         case .batch(let urls, let destinationDir):
             sendBatch(urls: urls, destinationDir: destinationDir)
-        case .unpacked(let urls):
-            packFolders(among: urls)
+        case .unpacked(let urls, let destinationDir):
+            packFolders(among: urls, destinationDir: destinationDir)
         }
     }
 
@@ -1059,7 +1083,7 @@ final class FileTransferService: MessageHandler {
         // The server hands over a temp file URL (ownership included — we must
         // move or delete it). Streaming to disk on the server side keeps
         // multi-GB uploads out of RAM; here we only move files around.
-        let onFileReceived: @Sendable (String, String, String, URL, String?, String) -> Void = { [weak self] filename, _, _, tempURL, destinationDir, senderHost in
+        let onFileReceived: @Sendable (String, String, String, URL, String?, String, String?) -> Void = { [weak self] filename, _, _, tempURL, destinationDir, senderHost, transferId in
             Task { @MainActor in
                 guard let self else {
                     try? FileManager.default.removeItem(at: tempURL)
@@ -1070,7 +1094,8 @@ final class FileTransferService: MessageHandler {
                 // saved below, it just doesn't touch the UI state.
                 let ownerKey = "\(senderHost)|\(filename)"
                 // A preview has its own window and never touches the island.
-                let isPreview = self.pendingPreviews[filename] != nil
+                let preview = self.pendingPreview(filename, transferId)
+                let isPreview = preview != nil
                 var savedURL: URL?
                 let ownsPopup = !isPreview && (self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey)
                 if self.receivingOwnerKey == nil, !isPreview {
@@ -1091,7 +1116,8 @@ final class FileTransferService: MessageHandler {
                 // "Plik wysłany!" text. It's reset at the end with everything
                 // else instead.
 
-                if let preview = self.takePendingPreview(filename) {
+                if let preview {
+                    self.remove(preview)
                     do {
                         try FileManager.default.createDirectory(
                             at: preview.cacheURL.deletingLastPathComponent(),
@@ -1100,14 +1126,15 @@ final class FileTransferService: MessageHandler {
                             try FileManager.default.removeItem(at: preview.cacheURL)
                         }
                         try FileManager.default.moveItem(at: tempURL, to: preview.cacheURL)
-                        self.playReceiveSound()
-                        preview.completion(preview.cacheURL)
+                        // Closed meanwhile: it is kept for the next look, quietly.
+                        if preview.completion != nil { self.playReceiveSound() }
+                        preview.finish(preview.cacheURL)
                     } catch {
                         #if DEBUG
                         print("[FileTransferService] preview cache save failed: \(error)")
                         #endif
                         try? FileManager.default.removeItem(at: tempURL)
-                        preview.completion(nil)
+                        preview.finish(nil)
                     }
                 } else if let rel = destinationDir,
                           let targetDir = MacFilesProvider().resolve(rel),
@@ -1163,10 +1190,10 @@ final class FileTransferService: MessageHandler {
             }
         }
 
-        let onProgress: @Sendable (String, Int, Int, String) -> Void = { [weak self] filename, bytesReceived, totalBytes, senderHost in
+        let onProgress: @Sendable (String, Int, Int, String, String?) -> Void = { [weak self] filename, bytesReceived, totalBytes, senderHost, transferId in
             Task { @MainActor in
                 guard let self else { return }
-                self.receiveProgressed(filename: filename, bytesReceived: bytesReceived, totalBytes: totalBytes, senderHost: senderHost)
+                self.receiveProgressed(filename: filename, bytesReceived: bytesReceived, totalBytes: totalBytes, senderHost: senderHost, transferId: transferId)
             }
         }
 
@@ -1177,15 +1204,16 @@ final class FileTransferService: MessageHandler {
         // give us here, so correlate by the same "host|filename" owner key
         // the progress/completion callbacks use, and only reset state if this
         // upload actually owns the popup.
-        connectionService.httpServer.onUploadAborted = { [weak self] filename, senderHost in
+        connectionService.httpServer.onUploadAborted = { [weak self] filename, senderHost, transferId in
             Task { @MainActor in
                 guard let self else { return }
                 // A preview download never claims the popup (its progress is
                 // routed to the preview window, see onProgress above), so its
                 // abort is handled separately — otherwise the owner-key guard
                 // below skips it and the preview spinner waits forever.
-                if let preview = self.takePendingPreview(filename) {
-                    preview.completion(nil)
+                if let preview = self.pendingPreview(filename, transferId) {
+                    self.remove(preview)
+                    preview.finish(nil)
                     return
                 }
                 let ownerKey = "\(senderHost)|\(filename)"
@@ -1212,13 +1240,13 @@ final class FileTransferService: MessageHandler {
     }
 
     /// Progress of a file on its way in.
-    func receiveProgressed(filename: String, bytesReceived: Int, totalBytes: Int, senderHost: String) {
+    func receiveProgressed(filename: String, bytesReceived: Int, totalBytes: Int, senderHost: String, transferId: String? = nil) {
         let progress = totalBytes > 0 ? Double(bytesReceived) / Double(totalBytes) : 0
 
         // Transfer-podgląd: postęp ląduje w oknie podglądu, BEZ globalnego popovera.
-        if let preview = pendingPreviews[filename] {
+        if let preview = pendingPreview(filename, transferId) {
             preview.lastActivity = Date()
-            preview.onProgress(progress)
+            preview.onProgress?(progress)
             return
         }
 
@@ -1285,15 +1313,20 @@ final class FileTransferService: MessageHandler {
 
     // MARK: - Preview
 
-    /// Następny przychodzący plik `filename` zapisz do `cacheURL` zamiast do Downloads
-    /// i wywołaj `completion` (URL = sukces, nil = błąd). Nadpisuje wcześniejsze oczekiwanie.
-    func requestPreview(filename: String, saveTo cacheURL: URL,
+    /// Saves the file to `cacheURL` instead of Downloads when it arrives and
+    /// calls `completion` (nil = it did not). `transferId` is what the phone
+    /// was asked with.
+    func requestPreview(filename: String, transferId: String? = nil, saveTo cacheURL: URL,
                         onProgress: @escaping (Double) -> Void,
                         completion: @escaping (URL?) -> Void) {
-        // Two files of one name at a time cannot be told apart.
-        takePendingPreview(filename)?.completion(nil)
-        let request = PendingPreview(cacheURL: cacheURL, onProgress: onProgress, completion: completion)
-        pendingPreviews[filename] = request
+        // Two files of one name and no id cannot be told apart.
+        if transferId == nil, let same = pendingPreviews.first(where: { $0.filename == filename && $0.transferId == nil }) {
+            remove(same)
+            same.finish(nil)
+        }
+        let request = PendingPreview(filename: filename, transferId: transferId, cacheURL: cacheURL,
+                                     onProgress: onProgress, completion: completion)
+        pendingPreviews.append(request)
         // The phone may never start the upload (dropped mid-request) and
         // HttpUploadServer only reports aborts of uploads that already
         // delivered bytes — a stall watchdog covers the silent cases so the
@@ -1303,18 +1336,40 @@ final class FileTransferService: MessageHandler {
             let interval = max(0.05, min(5, stallTimeout / 3))
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard !Task.isCancelled, let self, let request, self.pendingPreviews[filename] === request else { return }
-                if Date().timeIntervalSince(request.lastActivity) > stallTimeout {
-                    self.takePendingPreview(filename)?.completion(nil)
-                    return
-                }
+                guard !Task.isCancelled, let self, let request else { return }
+                guard Date().timeIntervalSince(request.lastActivity) > stallTimeout else { continue }
+                // Kept by its id: a large file the phone took long to start on
+                // still belongs here, not among the received files.
+                request.isStale = true
+                if request.transferId == nil { self.remove(request) }
+                request.finish(nil)
+                return
             }
         }
     }
 
-    /// Anuluje oczekujący podgląd (np. gdy użytkownik zamknie okno przed pobraniem).
-    func cancelPendingPreview(filename: String) {
-        _ = takePendingPreview(filename)
+    /// Waits again for a file that was closed while still on its way. False
+    /// when it is not, and has to be asked for.
+    func resumePreview(saveTo cacheURL: URL, onProgress: @escaping (Double) -> Void,
+                       completion: @escaping (URL?) -> Void) -> Bool {
+        guard let request = pendingPreviews.first(where: { $0.cacheURL == cacheURL && !$0.isStale }) else { return false }
+        request.onProgress = onProgress
+        request.completion = completion
+        return true
+    }
+
+    /// The preview was closed before its file came. The phone goes on sending
+    /// it, so it is still expected, for the cache.
+    func abandonPreview(saveTo cacheURL: URL) {
+        for request in pendingPreviews where request.cacheURL == cacheURL {
+            request.onProgress = nil
+            request.completion = nil
+        }
+    }
+
+    /// The phone could not be asked for it: nothing is coming.
+    func cancelPreview(saveTo cacheURL: URL) {
+        for request in pendingPreviews where request.cacheURL == cacheURL && !request.isStale { remove(request) }
     }
 
     /// Kopiuje już pobrany plik (np. z cache podglądu) do Downloads — bez ponownego transferu.

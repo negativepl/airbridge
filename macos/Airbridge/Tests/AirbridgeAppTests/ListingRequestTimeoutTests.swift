@@ -225,9 +225,11 @@ final class ListingRequestTimeoutTests: XCTestCase {
         service.open(path: "")
         list(service, "", [dir("A")])
         list(service, "", [dir("B")], page: 1)
-        XCTAssertEqual(service.currentPage, 1)
+        XCTAssertEqual(service.entries.map(\.name), ["A", "B"])
         service.open(path: "Other")
-        XCTAssertEqual(service.currentPage, 0)
+        XCTAssertTrue(service.entries.isEmpty)
+        XCTAssertEqual(service.listRequest?.page, 0)
+        XCTAssertEqual(service.listRequest?.pageSize, 200)
     }
 
     /// A fresh table only when rows would be replaced or reordered.

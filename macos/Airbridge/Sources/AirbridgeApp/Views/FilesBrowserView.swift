@@ -72,15 +72,15 @@ struct FilesBrowserView: View {
                 service.loadPersistedSort()
                 sortOrder = [Self.comparator(for: service.sortBy, ascending: service.sortAscending)]
                 if connectionService.isConnected && !service.hasLoadedOnce {
-                    service.open(path: "")
+                    service.reload()
                 }
             }
             .onChange(of: connectionService.isConnected) { _, connected in
-                if connected && !service.hasLoadedOnce { service.open(path: "") }
+                if connected && !service.hasLoadedOnce { service.reload() }
             }
             .onChange(of: connectionService.activeDeviceId) { _, _ in
-                // Switched phones — paths differ per device, so reopen the new root.
-                if connectionService.isConnected { service.open(path: "") }
+                // Another phone, or the same one back: each where it was left.
+                if connectionService.isConnected { service.reload() }
             }
             .onChange(of: service.searchQuery) { _, q in
                 if q.isEmpty && !searchText.isEmpty { searchText = "" }
@@ -104,7 +104,7 @@ struct FilesBrowserView: View {
                 case "files-back": service.goBack()
                 case "files-up": service.navigateUp()
                 case let action? where action.hasPrefix("files-open-"):
-                    service.open(path: String(action.dropFirst("files-open-".count)))
+                    service.go(to: String(action.dropFirst("files-open-".count)))
                 default: break
                 }
             }
@@ -126,7 +126,7 @@ struct FilesBrowserView: View {
                                      set: { if !$0 { entriesPendingDeletion = [] } })
             ) {
                 Button("Delete", role: .destructive) {
-                    entriesPendingDeletion.forEach { service.delete($0) }
+                    service.delete(entriesPendingDeletion)
                     entriesPendingDeletion = []
                 }
                 Button("Cancel", role: .cancel) { entriesPendingDeletion = [] }
@@ -439,7 +439,7 @@ struct FilesBrowserView: View {
     /// the download of a file being opened in Quick Look.
     private var pathBar: some View {
         HStack(spacing: 4) {
-            Button { service.open(path: "") } label: {
+            Button { service.go(to: "") } label: {
                 Label("Phone", systemImage: "smartphone")
             }
             .buttonStyle(.borderless)
@@ -448,7 +448,7 @@ struct FilesBrowserView: View {
                 Image(systemName: "chevron.compact.right")
                     .foregroundStyle(.tertiary)
                 Button {
-                    service.open(path: service.breadcrumbs.prefix(index + 1).joined(separator: "/"))
+                    service.go(to: service.breadcrumbs.prefix(index + 1).joined(separator: "/"))
                 } label: {
                     Label(segment, systemImage: "folder.fill")
                 }
@@ -578,7 +578,7 @@ struct FilesBrowserView: View {
 
     /// "Folder", or the file type's system name ("Obraz JPEG").
     private func kindText(_ entry: FileEntry) -> String {
-        if entry.isDirectory { return "Folder" }
+        if entry.isDirectory { return String(localized: "Folder") }
         if let known = Self.kindNames[entry.mimeType] { return known }
         let name = UTType(mimeType: entry.mimeType)?.localizedDescription ?? entry.mimeType
         Self.kindNames[entry.mimeType] = name

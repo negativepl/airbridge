@@ -457,7 +457,9 @@ sealed class Message {
         val sortBy: String = "name",
         val sortDir: String = "asc",
         val foldersFirst: Boolean = true,
-        val query: String = ""
+        val query: String = "",
+        /** Sent back with the listing, so the Mac can tell it from an earlier one. */
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "files_list_request")
@@ -468,6 +470,7 @@ sealed class Message {
             put("sort_dir", sortDir)
             put("folders_first", foldersFirst)
             put("query", query)
+            if (requestId != null) put("request_id", requestId)
         }.toString()
     }
 
@@ -476,7 +479,8 @@ sealed class Message {
         val entries: List<FileEntry>,
         val totalCount: Int,
         val page: Int,
-        val needsPermission: Boolean
+        val needsPermission: Boolean,
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "files_list_response")
@@ -484,6 +488,7 @@ sealed class Message {
             put("total_count", totalCount)
             put("page", page)
             put("needs_permission", needsPermission)
+            if (requestId != null) put("request_id", requestId)
             put("entries", JSONArray().apply {
                 entries.forEach { e ->
                     put(JSONObject().apply {
@@ -1239,7 +1244,8 @@ sealed class Message {
                     sortBy = obj.optString("sort_by", "name"),
                     sortDir = obj.optString("sort_dir", "asc"),
                     foldersFirst = obj.optBoolean("folders_first", true),
-                    query = obj.optString("query", "")
+                    query = obj.optString("query", ""),
+                    requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                 )
                 "files_list_response" -> {
                     val arr = obj.getJSONArray("entries")
@@ -1259,7 +1265,8 @@ sealed class Message {
                         entries = entries,
                         totalCount = obj.getInt("total_count"),
                         page = obj.getInt("page"),
-                        needsPermission = obj.getBoolean("needs_permission")
+                        needsPermission = obj.getBoolean("needs_permission"),
+                        requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                     )
                 }
                 "file_thumbnail_request" -> FileThumbnailRequest(path = obj.getString("path"))

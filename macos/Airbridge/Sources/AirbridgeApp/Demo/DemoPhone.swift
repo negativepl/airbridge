@@ -120,11 +120,11 @@ final class DemoPhone {
             let slice = Array(all.dropFirst(page * pageSize).prefix(pageSize))
             deliverSoon(.smsMessagesResponse(threadId: threadId, messages: slice, totalCount: all.count, page: page))
 
-        case let .filesListRequest(path, page, pageSize, sortBy, sortDir, foldersFirst, query):
+        case let .filesListRequest(path, page, pageSize, sortBy, sortDir, foldersFirst, query, requestId):
             let all = DemoData.files(in: path, query: query, now: now)
             let sorted = DemoData.sort(all, by: sortBy, ascending: sortDir != "desc", foldersFirst: foldersFirst)
             let slice = Array(sorted.dropFirst(page * pageSize).prefix(pageSize))
-            deliverSoon(.filesListResponse(path: path, entries: slice, totalCount: sorted.count, page: page, needsPermission: false))
+            deliverSoon(.filesListResponse(path: path, entries: slice, totalCount: sorted.count, page: page, needsPermission: false, requestId: requestId))
 
         case let .folderStatsRequest(path):
             let stats = DemoData.folderStats(path)

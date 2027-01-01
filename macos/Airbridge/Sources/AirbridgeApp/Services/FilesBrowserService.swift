@@ -24,7 +24,6 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     private(set) var currentPath: String = ""
     private(set) var entries: [FileEntry] = []
     private(set) var totalCount: Int = 0
-    private(set) var currentPage: Int = 0
     private(set) var isLoading: Bool = false
     /// The last listing request received no response within `requestTimeout`.
     /// Views show a retryable failure state instead of spinning forever.
@@ -59,7 +58,8 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     private(set) var previewProgress: Double = 0  // 0…1 w trakcie pobierania do podglądu
 
     private(set) var searchQuery: String = ""
-    /// Komunikat błędu ostatniego usuwania (nil = brak). UI pokazuje alert i czyści.
+    /// The last deletion did not go through, in part or at all; the view shows
+    /// an alert and clears it.
     var deleteError: String? = nil
     var sortBy: FileSortKey = .name {
         didSet { guard oldValue != sortBy, !isLoadingSortPrefs else { return }; persistSort(); reload() }
@@ -93,12 +93,37 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     /// a live socket). Internal so tests can shorten it.
     @ObservationIgnored var requestTimeout: TimeInterval = 20
     @ObservationIgnored private var listWatchdogTask: Task<Void, Never>?
+    /// The listing asked for last. A reply to an earlier one (another search,
+    /// another order) can come after it and must not take its place.
+    struct ListRequest {
+        let id: String
+        let page: Int
+        let pageSize: Int
+        /// The rows after those on screen, rather than the listing anew.
+        let isMore: Bool
+    }
+    /// Readable so tests can answer it.
+    @ObservationIgnored private(set) var listRequest: ListRequest?
+
+    /// Where each phone was left when it went away, for when it is back.
+    private struct Place {
+        let path: String
+        let backStack: [String]
+        let forwardStack: [String]
+        let listings: [String: SessionListing]
+    }
+    @ObservationIgnored private var places: [String: Place] = [:]
+    /// The phone whose files are shown.
+    @ObservationIgnored private var shownDevice: String?
     private weak var connectionService: ConnectionService?
     private weak var fileTransferService: FileTransferService?
 
     func configure(connectionService: ConnectionService, fileTransferService: FileTransferService) {
         self.connectionService = connectionService
         self.fileTransferService = fileTransferService
+        // Earlier pictures of portrait photos lie on their side.
+        cache.removeFiles(named: "files-thumbs")
+        cache.removeFiles(named: "gallery-thumbs")
         // A file just uploaded into the folder on screen: show it without
         // making the user reload. (nil = the phone's default download folder,
         // which is not a browsed path, so nothing to refresh.)
@@ -112,6 +137,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     private var deviceKey: String? { connectionService?.activeDevice?.publicKey }
     private let cache = DeviceDataCache.shared
+    nonisolated private static let thumbnailFolder = "thumbs-files"
 
     /// Folders seen in this session, as the Finder keeps a network volume's:
     /// going back shows the folder at once while the phone sends the current
@@ -188,21 +214,40 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     func goBack() {
         guard let path = backStack.popLast() else { return }
+        leaveSearch()
         forwardStack.append(currentPath)
         open(path: path, recordHistory: false)
     }
 
     func goForward() {
         guard let path = forwardStack.popLast() else { return }
+        leaveSearch()
         backStack.append(currentPath)
         open(path: path, recordHistory: false)
     }
 
-    func open(path: String, page: Int = 0, recordHistory: Bool = true) {
+    /// Goes to a folder itself, from wherever a search was started.
+    func go(to path: String) {
+        leaveSearch()
+        open(path: path)
+    }
+
+    private func leaveSearch() {
+        searchTask?.cancel()
+        searchQuery = ""
+    }
+
+    /// Lists `path`, or searches from it while there is a query.
+    func open(path: String, recordHistory: Bool = true) {
+        load(path: path, recordHistory: recordHistory, more: false)
+    }
+
+    private func load(path: String, recordHistory: Bool, more: Bool) {
         guard let connectionService, connectionService.isConnected else { return }
         isLoading = true
         loadFailed = false
-        if page == 0 {
+        shownDevice = deviceKey
+        if !more {
             // A reload, a sort change or a refresh after a delete or upload:
             // the rows and their sizes stay while the phone answers.
             let samePlace = Self.listingKey(path, searchQuery) == listingKey
@@ -220,7 +265,6 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             cancelStatsRequests()
             failedFolderStats = []
             staleFolderStats = []
-            currentPage = 0
             if !samePlace {
                 // Thumbnails stay for the session (keyed by path): a folder you
                 // go back to shows its pictures with the listing.
@@ -233,12 +277,24 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             // A folder left before all its sizes came in carries on at once.
             if hasListing { requestFolderStats() }
         }
+        // Anew, it is as much as is on screen: with the first page alone a long
+        // folder would lose the rest and jump to its start.
+        let pages = max(1, (entries.count + pageSize - 1) / pageSize)
+        let request = ListRequest(
+            id: UUID().uuidString,
+            // Whole pages only: a part of one is asked for again.
+            page: more ? entries.count / pageSize : 0,
+            pageSize: more ? pageSize : pages * pageSize,
+            isMore: more
+        )
+        listRequest = request
         let message = Message.filesListRequest(
-            path: path, page: page, pageSize: pageSize,
+            path: path, page: request.page, pageSize: request.pageSize,
             sortBy: sortBy.rawValue,
             sortDir: sortAscending ? "asc" : "desc",
             foldersFirst: foldersFirst,
-            query: searchQuery
+            query: searchQuery,
+            requestId: request.id
         )
         Task { try? await connectionService.sendToActive(message) }
         startListWatchdog()
@@ -296,17 +352,13 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         guard !currentPath.isEmpty else { return }
         var segments = currentPath.split(separator: "/").map(String.init)
         segments.removeLast()
-        open(path: segments.joined(separator: "/"))
+        go(to: segments.joined(separator: "/"))
     }
 
     /// Wejście do folderu lub podgląd pliku w aplikacji (QuickLook).
     func activate(_ entry: FileEntry) {
         if entry.isDirectory {
-            if !searchQuery.isEmpty {
-                searchTask?.cancel()
-                searchQuery = ""
-            }
-            open(path: entry.relativePath)
+            go(to: entry.relativePath)
         } else {
             preview(entry)
         }
@@ -314,40 +366,52 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
 
     // MARK: - Preview
 
-    /// Ścieżka w cache podglądu. Klucz = data modyfikacji + ścieżka (unika kolizji nazw
-    /// i nieaktualnego cache), rozszerzenie zachowane na końcu — QuickLook po nim dobiera podgląd.
-    private func previewCacheURL(for entry: FileEntry) -> URL {
+    /// Under the file's own name, which Quick Look shows as the title, in a
+    /// folder of its own: two files can share a name, and a changed file is
+    /// another one. The path itself can be too long for a name.
+    static func previewFile(for entry: FileEntry) -> URL? {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("airbridge-preview-cache", isDirectory: true)
-        let safePath = entry.relativePath.replacingOccurrences(of: "/", with: "_")
-        return dir.appendingPathComponent("\(entry.modified)-\(safePath)")
+            .appendingPathComponent("files-" + DeviceDataCache.hash("\(entry.modified)|\(entry.relativePath)"), isDirectory: true)
+        return SafeFileName.resolvedURL(in: dir, filename: entry.name)
     }
+
+    /// Where the file being looked at is, or will be.
+    @ObservationIgnored private var previewFile: URL?
 
     /// Otwiera podgląd: z cache jeśli plik już pobrany, inaczej pobiera raz do cache.
     func preview(_ entry: FileEntry) {
         guard !entry.isDirectory else { return }
-        fileTransferService?.cancelPendingPreview(filename: previewName)
+        if let previewFile { fileTransferService?.abandonPreview(saveTo: previewFile) }
         previewName = entry.name
+        previewURL = nil
         previewFailed = false
         previewProgress = 0
         isPreviewPresented = true
-
-        let cacheURL = previewCacheURL(for: entry)
-        if FileManager.default.fileExists(atPath: cacheURL.path) {
-            previewURL = cacheURL
+        previewFile = Self.previewFile(for: entry)
+        guard let previewFile, let fileTransferService, let connectionService else {
+            previewFailed = true
             return
         }
-        previewURL = nil
-        fileTransferService?.requestPreview(
-            filename: entry.name,
-            saveTo: cacheURL,
-            onProgress: { [weak self] p in self?.previewProgress = p },
-            completion: { [weak self] saved in
-                guard let self else { return }
-                if let saved { self.previewURL = saved } else { self.previewFailed = true }
+        if FileManager.default.fileExists(atPath: previewFile.path) {
+            previewURL = previewFile
+            return
+        }
+        let onProgress: (Double) -> Void = { [weak self] in self?.previewProgress = $0 }
+        let completion: (URL?) -> Void = { [weak self] saved in
+            if let saved { self?.previewURL = saved } else { self?.previewFailed = true }
+        }
+        if fileTransferService.resumePreview(saveTo: previewFile, onProgress: onProgress, completion: completion) { return }
+        let transferId = UUID().uuidString
+        fileTransferService.requestPreview(filename: entry.name, transferId: transferId, saveTo: previewFile,
+                                           onProgress: onProgress, completion: completion)
+        Task {
+            do { try await connectionService.sendToActive(.fileDownloadRequest(transferId: transferId, path: entry.relativePath)) }
+            catch {
+                fileTransferService.cancelPreview(saveTo: previewFile)
+                if self.previewFile == previewFile { previewFailed = true }
             }
-        )
-        download(entry)
+        }
     }
 
     /// Zapisuje aktualnie podglądany plik do Downloads (reużywa pobranych bajtów z cache).
@@ -356,20 +420,19 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         fileTransferService?.saveToDownloads(fileAt: url, filename: previewName)
     }
 
-    /// Zamyka podgląd i anuluje ewentualne oczekujące pobranie.
+    /// Zamyka podgląd. Plik w drodze dociera do cache, nie do odebranych.
     func dismissPreview() {
         isPreviewPresented = false
         previewURL = nil
-        fileTransferService?.cancelPendingPreview(filename: previewName)
+        if let previewFile { fileTransferService?.abandonPreview(saveTo: previewFile) }
+        previewFile = nil
         previewName = ""
         previewFailed = false
     }
 
     func loadNextPage() {
-        let nextPage = currentPage + 1
-        let totalPages = (totalCount + pageSize - 1) / pageSize
-        guard nextPage < totalPages, !isLoading else { return }
-        open(path: currentPath, page: nextPage)
+        guard entries.count < totalCount, !isLoading else { return }
+        load(path: currentPath, recordHistory: false, more: true)
     }
 
     // MARK: - Thumbnails
@@ -390,7 +453,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         let key = "\(path)|\(entry.modified)"
         Task {
             let cached: CGImage? = await Task.detached(priority: .userInitiated) {
-                guard let deviceKey, let data = cache.loadImageData(device: deviceKey, folder: "files-thumbs", key: key)
+                guard let deviceKey, let data = cache.loadImageData(device: deviceKey, folder: Self.thumbnailFolder, key: key)
                 else { return nil }
                 return ThumbnailBoxes.decode(data)
             }.value
@@ -446,15 +509,107 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         Task { try? await connectionService.sendToActive(.fileDownloadRequest(transferId: transferId, path: entry.relativePath)) }
     }
 
-    func delete(_ entry: FileEntry) {
-        guard let connectionService else { return }
-        Task { try? await connectionService.sendToActive(.fileDeleteRequest(path: entry.relativePath)) }
-    }
-
     func upload(urls: [URL]) {
         guard let fileTransferService else { return }
-        // Together: one question on the phone and one sound here.
-        fileTransferService.sendFiles(urls, destinationDir: currentPath)
+        // Together: one question on the phone and one sound here. A folder
+        // goes as a ZIP, as from the Finder.
+        fileTransferService.sendPacked(urls, destinationDir: currentPath)
+    }
+
+    // MARK: - Deleting
+
+    /// How long the phone may keep silent before the folder is listed anew to
+    /// see what is left. Internal so tests can shorten it.
+    @ObservationIgnored var deletionTimeout: Duration = .seconds(60)
+    @ObservationIgnored private var deletionWatchdog: Task<Void, Never>?
+    /// Asked for and not answered yet.
+    @ObservationIgnored private var unansweredDeletions: Set<String> = []
+    /// Deleted on the phone, still listed here (see `settleDeletion`).
+    @ObservationIgnored private var deletedPaths: Set<String> = []
+    @ObservationIgnored private var failedDeletion: String?
+    @ObservationIgnored private var deletionSweep: Task<Void, Never>?
+
+    func delete(_ entries: [FileEntry]) {
+        guard let connectionService, !entries.isEmpty else { return }
+        let paths = entries.map(\.relativePath)
+        unansweredDeletions.formUnion(paths)
+        watchDeletions()
+        let phone = deviceKey
+        Task {
+            // Never on to another phone, where the same path is another file.
+            for path in paths where deviceKey == phone {
+                do { try await connectionService.sendToActive(.fileDeleteRequest(path: path)) }
+                catch { if deviceKey == phone { settleDeletion(of: path, failure: "not_sent") } }
+            }
+        }
+    }
+
+    /// The phone answers file by file. They leave the list together, at most a
+    /// few times a second, and the folder is not listed anew for each.
+    private func settleDeletion(of path: String, failure: String?) {
+        unansweredDeletions.remove(path)
+        watchDeletions()
+        if let failure { failedDeletion = failure } else { deletedPaths.insert(path) }
+        guard unansweredDeletions.isEmpty else {
+            if deletionSweep == nil {
+                deletionSweep = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !Task.isCancelled { self?.removeDeleted() }
+                }
+            }
+            return
+        }
+        removeDeleted()
+        if let failedDeletion {
+            deleteError = failedDeletion
+            self.failedDeletion = nil
+            // A folder can be gone in part, a file before it was asked for.
+            reload()
+        } else if entries.count < pageSize {
+            // Little or nothing left on screen to scroll, which is what asks for more.
+            loadNextPage()
+        }
+    }
+
+    private func watchDeletions() {
+        deletionWatchdog?.cancel()
+        guard !unansweredDeletions.isEmpty else { return }
+        deletionWatchdog = Task { [weak self, deletionTimeout] in
+            try? await Task.sleep(for: deletionTimeout)
+            guard !Task.isCancelled, let self else { return }
+            unansweredDeletions = []
+            removeDeleted()
+            reload()
+        }
+    }
+
+    private func removeDeleted() {
+        deletionSweep?.cancel()
+        deletionSweep = nil
+        guard !deletedPaths.isEmpty else { return }
+        let gone = deletedPaths
+        deletedPaths = []
+        // A search also lists what was inside a deleted folder.
+        func isGone(_ path: String) -> Bool {
+            gone.contains(path) || (isSearching && gone.contains { path.hasPrefix($0 + "/") })
+        }
+        let left = entries.filter { !isGone($0.relativePath) }
+        guard left.count < entries.count else { return }
+        totalCount = max(0, totalCount - (entries.count - left.count))
+        entries = left
+        rememberListing()
+        // The rows being added come from further up now: asked for again, or
+        // some would be skipped.
+        if listRequest?.isMore == true { load(path: currentPath, recordHistory: false, more: true) }
+    }
+
+    private func forgetDeletions() {
+        deletionSweep?.cancel()
+        deletionSweep = nil
+        deletionWatchdog?.cancel()
+        unansweredDeletions = []
+        deletedPaths = []
+        failedDeletion = nil
     }
 
     // MARK: - ActiveDeviceObserver
@@ -464,7 +619,17 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     /// drop its loading/failure state so the next load is neither blocked
     /// nor mislabeled as failed.
     func activeDeviceChanged() {
+        // A phone can drop off for a moment: back, it is shown
+        // where it was left.
+        if let shownDevice, hasLoadedOnce {
+            places[shownDevice] = Place(path: currentPath, backStack: backStack, forwardStack: forwardStack,
+                                        listings: sessionListings)
+        }
+        shownDevice = nil
+        let place = deviceKey.flatMap { places[$0] }
         listWatchdogTask?.cancel()
+        listRequest = nil
+        forgetDeletions()
         cancelStatsRequests()
         isLoading = false
         loadFailed = false
@@ -479,26 +644,31 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
         listingKey = nil
         revealOnOpen = nil
         tableID += 1
-        sessionListings = [:]
+        sessionListings = place?.listings ?? [:]
         totalCount = 0
-        currentPage = 0
-        currentPath = ""
+        currentPath = place?.path ?? ""
         needsPermission = false
         hasLoadedOnce = false
-        backStack = []
-        forwardStack = []
+        backStack = place?.backStack ?? []
+        forwardStack = place?.forwardStack ?? []
     }
 
     // MARK: - MessageHandler
 
     func handleMessage(_ message: Message) {
         switch message {
-        case .filesListResponse(let path, let newEntries, let total, let page, let needsPerm):
+        case .filesListResponse(let path, let newEntries, let total, let page, let needsPerm, let requestId):
             guard path == currentPath else { return }
+            // What is deleted is not in the phone's count any more.
+            removeDeleted()
+            // A phone from before the ids leaves only the path to go by.
+            if let requestId, requestId != listRequest?.id { return }
+            let isMore = listRequest?.isMore ?? (page > 0)
+            listRequest = nil
             listWatchdogTask?.cancel()
             loadFailed = false
             needsPermission = needsPerm
-            if page == 0 {
+            if !isMore {
                 // A folder changed since it was counted keeps its old size on
                 // screen until the phone recounts it.
                 let previous = Dictionary(entries.map { ($0.relativePath, $0.modified) },
@@ -515,10 +685,12 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
                 if entries != newEntries { entries = newEntries }
                 listingKey = Self.listingKey(currentPath, searchQuery)
             } else {
-                entries.append(contentsOf: newEntries)
+                // Deleted and new files shift the pages, so one can start with
+                // rows already listed.
+                let listed = Set(entries.map(\.id))
+                entries.append(contentsOf: newEntries.filter { !listed.contains($0.id) })
             }
             totalCount = total
-            currentPage = page
             isLoading = false
             hasLoadedOnce = true
             rememberListing()
@@ -534,7 +706,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
                     guard let imageData = Data(base64Encoded: data),
                           let image = ThumbnailBoxes.decode(imageData) else { return nil }
                     if let deviceKey, let modified {
-                        cache.saveImage(imageData, device: deviceKey, folder: "files-thumbs", key: "\(path)|\(modified)")
+                        cache.saveImage(imageData, device: deviceKey, folder: Self.thumbnailFolder, key: "\(path)|\(modified)")
                     }
                     return image
                 }.value
@@ -550,12 +722,8 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
             rememberListing()
             requestFolderStats()
 
-        case .fileDeleteResponse(_, let success, let error):
-            if success {
-                reload()
-            } else {
-                deleteError = error ?? "delete_failed"
-            }
+        case .fileDeleteResponse(let path, let success, let error):
+            settleDeletion(of: path, failure: success ? nil : error ?? "delete_failed")
 
         default:
             break

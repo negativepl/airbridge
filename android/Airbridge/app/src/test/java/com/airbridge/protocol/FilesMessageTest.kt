@@ -21,6 +21,19 @@ class FilesMessageTest {
         assertFalse(parsed.needsPermission)
     }
 
+    /** The Mac tells listings apart by the id it asked with; an older one sends none. */
+    @Test fun listingCarriesTheIdItWasAskedWith() {
+        val json = """{"type":"files_list_request","path":"D","page":0,"page_size":400,"request_id":"R1"}"""
+        val request = Message.fromJson(json) as Message.FilesListRequest
+        assertEquals("R1", request.requestId)
+        val response = Message.FilesListResponse("D", emptyList(), 0, 0, false, request.requestId)
+        assertEquals(response, Message.fromJson(response.toJson()))
+
+        val older = Message.FilesListResponse("D", emptyList(), 0, 0, false)
+        assertFalse(older.toJson().contains("request_id"))
+        assertEquals(older, Message.fromJson(older.toJson()))
+    }
+
     @Test fun fileDownloadRequestRoundTrip() {
         val msg = Message.FileDownloadRequest("T1", "Download/a.pdf")
         val parsed = Message.fromJson(msg.toJson()) as Message.FileDownloadRequest

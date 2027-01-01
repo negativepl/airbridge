@@ -9,7 +9,7 @@ final class GalleryOpenInPreviewTests: XCTestCase {
     private var transfers: FileTransferService!
     private var gallery: GalleryService!
     private var opened: [URL] = []
-    private var receive: (@Sendable (String, String, String, URL, String?, String) -> Void)!
+    private var receive: (@Sendable (String, String, String, URL, String?, String, String?) -> Void)!
     private let photo = GalleryPhotoMeta(id: "preview-\(UUID().uuidString)", filename: "Zdjęcie 1.jpg", dateTaken: 7,
                                          width: 1, height: 1, size: 5, mimeType: "image/jpeg")
 
@@ -38,7 +38,7 @@ final class GalleryOpenInPreviewTests: XCTestCase {
     private func arrive(_ name: String, _ text: String = "photo") throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data(text.utf8).write(to: temp)
-        receive(name, "image/jpeg", "", temp, nil, "1.1.1.1")
+        receive(name, "image/jpeg", "", temp, nil, "1.1.1.1", nil)
     }
 
     private func waitUntil(_ condition: () -> Bool) async -> Bool {
@@ -66,7 +66,7 @@ final class GalleryOpenInPreviewTests: XCTestCase {
 
     func testFailureIsShown() async {
         gallery.openInPreview(photo)
-        connection.httpServer.onUploadAborted?(photo.filename, "1.1.1.1")
+        connection.httpServer.onUploadAborted?(photo.filename, "1.1.1.1", nil)
         let failed = await waitUntil { gallery.openInPreviewFailed }
         XCTAssertTrue(failed)
         XCTAssertNil(gallery.openingInPreview)

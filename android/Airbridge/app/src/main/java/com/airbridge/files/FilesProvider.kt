@@ -2,7 +2,7 @@ package com.airbridge.files
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
@@ -146,6 +146,7 @@ class FilesProvider(private val context: Context) {
     companion object {
         /** Górny limit trafień search, chroni przed pełnym walkiem /sdcard. */
         const val SEARCH_LIMIT = 500
+        private const val THUMBNAIL_SIDE = 400
     }
 
     /**
@@ -175,20 +176,15 @@ class FilesProvider(private val context: Context) {
         val file = File(root, relPath)
         if (!file.exists() || file.isDirectory) return null
         val mime = mimeFromName(file.name)
-        val bitmap = when {
-            mime.startsWith("image/") -> decodeImageBitmap(file)
-            mime.startsWith("video/") -> decodeVideoFrame(file)
-            else -> null
-        } ?: return null
         return try {
-            val scale = 400f / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
-            val scaled = if (scale < 1f)
-                bitmap.scale((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
-            else bitmap
+            val scaled = when {
+                mime.startsWith("image/") -> decodeUpright(ImageDecoder.createSource(file), THUMBNAIL_SIDE)
+                mime.startsWith("video/") -> decodeVideoFrame(file)?.let(::scaledDown)
+                else -> null
+            } ?: return null
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
+            scaled.recycle()
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (e: Exception) {
             Log.e("FilesProvider", "getThumbnail failed for $relPath", e)
@@ -196,14 +192,11 @@ class FilesProvider(private val context: Context) {
         }
     }
 
-    /** Dekoduje obraz z down-samplingiem (~800px) by nie ładować pełnej bitmapy do RAM. */
-    private fun decodeImageBitmap(file: File): Bitmap? {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, opts)
-        var sample = 1
-        while (opts.outWidth / sample > 800 || opts.outHeight / sample > 800) sample *= 2
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+    private fun scaledDown(frame: Bitmap): Bitmap {
+        val (width, height) = fitWithin(frame.width, frame.height, THUMBNAIL_SIDE)
+        val scaled = frame.scale(width, height)
+        if (scaled !== frame) frame.recycle()
+        return scaled
     }
 
     /** Wyciąga reprezentatywną klatkę filmu (getFrameAtTime(-1)). null gdy się nie uda. */

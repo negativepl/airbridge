@@ -26,14 +26,16 @@ public actor HttpUploadServer {
     /// directory relative to home (percent-decoded from X-Destination-Dir),
     /// and the normalized sender host — with several phones connected the
     /// consumer must key transfer state by (host, filename), not filename.
+    /// Last, the id the file was asked for or offered with (X-Transfer-Id);
+    /// nil when the phone does not say.
     /// The callback OWNS the temp file — it must move or delete it.
-    public var onFileReceived: (@Sendable (String, String, String, URL, String?, String) -> Void)?
+    public var onFileReceived: (@Sendable (String, String, String, URL, String?, String, String?) -> Void)?
 
     /// Called periodically as body bytes arrive: (filename, bytesReceived,
-    /// totalBytes, senderHost).
+    /// totalBytes, senderHost, transferId).
     /// Nonisolated (backed by a mutex) so receive callbacks can call it
     /// without hopping to the actor (which causes blocking).
-    public nonisolated var onProgress: (@Sendable (String, Int, Int, String) -> Void)? {
+    public nonisolated var onProgress: (@Sendable (String, Int, Int, String, String?) -> Void)? {
         get { streamCallbacks.withLock { $0.onProgress } }
         set { streamCallbacks.withLock { $0.onProgress = newValue } }
     }
@@ -41,10 +43,10 @@ public actor HttpUploadServer {
     /// Called when an incoming upload that reported progress ends without
     /// becoming a file: a connection error, the peer closing early, a failed
     /// write or a wrong checksum. Exactly one of this and `onFileReceived`
-    /// follows the first progress report. Arguments: (filename, senderHost),
+    /// follows the first progress report. Arguments: (filename, senderHost, transferId),
     /// matching the `"\(senderHost)|\(filename)"` owner key used elsewhere so
     /// the consumer can reset any UI state it drives for that upload.
-    public nonisolated var onUploadAborted: (@Sendable (String, String) -> Void)? {
+    public nonisolated var onUploadAborted: (@Sendable (String, String, String?) -> Void)? {
         get { streamCallbacks.withLock { $0.onUploadAborted } }
         set { streamCallbacks.withLock { $0.onUploadAborted = newValue } }
     }
@@ -52,15 +54,15 @@ public actor HttpUploadServer {
     /// Storage for the callbacks invoked from the receive chain (outside the
     /// actor): set from any context, read on the network queue.
     private struct StreamCallbacks {
-        var onProgress: (@Sendable (String, Int, Int, String) -> Void)?
-        var onUploadAborted: (@Sendable (String, String) -> Void)?
+        var onProgress: (@Sendable (String, Int, Int, String, String?) -> Void)?
+        var onUploadAborted: (@Sendable (String, String, String?) -> Void)?
     }
     private let streamCallbacks = Mutex(StreamCallbacks())
 
     /// Sets both callbacks at once.
     public func setCallbacks(
-        onFileReceived: (@Sendable (String, String, String, URL, String?, String) -> Void)?,
-        onProgress: (@Sendable (String, Int, Int, String) -> Void)?
+        onFileReceived: (@Sendable (String, String, String, URL, String?, String, String?) -> Void)?,
+        onProgress: (@Sendable (String, Int, Int, String, String?) -> Void)?
     ) {
         self.onFileReceived = onFileReceived
         self.onProgress = onProgress
@@ -419,6 +421,7 @@ public actor HttpUploadServer {
         let mimeType = headers["x-mime-type"] ?? "application/octet-stream"
         let expectedChecksum = headers["x-checksum-sha256"]
         let destinationDir = headers["x-destination-dir"].flatMap { $0.removingPercentEncoding }
+        let transferId = headers["x-transfer-id"]
 
         // Open the temp-file sink and feed it whatever body bytes arrived
         // together with the headers, then stream the rest from the socket.
@@ -441,6 +444,7 @@ public actor HttpUploadServer {
             mimeType: mimeType,
             expectedChecksum: expectedChecksum,
             destinationDir: destinationDir,
+            transferId: transferId,
             contentLength: contentLength,
             sink: sink,
             senderHost: senderHost
@@ -537,12 +541,13 @@ public actor HttpUploadServer {
         mimeType: String,
         expectedChecksum: String?,
         destinationDir: String?,
+        transferId: String?,
         contentLength: Int,
         sink: UploadSink,
         senderHost: String
     ) {
         // Report progress — call directly, not via actor hop
-        self.onProgress?(filename, sink.bytesWritten, contentLength, senderHost)
+        self.onProgress?(filename, sink.bytesWritten, contentLength, senderHost, transferId)
 
         if sink.bytesWritten >= contentLength {
             Task {
@@ -552,6 +557,7 @@ public actor HttpUploadServer {
                     mimeType: mimeType,
                     expectedChecksum: expectedChecksum,
                     destinationDir: destinationDir,
+                    transferId: transferId,
                     sink: sink,
                     senderHost: senderHost
                 )
@@ -568,7 +574,7 @@ public actor HttpUploadServer {
 
             if let error {
                 sink.discard()
-                self.onUploadAborted?(filename, senderHost)
+                self.onUploadAborted?(filename, senderHost, transferId)
                 self.sendErrorResponse(on: connection, status: 500, message: "Receive error: \(error)")
                 return
             }
@@ -578,7 +584,7 @@ public actor HttpUploadServer {
                     try sink.append(data)
                 } catch {
                     sink.discard()
-                    self.onUploadAborted?(filename, senderHost)
+                    self.onUploadAborted?(filename, senderHost, transferId)
                     self.sendErrorResponse(on: connection, status: 500, message: "Temp file write failed: \(error)")
                     return
                 }
@@ -586,7 +592,7 @@ public actor HttpUploadServer {
 
             if isComplete && sink.bytesWritten < contentLength {
                 sink.discard()
-                self.onUploadAborted?(filename, senderHost)
+                self.onUploadAborted?(filename, senderHost, transferId)
                 self.sendErrorResponse(on: connection, status: 400, message: "Connection closed before full body received")
                 return
             }
@@ -597,6 +603,7 @@ public actor HttpUploadServer {
                 mimeType: mimeType,
                 expectedChecksum: expectedChecksum,
                 destinationDir: destinationDir,
+                transferId: transferId,
                 contentLength: contentLength,
                 sink: sink,
                 senderHost: senderHost
@@ -611,6 +618,7 @@ public actor HttpUploadServer {
         mimeType: String,
         expectedChecksum: String?,
         destinationDir: String?,
+        transferId: String?,
         sink: UploadSink,
         senderHost: String
     ) {
@@ -619,7 +627,7 @@ public actor HttpUploadServer {
             computedChecksum = try sink.finish()
         } catch {
             sink.discard()
-            onUploadAborted?(filename, senderHost)
+            onUploadAborted?(filename, senderHost, transferId)
             sendErrorResponse(on: connection, status: 500, message: "Temp file finalize failed: \(error)")
             return
         }
@@ -627,7 +635,7 @@ public actor HttpUploadServer {
         if let expected = expectedChecksum, !expected.isEmpty {
             guard computedChecksum.lowercased() == expected.lowercased() else {
                 sink.deleteTempFile()
-                onUploadAborted?(filename, senderHost)
+                onUploadAborted?(filename, senderHost, transferId)
                 sendErrorResponse(
                     on: connection,
                     status: 400,
@@ -639,7 +647,7 @@ public actor HttpUploadServer {
 
         if let onFileReceived {
             // Ownership of the temp file passes to the callback.
-            onFileReceived(filename, mimeType, computedChecksum, sink.tempURL, destinationDir, senderHost)
+            onFileReceived(filename, mimeType, computedChecksum, sink.tempURL, destinationDir, senderHost, transferId)
         } else {
             // finish() already closed the handle — nobody wants the file.
             sink.deleteTempFile()
