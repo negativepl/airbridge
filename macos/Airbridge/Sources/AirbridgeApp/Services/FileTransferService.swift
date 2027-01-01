@@ -129,19 +129,35 @@ final class FileTransferService: MessageHandler {
     /// needs this set to know to reset the receive machine instead of treating
     /// the id as unknown (it's already been removed from `pendingOffers`).
     @ObservationIgnored private var acceptedIncomingTransferIds = Set<String>()
-    /// Gdy ustawione, najbliższy przychodzący plik o tej nazwie idzie do cache
-    /// podglądu (a nie do Downloads) i wywołuje completion z URL-em. Korelacja po
-    /// nazwie wystarcza, bo apka prowadzi jeden transfer naraz.
-    @ObservationIgnored private var pendingPreview: (filename: String, cacheURL: URL, onProgress: (Double) -> Void, completion: (URL?) -> Void)?
+    /// Files asked for to be looked at, by name: the next one to arrive under
+    /// that name goes to the preview cache instead of Downloads.
+    @ObservationIgnored private var pendingPreviews: [String: PendingPreview] = [:]
+
+    private final class PendingPreview {
+        let cacheURL: URL
+        let onProgress: (Double) -> Void
+        let completion: (URL?) -> Void
+        /// The last progress reported, for the stall watchdog.
+        var lastActivity = Date()
+        var watchdog: Task<Void, Never>?
+
+        init(cacheURL: URL, onProgress: @escaping (Double) -> Void, completion: @escaping (URL?) -> Void) {
+            self.cacheURL = cacheURL
+            self.onProgress = onProgress
+            self.completion = completion
+        }
+    }
+
+    /// The preview is over: arrived, aborted, stalled or called off.
+    private func takePendingPreview(_ filename: String) -> PendingPreview? {
+        let preview = pendingPreviews.removeValue(forKey: filename)
+        preview?.watchdog?.cancel()
+        return preview
+    }
+
     /// A pending preview download is abandoned (completion(nil)) after this
     /// long without progress. Internal so tests can shorten it.
     @ObservationIgnored var previewStallTimeout: TimeInterval = 30
-    /// Timestamp of the last preview progress callback, watched by the
-    /// preview stall watchdog.
-    @ObservationIgnored private var lastPreviewActivity = Date()
-    /// Stall watchdog for the pending preview download. Cancelled whenever
-    /// the preview resolves (file arrived, abort, explicit cancel).
-    @ObservationIgnored private var previewWatchdogTask: Task<Void, Never>?
 
     /// Counts the times something new took the island. A result (sent,
     /// received, rejected, failed) stays up for a moment and is then cleared;
@@ -1030,7 +1046,7 @@ final class FileTransferService: MessageHandler {
                 // saved below, it just doesn't touch the UI state.
                 let ownerKey = "\(senderHost)|\(filename)"
                 // A preview has its own window and never touches the island.
-                let isPreview = self.pendingPreview?.filename == filename
+                let isPreview = self.pendingPreviews[filename] != nil
                 var isSaved = false
                 let ownsPopup = !isPreview && (self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey)
                 if self.receivingOwnerKey == nil, !isPreview {
@@ -1051,10 +1067,7 @@ final class FileTransferService: MessageHandler {
                 // "Plik wysłany!" text. It's reset at the end with everything
                 // else instead.
 
-                if let preview = self.pendingPreview, preview.filename == filename {
-                    self.pendingPreview = nil
-                    self.previewWatchdogTask?.cancel()
-                    self.previewWatchdogTask = nil
+                if let preview = self.takePendingPreview(filename) {
                     do {
                         try FileManager.default.createDirectory(
                             at: preview.cacheURL.deletingLastPathComponent(),
@@ -1148,10 +1161,7 @@ final class FileTransferService: MessageHandler {
                 // routed to the preview window, see onProgress above), so its
                 // abort is handled separately — otherwise the owner-key guard
                 // below skips it and the preview spinner waits forever.
-                if let preview = self.pendingPreview, preview.filename == filename {
-                    self.pendingPreview = nil
-                    self.previewWatchdogTask?.cancel()
-                    self.previewWatchdogTask = nil
+                if let preview = self.takePendingPreview(filename) {
                     preview.completion(nil)
                     return
                 }
@@ -1183,8 +1193,8 @@ final class FileTransferService: MessageHandler {
         let progress = totalBytes > 0 ? Double(bytesReceived) / Double(totalBytes) : 0
 
         // Transfer-podgląd: postęp ląduje w oknie podglądu, BEZ globalnego popovera.
-        if let preview = self.pendingPreview, preview.filename == filename {
-            self.lastPreviewActivity = Date()
+        if let preview = pendingPreviews[filename] {
+            preview.lastActivity = Date()
             preview.onProgress(progress)
             return
         }
@@ -1257,24 +1267,22 @@ final class FileTransferService: MessageHandler {
     func requestPreview(filename: String, saveTo cacheURL: URL,
                         onProgress: @escaping (Double) -> Void,
                         completion: @escaping (URL?) -> Void) {
-        previewWatchdogTask?.cancel()
-        pendingPreview = (filename, cacheURL, onProgress, completion)
+        // Two files of one name at a time cannot be told apart.
+        takePendingPreview(filename)?.completion(nil)
+        let request = PendingPreview(cacheURL: cacheURL, onProgress: onProgress, completion: completion)
+        pendingPreviews[filename] = request
         // The phone may never start the upload (dropped mid-request) and
         // HttpUploadServer only reports aborts of uploads that already
         // delivered bytes — a stall watchdog covers the silent cases so the
         // preview spinner cannot wait forever.
-        lastPreviewActivity = Date()
         let stallTimeout = previewStallTimeout
-        previewWatchdogTask = Task { @MainActor [weak self] in
+        request.watchdog = Task { @MainActor [weak self, weak request] in
             let interval = max(0.05, min(5, stallTimeout / 3))
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard !Task.isCancelled, let self else { return }
-                guard let preview = self.pendingPreview, preview.filename == filename else { return }
-                if Date().timeIntervalSince(self.lastPreviewActivity) > stallTimeout {
-                    self.pendingPreview = nil
-                    self.previewWatchdogTask = nil
-                    preview.completion(nil)
+                guard !Task.isCancelled, let self, let request, self.pendingPreviews[filename] === request else { return }
+                if Date().timeIntervalSince(request.lastActivity) > stallTimeout {
+                    self.takePendingPreview(filename)?.completion(nil)
                     return
                 }
             }
@@ -1282,10 +1290,8 @@ final class FileTransferService: MessageHandler {
     }
 
     /// Anuluje oczekujący podgląd (np. gdy użytkownik zamknie okno przed pobraniem).
-    func cancelPendingPreview() {
-        pendingPreview = nil
-        previewWatchdogTask?.cancel()
-        previewWatchdogTask = nil
+    func cancelPendingPreview(filename: String) {
+        _ = takePendingPreview(filename)
     }
 
     /// Kopiuje już pobrany plik (np. z cache podglądu) do Downloads — bez ponownego transferu.

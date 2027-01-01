@@ -1,5 +1,6 @@
 import SwiftUI
 import Protocol
+import VisionKit
 
 /// The phone's photos, laid out like Photos on the Mac: one dense square grid,
 /// and a photo that zooms out of its tile into the window with its actions in
@@ -212,6 +213,14 @@ struct GalleryView: View {
                  ? String(localized: "The phone could not delete these photos.")
                  : String(localized: "The phone could not delete this photo."))
         }
+        .alert(
+            String(localized: "Could Not Open the File"),
+            isPresented: Binding(get: { galleryService.openInPreviewFailed }, set: { galleryService.openInPreviewFailed = $0 })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The file could not be fetched from the phone for preview.")
+        }
     }
 
     private var deletionTitle: String {
@@ -422,9 +431,11 @@ struct GalleryView: View {
             .help("Back to photos")
             .disabled(!isOpen)
         }
-        // The same three buttons in both: a macOS window toolbar swaps a
+        // The same buttons in both: a macOS window toolbar swaps a
         // changed set of items in one frame (no Liquid Glass morph, unlike
         // iOS's navigation push), so the items stay and only their symbols change.
+        // First what changes the view of the photos, then what is done with
+        // the files on the phone, then Info.
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 if isOpen { viewerActions.rotate() } else { zoom(by: -1) }
@@ -435,18 +446,27 @@ struct GalleryView: View {
             .keyboardShortcut(isOpen ? "r" : "-", modifiers: .command)
             .disabled(!isOpen && columns >= Self.columnRange.upperBound)
             Button {
-                if isOpen { viewerActions.download() } else { zoom(by: 1) }
+                if !isOpen { zoom(by: 1) } else if let photo = openPhotoMeta { galleryService.openInPreview(photo) }
             } label: {
-                ToolbarSymbolLabel(title: isOpen
-                                   ? (viewerActions.downloaded ? String(localized: "Downloaded") : String(localized: "Download"))
-                                   : String(localized: "Zoom In"),
-                                   symbol: isOpen
-                                   ? (viewerActions.downloaded ? "checkmark.circle" : "arrow.down.circle")
-                                   : "plus.magnifyingglass")
+                ToolbarSymbolLabel(title: isOpen ? String(localized: "Open in Preview") : String(localized: "Zoom In"),
+                                   symbol: !isOpen ? "plus.magnifyingglass"
+                                   : galleryService.openingInPreview != nil ? nil : "arrow.up.forward.app")
             }
             .keyboardShortcut(isOpen ? nil : KeyboardShortcut("+", modifiers: .command))
-            .help(isOpen ? String(localized: "Download the original to this Mac") : "")
             .disabled(!isOpen && columns <= Self.columnRange.lowerBound)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            // The open photo, or those selected in the grid.
+            Button {
+                if isOpen { viewerActions.download() } else { galleryService.downloadPhotos(selectedPhotos.map(\.id)) }
+            } label: {
+                let isDone = isOpen && viewerActions.downloaded
+                ToolbarSymbolLabel(title: isDone ? String(localized: "Downloaded") : String(localized: "Download"),
+                                   symbol: isDone ? "checkmark.circle" : "arrow.down.circle")
+            }
+            .help("Download the original to this Mac")
+            .disabled(!isOpen && selection.count == 0)
             Button(role: deletes ? .destructive : nil) {
                 // Not disabled meanwhile: that would dim the spinner.
                 if status != nil { return }
@@ -459,6 +479,7 @@ struct GalleryView: View {
             }
             .keyboardShortcut(deletes ? KeyboardShortcut(.delete, modifiers: .command) : nil)
         }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) { InfoButton(action: toggleInfo) }
     }
 
@@ -466,7 +487,10 @@ struct GalleryView: View {
     private func contextMenu(_ photo: GalleryPhotoMeta) -> some View {
         // On one of several selected photos the menu is for all of them.
         let many = selection.count > 1 && selection.contains(photo.id)
-        if !many { Button("Open") { open(photo.id) } }
+        if !many {
+            Button("Open") { open(photo.id) }
+            Button("Open in Preview") { galleryService.openInPreview(photo) }
+        }
         Button("Download") { galleryService.downloadPhotos(many ? selectedPhotos.map(\.id) : [photo.id]) }
         Divider()
         Button("Delete from Phone…", role: .destructive) {
@@ -810,6 +834,31 @@ private struct PhotoViewer: View {
     @State private var offset: CGSize = .zero
     @State private var committedOffset: CGSize = .zero
     @FocusState private var focused: Bool
+    /// The text found in the photo as it is turned now.
+    @State private var text: ImageAnalysis?
+    @State private var textSelection = PhotoTextSelection()
+
+    /// What the text was looked for in; anything else starts over.
+    private struct TextSource: Equatable {
+        let photo: String
+        let quarterTurns: Int
+        let isReady: Bool
+    }
+
+    private var textSource: TextSource {
+        TextSource(photo: photo.id, quarterTurns: Int((-rotation.degrees / 90).rounded()),
+                   isReady: hero == nil && !closing && takesPreview && preview != nil)
+    }
+
+    private func findText() async {
+        text = nil
+        guard textSource.isReady, let preview else { return }
+        // Not for photos only passed on the way with the arrow keys.
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let found = await PhotoText.analysis(of: preview, quarterTurns: textSource.quarterTurns)
+        if !Task.isCancelled { text = found }
+    }
 
     private var preview: NSImage? { galleryService.previewImages[photo.id] }
     private var thumb: NSImage? { galleryService.thumbnail(for: photo.id).image }
@@ -894,6 +943,15 @@ private struct PhotoViewer: View {
         .onChange(of: aspect) { _, _ in if hero != nil, started, !closing { settle() } }
         // From the first frame, not after landing.
         .task(id: photo.id) { galleryService.requestPreview(photoId: photo.id, maxSize: 1920) }
+        .task(id: textSource) { await findText() }
+        // The text goes with the keyboard it had: the photo takes it back.
+        // Let go first: a click on the text is not seen here, so the value is
+        // still true and setting it again would do nothing.
+        .onChange(of: text == nil) { _, isGone in
+            guard isGone, !closing else { return }
+            focused = false
+            DispatchQueue.main.async { if !closing { focused = true } }
+        }
         .onAppear { connectActions() }
         .onChange(of: photo.id) { _, _ in connectActions() }
         .focusable()
@@ -908,9 +966,16 @@ private struct PhotoViewer: View {
             }
         }
         // Stepping waits while anything flies.
-        .onKeyPress(.leftArrow) { if hero == nil, !closing { onStep(-1) }; return .handled }
-        .onKeyPress(.rightArrow) { if hero == nil, !closing { onStep(1) }; return .handled }
-        .onKeyPress(.escape) { zoomOut(); return .handled }
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            // Extends the selected text.
+            if press.modifiers.contains(.shift), textSelection.isActive { return .ignored }
+            if hero == nil, !closing { onStep(press.key == .leftArrow ? -1 : 1) }
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            if textSelection.isActive { textSelection.clear() } else { zoomOut() }
+            return .handled
+        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
             switch note.object as? String {
@@ -920,6 +985,7 @@ private struct PhotoViewer: View {
         }
         #endif
         .onChange(of: photo.id) { _, _ in
+            text = nil
             rotation = .zero
             resetZoom(animated: false)
         }
@@ -945,12 +1011,29 @@ private struct PhotoViewer: View {
                     .gesture(zoomGesture)
                     .simultaneousGesture(panGesture)
                     .onTapGesture(count: 2) { toggleZoom() }
+                    .overlay { textLayer }
             } else {
                 ProgressView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(Self.inset)
+    }
+
+    /// Over the photo as it is zoomed, panned and turned: laid out there, not
+    /// transformed with it, so the text is under the pointer where it is seen.
+    @ViewBuilder
+    private var textLayer: some View {
+        if let text {
+            GeometryReader { proxy in
+                let size = proxy.size
+                let isSideways = !textSource.quarterTurns.isMultiple(of: 2)
+                PhotoTextOverlay(analysis: text, selection: textSelection, onStep: { onStep($0) }, onExit: { zoomOut() })
+                    .frame(width: (isSideways ? size.height : size.width) * scale,
+                           height: (isSideways ? size.width : size.height) * scale)
+                    .position(x: size.width / 2 + offset.width, y: size.height / 2 + offset.height)
+            }
+        }
     }
 
     /// Points the gallery's toolbar buttons at this photo.
@@ -1157,6 +1240,10 @@ private struct ToolbarSymbolLabel: View {
     let symbol: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// At one font size SF Symbols draws the trash 9% taller than the circles
+    /// beside it and the square 10% smaller; side by side that looked wrong.
+    private static let opticalSize: [String: CGFloat] = ["trash": 0.92, "arrow.up.forward.app": 1.08]
+
     var body: some View {
         Label {
             Text(title)
@@ -1164,6 +1251,7 @@ private struct ToolbarSymbolLabel: View {
             ZStack {
                 if let symbol {
                     Image(systemName: symbol)
+                        .scaleEffect(Self.opticalSize[symbol] ?? 1)
                         .id(symbol)
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
                 } else {

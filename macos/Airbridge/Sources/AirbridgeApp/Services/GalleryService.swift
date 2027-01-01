@@ -192,6 +192,66 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         }
     }
 
+    // MARK: - Opening in Preview
+
+    /// The photo whose original is on its way to Preview.
+    private(set) var openingInPreview: String?
+    /// The last photo asked for did not arrive, for the view to show.
+    var openInPreviewFailed = false
+    /// Internal so tests can look at what would open.
+    @ObservationIgnored var showInPreview: @MainActor (URL) -> Void = GalleryService.openPreviewApp
+
+    /// Fetches the original, not the smaller picture shown here, and opens it
+    /// in the Preview app. Opened again, it is the same file, with whatever
+    /// was marked up in Preview.
+    func openInPreview(_ photo: GalleryPhotoMeta) {
+        guard openingInPreview == nil, let connectionService, let transfers = connectionService.fileTransferService else { return }
+        openInPreviewFailed = false
+        guard let url = Self.previewFile(for: photo) else {
+            openInPreviewFailed = true
+            return
+        }
+        if FileManager.default.fileExists(atPath: url.path) {
+            showInPreview(url)
+            return
+        }
+        openingInPreview = photo.id
+        transfers.requestPreview(filename: photo.filename, saveTo: url, onProgress: { _ in }) { [weak self] saved in
+            // Another phone since: nobody waits for this photo any more.
+            guard let self, openingInPreview == photo.id else { return }
+            openingInPreview = nil
+            if let saved { showInPreview(saved) } else { openInPreviewFailed = true }
+        }
+        Task {
+            do { try await connectionService.sendToActive(.galleryDownloadRequest(photoId: photo.id)) }
+            catch {
+                transfers.cancelPendingPreview(filename: photo.filename)
+                guard openingInPreview == photo.id else { return }
+                openingInPreview = nil
+                openInPreviewFailed = true
+            }
+        }
+    }
+
+    /// Under the photo's own name, which is Preview's window title, in a
+    /// folder of its own: two photos can share a name.
+    static func previewFile(for photo: GalleryPhotoMeta) -> URL? {
+        guard let name = SafeFileName.sanitize(photo.filename),
+              let folder = SafeFileName.sanitize("gallery-\(photo.id)-\(photo.dateTaken)-\(photo.size)") else { return nil }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("airbridge-preview-cache", isDirectory: true)
+            .appendingPathComponent(folder, isDirectory: true)
+        return SafeFileName.resolvedURL(in: dir, filename: name)
+    }
+
+    private static func openPreviewApp(_ url: URL) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     // MARK: - Deleting
 
     struct DeletionFailure: Equatable {
@@ -320,6 +380,7 @@ final class GalleryService: MessageHandler, ActiveDeviceObserver {
         isCurrent = false
         updatesTop = false
         forgetDeletions()
+        openingInPreview = nil
         photos = []
         clearThumbnails()
         previewImages = [:]

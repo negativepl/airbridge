@@ -326,6 +326,7 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     /// Otwiera podgląd: z cache jeśli plik już pobrany, inaczej pobiera raz do cache.
     func preview(_ entry: FileEntry) {
         guard !entry.isDirectory else { return }
+        fileTransferService?.cancelPendingPreview(filename: previewName)
         previewName = entry.name
         previewFailed = false
         previewProgress = 0
@@ -359,9 +360,9 @@ final class FilesBrowserService: MessageHandler, ActiveDeviceObserver {
     func dismissPreview() {
         isPreviewPresented = false
         previewURL = nil
+        fileTransferService?.cancelPendingPreview(filename: previewName)
         previewName = ""
         previewFailed = false
-        fileTransferService?.cancelPendingPreview()
     }
 
     func loadNextPage() {
