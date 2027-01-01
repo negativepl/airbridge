@@ -1061,6 +1061,9 @@ final class ConnectionService {
             galleryHandler?.handleMessage(message)
         case .smsConversationsResponse, .smsMessagesResponse, .smsSendResponse:
             smsHandler?.handleMessage(message)
+        case .smsChanged:
+            // Another phone's messages are not the ones shown.
+            if connectionId == activeDevice?.connectionId { smsHandler?.handleMessage(message) }
         case .filesListResponse, .fileThumbnailResponse, .folderStatsResponse, .fileDeleteResponse:
             filesHandler?.handleMessage(message)
         case .notificationPosted:

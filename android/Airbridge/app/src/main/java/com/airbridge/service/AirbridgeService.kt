@@ -28,6 +28,7 @@ import com.airbridge.pairing.PairingState
 import com.airbridge.protocol.ContentType
 import com.airbridge.protocol.Message
 import com.airbridge.sms.SmsProvider
+import com.airbridge.sms.SmsWatcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -485,6 +486,7 @@ class AirbridgeService : Service() {
     private val filesProvider by lazy { FilesProvider(applicationContext) }
     private val statsStore by lazy { com.airbridge.stats.StatsStore(applicationContext) }
     private lateinit var smsProvider: SmsProvider
+    private lateinit var smsWatcher: SmsWatcher
     private lateinit var keyManager: com.airbridge.security.KeyManager
     private lateinit var pairedDeviceStore: com.airbridge.security.PairedDeviceStore
     private var currentMirrorPort: Int? = null
@@ -608,6 +610,11 @@ class AirbridgeService : Service() {
         )
         galleryProvider = GalleryProvider(contentResolver)
         smsProvider = SmsProvider(applicationContext)
+        smsWatcher = SmsWatcher(
+            applicationContext,
+            onSmsChanged = { if (isConnected.value) webSocketClient.send(Message.SmsChanged) },
+            onContactsChanged = { smsProvider.forgetNames() },
+        ).apply { start() }
         keyManager = com.airbridge.security.KeyManager(this)
         pairedDeviceStore = com.airbridge.security.PairedDeviceStore(this)
         headphoneManager = HeadphoneManager(this).apply {
@@ -1250,6 +1257,7 @@ class AirbridgeService : Service() {
         pendingPairRequest = null
         httpFileServer.stop()
         headphoneManager.stop()
+        smsWatcher.stop()
         if (playbackCallbackRegistered) {
             audioManager.unregisterAudioPlaybackCallback(audioPlaybackCallback)
             playbackCallbackRegistered = false
@@ -2281,9 +2289,16 @@ class AirbridgeService : Service() {
             is Message.SmsConversationsRequest -> {
                 serviceScope.launch {
                     try {
-                        val (conversations, totalCount) = smsProvider.getConversations(message.page, message.pageSize)
-                        val response = Message.SmsConversationsResponse(conversations, totalCount, message.page)
-                        webSocketClient.send(response)
+                        val canRead = smsProvider.canRead()
+                        val (conversations, totalCount) = when {
+                            !canRead -> Pair(emptyList(), 0)
+                            message.query.isBlank() -> smsProvider.getConversations(message.page, message.pageSize)
+                            else -> smsProvider.searchConversations(message.query, message.page, message.pageSize)
+                        }
+                        webSocketClient.send(Message.SmsConversationsResponse(
+                            conversations, totalCount, message.page,
+                            needsPermission = !canRead, requestId = message.requestId
+                        ))
                     } catch (e: Exception) {
                         Log.e(TAG, "SmsConversationsRequest failed", e)
                     }
@@ -2303,12 +2318,11 @@ class AirbridgeService : Service() {
             is Message.SmsSendRequest -> {
                 serviceScope.launch {
                     try {
-                        val (success, error) = smsProvider.sendSms(message.address, message.body)
-                        val response = Message.SmsSendResponse(success, error)
-                        webSocketClient.send(response)
+                        val error = smsProvider.sendSms(message.address, message.body)
+                        webSocketClient.send(Message.SmsSendResponse(error == null, error, message.requestId))
                     } catch (e: Exception) {
                         Log.e(TAG, "SmsSendRequest failed", e)
-                        webSocketClient.send(Message.SmsSendResponse(false, e.message))
+                        webSocketClient.send(Message.SmsSendResponse(false, e.message, message.requestId))
                     }
                 }
             }

@@ -110,10 +110,14 @@ final class DemoPhone {
             guard let photo = DemoData.photos(now: now).first(where: { $0.id == photoId }) else { return }
             render(photo: photo, longSide: min(maxSize, 1800)) { .galleryPreviewResponse(photoId: photoId, data: $0) }
 
-        case let .smsConversationsRequest(page, pageSize):
-            let all = DemoData.conversations(now: now)
+        case let .smsConversationsRequest(page, pageSize, query, requestId):
+            let all = DemoData.conversations(now: now, matching: query)
             let slice = Array(all.dropFirst(page * pageSize).prefix(pageSize))
-            deliverSoon(.smsConversationsResponse(conversations: slice, totalCount: all.count, page: page))
+            deliverSoon(.smsConversationsResponse(conversations: slice, totalCount: all.count, page: page,
+                                                  requestId: requestId))
+
+        case let .smsSendRequest(_, _, requestId):
+            deliverSoon(.smsSendResponse(success: false, error: "no_service", requestId: requestId))
 
         case let .smsMessagesRequest(threadId, page, pageSize):
             let all = DemoData.messages(threadId: threadId, now: now)
@@ -262,9 +266,14 @@ enum DemoData {
         ]),
     ]
 
-    static func conversations(now: Date) -> [SmsConversationMeta] {
-        contacts.map { c in
-            let last = c.lines.last!
+    static func conversations(now: Date, matching query: String? = nil) -> [SmsConversationMeta] {
+        contacts.compactMap { c in
+            var last = c.lines.last!
+            if let query {
+                let match = c.lines.last { SearchHighlight.matches($0.2, query) }
+                guard match != nil || SearchHighlight.matches(c.name, query) else { return nil }
+                last = match ?? last
+            }
             return SmsConversationMeta(
                 threadId: c.thread, address: c.number, displayName: c.name, snippet: last.2,
                 date: Int64(now.addingTimeInterval(-last.0).timeIntervalSince1970 * 1000),

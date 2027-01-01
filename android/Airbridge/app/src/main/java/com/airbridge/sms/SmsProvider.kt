@@ -4,60 +4,88 @@ import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
-import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Telephony
-import android.telephony.SmsManager
-import android.util.Log
 import com.airbridge.protocol.SmsConversation
 import com.airbridge.protocol.SmsMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 
 class SmsProvider(private val context: Context) {
 
     private val contentResolver: ContentResolver = context.contentResolver
 
-    fun getConversations(page: Int, pageSize: Int): Pair<List<SmsConversation>, Int> {
-        val conversations = mutableListOf<SmsConversation>()
-        val seen = mutableSetOf<String>()
+    /** Names already looked up, by number; null for a number in no contact. */
+    private val names = ConcurrentHashMap<String, Optional<String>>()
 
-        val cursor = contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.READ),
-            null, null,
-            "${Telephony.Sms.DATE} DESC"
-        )
+    /** Without it every query throws, and the Mac waited for an answer that never came. */
+    fun canRead(): Boolean =
+        context.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-        var total = 0
-        val offset = page * pageSize
+    /** Contacts changed: the names are looked up again when next needed. */
+    fun forgetNames() = names.clear()
 
-        cursor?.use {
-            while (it.moveToNext()) {
-                val threadId = it.getString(0) ?: continue
-                if (seen.contains(threadId)) continue
-                seen.add(threadId)
-                total++
+    suspend fun getConversations(page: Int, pageSize: Int): Pair<List<SmsConversation>, Int> {
+        // Without the texts: they are most of the data, and only a page's worth is shown.
+        val threads = contentResolver.query(Telephony.Sms.CONTENT_URI, ROW_COLUMNS, null, null, NEWEST_FIRST)
+            ?.use { cursor -> threadsOf(cursor.rows()) }
+            .orEmpty()
+        val shown = threads.drop(page * pageSize).take(pageSize)
+        val bodies = getBodies(shown.map { it.newest.id })
+        val names = contactNames(shown.mapTo(HashSet()) { it.newest.address })
+        return shown.map { it.toConversation(names, bodies[it.newest.id].orEmpty(), it.newest.date) } to threads.size
+    }
 
-                if (total <= offset) continue
-                if (conversations.size >= pageSize) continue
-
-                val address = it.getString(1) ?: ""
-                val snippet = it.getString(2) ?: ""
-                val date = it.getLong(3)
-
-                conversations.add(SmsConversation(
-                    threadId = threadId,
-                    address = address,
-                    displayName = getContactName(address) ?: address,
-                    snippet = snippet,
-                    date = date,
-                    messageCount = getMessageCount(threadId),
-                    unreadCount = getUnreadCount(threadId)
-                ))
+    /** Conversations with [query] anywhere in them, see [searchThreads]. */
+    suspend fun searchConversations(query: String, page: Int, pageSize: Int): Pair<List<SmsConversation>, Int> {
+        var names = emptyMap<String, String?>()
+        val matches = contentResolver.query(
+            Telephony.Sms.CONTENT_URI, ROW_COLUMNS + Telephony.Sms.BODY, null, null, NEWEST_FIRST
+        )?.use { cursor ->
+            val body = ROW_COLUMNS.size
+            searchThreads(cursor.rows().map { it to cursor.getString(body).orEmpty() }, query) { addresses ->
+                runBlocking { contactNames(addresses) }.also { names = it }
             }
-        }
+        }.orEmpty()
+        val shown = matches.drop(page * pageSize).take(pageSize)
+        return shown.map { it.thread.toConversation(names, it.snippet, it.date) } to matches.size
+    }
 
-        return Pair(conversations, total)
+    /** The cursor's rows, each read as the sequence reaches it. */
+    private fun Cursor.rows(): Sequence<SmsRow> = sequence {
+        while (moveToNext()) {
+            val threadId = getString(1) ?: continue
+            yield(SmsRow(getLong(0), threadId, getString(2).orEmpty(), getLong(3), getInt(4) != 0))
+        }
+    }
+
+    private fun SmsThread.toConversation(names: Map<String, String?>, snippet: String, date: Long) = SmsConversation(
+        threadId = newest.threadId,
+        address = newest.address,
+        displayName = names[newest.address] ?: newest.address,
+        snippet = snippet,
+        date = date,
+        messageCount = count,
+        unreadCount = unread,
+    )
+
+    private fun getBodies(ids: List<Long>): Map<Long, String> {
+        if (ids.isEmpty()) return emptyMap()
+        val bodies = HashMap<Long, String>()
+        contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY),
+            "${Telephony.Sms._ID} IN (${ids.joinToString(",")})",
+            null, null
+        )?.use { while (it.moveToNext()) bodies[it.getLong(0)] = it.getString(1).orEmpty() }
+        return bodies
     }
 
     fun getMessages(threadId: String, page: Int, pageSize: Int): Pair<List<SmsMessage>, Int> {
@@ -94,31 +122,27 @@ class SmsProvider(private val context: Context) {
         return Pair(messages, totalCount)
     }
 
-    fun sendSms(address: String, body: String): Pair<Boolean, String?> {
-        return try {
-            @Suppress("DEPRECATION")
-            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(SmsManager::class.java)
-            } else {
-                SmsManager.getDefault()
-            }
-            val parts = smsManager.divideMessage(body)
-            if (parts.size == 1) {
-                smsManager.sendTextMessage(address, null, body, null, null)
-            } else {
-                smsManager.sendMultipartTextMessage(address, null, parts, null, null)
-            }
-            Pair(true, null)
-        } catch (e: Exception) {
-            Log.e("SmsProvider", "Send SMS failed", e)
-            Pair(false, e.message)
+    /** Null once the message has left the phone, else why it has not; see [SmsSender]. */
+    suspend fun sendSms(address: String, body: String): String? = SmsSender(context).send(address, body)
+
+    /**
+     * The contact name for each of [addresses]. Each lookup takes the contacts
+     * provider 15-40 ms, so they run side by side and are kept for next time.
+     */
+    private suspend fun contactNames(addresses: Set<String>): Map<String, String?> {
+        // Contacts are optional: without them the list shows the numbers.
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return emptyMap()
         }
+        coroutineScope {
+            addresses.filter { !names.containsKey(it) && isPhoneNumber(it) }.forEach { address ->
+                launch(lookups) { names[address] = Optional.ofNullable(getContactName(address)) }
+            }
+        }
+        return addresses.associateWith { names[it]?.orElse(null) }
     }
 
     private fun getContactName(phoneNumber: String): String? {
-        if (phoneNumber.isBlank()) return null
-        // Contacts are optional: without them the list shows the numbers.
-        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
         val uri = Uri.withAppendedPath(
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
             Uri.encode(phoneNumber)
@@ -129,29 +153,16 @@ class SmsProvider(private val context: Context) {
         }
     }
 
-    private fun getMessageCount(threadId: String): Int {
-        val cursor = contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID),
-            "${Telephony.Sms.THREAD_ID} = ?",
-            arrayOf(threadId),
-            null
+    private companion object {
+        val ROW_COLUMNS = arrayOf(
+            Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.READ
         )
-        val count = cursor?.count ?: 0
-        cursor?.close()
-        return count
-    }
+        const val NEWEST_FIRST = "${Telephony.Sms.DATE} DESC"
 
-    private fun getUnreadCount(threadId: String): Int {
-        val cursor = contentResolver.query(
-            Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID),
-            "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0",
-            arrayOf(threadId),
-            null
-        )
-        val count = cursor?.count ?: 0
-        cursor?.close()
-        return count
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val lookups = Dispatchers.IO.limitedParallelism(4)
     }
 }
+
+/** A sender with letters in it ("InPost") is a service, which no contact's number matches. */
+internal fun isPhoneNumber(address: String): Boolean = address.any { it.isDigit() } && address.none { it.isLetter() }

@@ -68,12 +68,18 @@ public enum Message: Equatable, Sendable {
     case fileDownloadRequest(transferId: String, path: String)
     case fileDeleteRequest(path: String)
     case fileDeleteResponse(path: String, success: Bool, error: String?)
-    case smsConversationsRequest(page: Int, pageSize: Int)
-    case smsConversationsResponse(conversations: [SmsConversationMeta], totalCount: Int, page: Int)
+    /// `query` asks for the conversations it appears in anywhere; a phone that
+    /// cannot search answers with the plain list and without `requestId`.
+    case smsConversationsRequest(page: Int, pageSize: Int, query: String? = nil, requestId: String? = nil)
+    case smsConversationsResponse(conversations: [SmsConversationMeta], totalCount: Int, page: Int,
+                                  needsPermission: Bool = false, requestId: String? = nil)
     case smsMessagesRequest(threadId: String, page: Int, pageSize: Int)
     case smsMessagesResponse(threadId: String, messages: [SmsMessageMeta], totalCount: Int, page: Int)
-    case smsSendRequest(address: String, body: String)
-    case smsSendResponse(success: Bool, error: String?)
+    case smsSendRequest(address: String, body: String, requestId: String? = nil)
+    /// `error` is "no_service", "permission", "unconfirmed" or anything else.
+    case smsSendResponse(success: Bool, error: String?, requestId: String? = nil)
+    /// An SMS came, went, was read or deleted on the phone.
+    case smsChanged
     /// `captureId`: the file answers this Mac's own capture request (scan or
     /// photo), so it is accepted without asking.
     case fileTransferOffer(transferId: String, filename: String, mimeType: String, fileSize: Int64, destinationDir: String?, captureId: String? = nil)
@@ -543,6 +549,7 @@ extension Message: Codable {
         case smsMessagesResponse      = "sms_messages_response"
         case smsSendRequest           = "sms_send_request"
         case smsSendResponse          = "sms_send_response"
+        case smsChanged               = "sms_changed"
         case fileTransferOffer        = "file_transfer_offer"
         case fileBatchOffer           = "file_batch_offer"
         case fileTransferAccept       = "file_transfer_accept"
@@ -830,13 +837,17 @@ extension Message: Codable {
             try container.encode(success, forKey: .success)
             try container.encodeIfPresent(error, forKey: .error)
 
-        case .smsConversationsRequest(let page, let pageSize):
+        case .smsConversationsRequest(let page, let pageSize, let query, let requestId):
             try container.encode(TypeKey.smsConversationsRequest.rawValue, forKey: .type)
             try container.encode(page, forKey: .page)
             try container.encode(pageSize, forKey: .pageSize)
+            try container.encodeIfPresent(query, forKey: .query)
+            try container.encodeIfPresent(requestId, forKey: .requestId)
 
-        case .smsConversationsResponse(let conversations, let totalCount, let page):
+        case .smsConversationsResponse(let conversations, let totalCount, let page, let needsPermission, let requestId):
             try container.encode(TypeKey.smsConversationsResponse.rawValue, forKey: .type)
+            if needsPermission { try container.encode(true, forKey: .needsPermission) }
+            try container.encodeIfPresent(requestId, forKey: .requestId)
             try container.encode(conversations, forKey: .conversations)
             try container.encode(totalCount, forKey: .totalCount)
             try container.encode(page, forKey: .page)
@@ -854,13 +865,18 @@ extension Message: Codable {
             try container.encode(totalCount, forKey: .totalCount)
             try container.encode(page, forKey: .page)
 
-        case .smsSendRequest(let address, let body):
+        case .smsSendRequest(let address, let body, let requestId):
+            try container.encodeIfPresent(requestId, forKey: .requestId)
             try container.encode(TypeKey.smsSendRequest.rawValue, forKey: .type)
             try container.encode(address, forKey: .address)
             try container.encode(body, forKey: .body)
 
-        case .smsSendResponse(let success, let error):
+        case .smsChanged:
+            try container.encode(TypeKey.smsChanged.rawValue, forKey: .type)
+
+        case .smsSendResponse(let success, let error, let requestId):
             try container.encode(TypeKey.smsSendResponse.rawValue, forKey: .type)
+            try container.encodeIfPresent(requestId, forKey: .requestId)
             try container.encode(success, forKey: .success)
             try container.encodeIfPresent(error, forKey: .error)
 
@@ -1268,13 +1284,19 @@ extension Message: Codable {
         case .smsConversationsRequest:
             let page = try container.decode(Int.self, forKey: .page)
             let pageSize = try container.decode(Int.self, forKey: .pageSize)
-            self = .smsConversationsRequest(page: page, pageSize: pageSize)
+            self = .smsConversationsRequest(
+                page: page, pageSize: pageSize,
+                query: try container.decodeIfPresent(String.self, forKey: .query),
+                requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
 
         case .smsConversationsResponse:
             let conversations = try container.decode([SmsConversationMeta].self, forKey: .conversations)
             let totalCount = try container.decode(Int.self, forKey: .totalCount)
             let page = try container.decode(Int.self, forKey: .page)
-            self = .smsConversationsResponse(conversations: conversations, totalCount: totalCount, page: page)
+            self = .smsConversationsResponse(
+                conversations: conversations, totalCount: totalCount, page: page,
+                needsPermission: try container.decodeIfPresent(Bool.self, forKey: .needsPermission) ?? false,
+                requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
 
         case .smsMessagesRequest:
             let threadId = try container.decode(String.self, forKey: .threadId)
@@ -1292,12 +1314,17 @@ extension Message: Codable {
         case .smsSendRequest:
             let address = try container.decode(String.self, forKey: .address)
             let body = try container.decode(String.self, forKey: .body)
-            self = .smsSendRequest(address: address, body: body)
+            self = .smsSendRequest(address: address, body: body,
+                                   requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
 
         case .smsSendResponse:
             let success = try container.decode(Bool.self, forKey: .success)
             let error = try container.decodeIfPresent(String.self, forKey: .error)
-            self = .smsSendResponse(success: success, error: error)
+            self = .smsSendResponse(success: success, error: error,
+                                    requestId: try container.decodeIfPresent(String.self, forKey: .requestId))
+
+        case .smsChanged:
+            self = .smsChanged
 
         case .fileTransferOffer:
             let transferId = try container.decode(String.self, forKey: .transferId)

@@ -21,6 +21,7 @@ struct MainWindow: View {
     }
     @State private var galleryInspector = GalleryInspector()
     @State private var galleryViewer = GalleryViewer()
+    @State private var host = HostWindow()
     @Environment(\.openWindow) private var openWindow
 
     let connectionService: ConnectionService
@@ -110,6 +111,10 @@ struct MainWindow: View {
         // label such as "Udostępnianie ekranu" is never cut to "Udostępn…".
         .background(WindowAccessor { window in
             guard window.identifier?.rawValue.hasPrefix("main") == true else { return }
+            if host.window !== window {
+                host.window = window
+                smsService.loadIfNeeded()
+            }
             Self.fitSidebar(in: window)
             window.keepKeyboardOutOfSidebar()
         })
@@ -122,6 +127,16 @@ struct MainWindow: View {
             let minWidth = ScreenMetrics.minDetailWidth + ScreenMetrics.sidebarWidth
             if window.contentMinSize.width < minWidth { window.contentMinSize.width = minWidth }
         }
+        // Messages asks the phone only while it can be seen: it used to fetch
+        // the whole list at every reconnect, with its tab and window closed too.
+        .onChange(of: selectedTab, initial: true) { _, tab in
+            smsService.isOnScreen = { [host] in tab == .messages && (host.isOnScreen || DemoMode.isEnabled) }
+            smsService.loadIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+            if let window = note.object as? NSWindow, window === host.window { smsService.loadIfNeeded() }
+        }
+        .onChange(of: connectionService.activeDeviceId) { smsService.loadIfNeeded() }
         // Also while the gallery is not on screen: photo ids are per phone.
         .onChange(of: connectionService.activeDeviceId) { galleryViewer.close() }
         .onAppear {

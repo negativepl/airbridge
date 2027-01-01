@@ -8,19 +8,30 @@ struct MessagesView: View {
     let smsService: SmsService
     let connectionService: ConnectionService
 
-    @State private var selectedId: SmsConversationMeta.ID?
     @State private var searchText = ""
-    @State private var messageText = ""
     /// The oldest message on screen when an older page was asked for; the
     /// view is brought back to it once that page is in.
-    @State private var olderPageAnchor: SmsMessageMeta.ID?
+    @State private var olderPageAnchor: SmsBubble.ID?
     /// The conversation is scrolled to within reach of its top.
     @State private var nearTop = false
     /// The top was reached while another load was in flight; that ask waits for it.
     @State private var olderPagePending = false
 
-    private var selectedConversation: SmsConversationMeta? {
-        smsService.conversations.first { $0.id == selectedId }
+    private var selectedConversation: SmsConversationMeta? { smsService.openConversation }
+
+    private var selection: Binding<SmsConversationMeta.ID?> {
+        Binding {
+            smsService.openConversation?.id
+        } set: { id in
+            let shown = filteredConversations
+            if let picked = shown.first(where: { $0.id == id }) {
+                smsService.open(picked)
+            } else if shown.contains(where: { $0.id == smsService.openConversation?.id }) {
+                smsService.open(nil)
+            }
+            // Otherwise a search filtered the open conversation's row away;
+            // the conversation itself stays.
+        }
     }
 
     var body: some View {
@@ -31,6 +42,14 @@ struct MessagesView: View {
                 } description: {
                     Text("Connect to your phone to browse messages.")
                 }
+            } else if smsService.needsPermission {
+                ContentUnavailableView {
+                    Label("Grant SMS Access on Your Phone", systemImage: "message.badge")
+                } description: {
+                    Text("On your phone open AirBridge → Settings → Permissions → SMS messages and allow access.")
+                } actions: {
+                    Button("Refresh") { smsService.refresh() }
+                }
             } else if smsService.conversationsLoaded && smsService.conversations.isEmpty {
                 // The phone answered with nothing. An empty list beside
                 // "Select a Conversation" read as messages that never loaded.
@@ -39,7 +58,7 @@ struct MessagesView: View {
                 } description: {
                     Text("The phone shared no SMS messages. Android may hide messages with one-time codes from other apps.")
                 } actions: {
-                    Button("Refresh") { smsService.loadConversations() }
+                    Button("Refresh") { smsService.refresh() }
                 }
             } else {
                 // Fixed list width: a split view sized itself to the selected
@@ -63,38 +82,22 @@ struct MessagesView: View {
             ToolbarItem(placement: .primaryAction) {
                 ProgressView()
                     .controlSize(.small)
-                    .opacity(smsService.isLoadingConversations || smsService.isLoadingMessages ? 1 : 0)
+                    .opacity(smsService.isWaiting ? 1 : 0)
             }
             .sharedBackgroundVisibility(.hidden)
         }
         .navigationSubtitle(subtitle)
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .airbridgeDebugAction)) { note in
-            if note.object as? String == "messages-open-first" { selectedId = smsService.conversations.first?.id }
+            if note.object as? String == "messages-open-first" { smsService.open(smsService.conversations.first) }
         }
         #endif
-        .onAppear {
-            if connectionService.isConnected && smsService.conversations.isEmpty {
-                smsService.loadConversations()
-            }
-        }
-        .onChange(of: connectionService.isConnected) { _, connected in
-            if connected && smsService.conversations.isEmpty { smsService.loadConversations() }
-        }
-        .onChange(of: connectionService.activeDeviceId) { _, _ in
-            // Switched phones — the selected conversation belonged to the
-            // previous device; drop it and reload from the new one.
-            selectedId = nil
-            if connectionService.isConnected { smsService.loadConversations() }
-        }
-        .onChange(of: selectedId) { _, id in
-            messageText = ""
+        // Loading itself follows the window and the tab, see MainWindow.
+        .onChange(of: searchText) { smsService.search(searchText) }
+        .onChange(of: smsService.openConversation?.id) {
             olderPageAnchor = nil
             nearTop = false
             olderPagePending = false
-            if let convo = smsService.conversations.first(where: { $0.id == id }) {
-                smsService.loadMessages(threadId: convo.threadId)
-            }
         }
     }
 
@@ -108,9 +111,12 @@ struct MessagesView: View {
 
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
 
+    /// What the phone found in all its messages. Until it answers, what
+    /// matches among the conversations already here.
     private var filteredConversations: [SmsConversationMeta] {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
+        let query = searchQuery
         guard !query.isEmpty else { return smsService.conversations }
+        if let results = smsService.searchResults { return results }
         return smsService.conversations.filter {
             SearchHighlight.matches($0.displayName, query)
                 || SearchHighlight.matches($0.address, query)
@@ -132,15 +138,15 @@ struct MessagesView: View {
                 Button("Try Again") { smsService.loadConversations() }
             }
         } else {
-            List(filteredConversations, selection: $selectedId) { convo in
-                ConversationRow(conversation: convo, isSelected: convo.id == selectedId, query: searchQuery)
+            List(filteredConversations, selection: selection) { convo in
+                ConversationRow(conversation: convo, isSelected: convo.id == selectedConversation?.id, query: searchQuery)
                     .onAppear {
-                        if convo.id == smsService.conversations.last?.id { smsService.loadMoreConversations() }
+                        if searchQuery.isEmpty, convo.id == smsService.conversations.last?.id { smsService.loadMoreConversations() }
                     }
             }
             .listStyle(.inset)
             .overlay {
-                if !searchText.isEmpty && filteredConversations.isEmpty {
+                if !searchQuery.isEmpty && !smsService.isSearching && filteredConversations.isEmpty {
                     ContentUnavailableView.search(text: searchText)
                 }
             }
@@ -165,10 +171,14 @@ struct MessagesView: View {
     /// (Built earlier it showed the previous thread for a moment and was
     /// anchored against content that was about to change.)
     private func conversationView(_ convo: SmsConversationMeta) -> some View {
-        let loaded = smsService.currentThreadId == convo.threadId && !smsService.currentMessages.isEmpty
+        let loaded = smsService.currentThreadId == convo.threadId && smsService.messagesLoaded
+        let bubbles = loaded ? smsService.timeline : []
         return Group {
-            if loaded {
-                messagesScroll(convo)
+            if !bubbles.isEmpty {
+                messagesScroll(convo, bubbles)
+            } else if loaded {
+                // Deleted on the phone in the meantime.
+                ContentUnavailableView("No Messages", systemImage: "message")
             } else if smsService.messagesLoadFailed {
                 ContentUnavailableView {
                     Label("Could Not Load Messages",
@@ -195,10 +205,8 @@ struct MessagesView: View {
         .transaction { $0.animation = nil }
     }
 
-    private func messagesScroll(_ convo: SmsConversationMeta) -> some View {
-        // The phone sends newest first; the conversation reads oldest first.
-        let messages = Array(smsService.currentMessages.reversed())
-        return ScrollViewReader { proxy in ScrollView {
+    private func messagesScroll(_ convo: SmsConversationMeta, _ messages: [SmsBubble]) -> some View {
+        ScrollViewReader { proxy in ScrollView {
             // Not lazy: a page is 30 messages, laid out at once with their
             // real heights, so the conversation opens exactly at its end.
             VStack(spacing: 6) {
@@ -218,7 +226,8 @@ struct MessagesView: View {
                             .padding(.top, index == 0 ? 8 : 16)
                             .padding(.bottom, 4)
                     }
-                    MessageBubble(message: msg, query: searchQuery)
+                    MessageBubble(message: msg, query: searchQuery,
+                                  resend: { smsService.resend($0) }, discard: { smsService.discard($0) })
                         .id(msg.id)
                 }
             }
@@ -261,7 +270,7 @@ struct MessagesView: View {
     }
 
     /// The next page back, the view to return to `anchor` once it is in.
-    private func loadOlderPage(above anchor: SmsMessageMeta.ID?) {
+    private func loadOlderPage(above anchor: SmsBubble.ID?) {
         guard smsService.hasOlderMessages else { return }
         guard !smsService.isLoadingMessages else { olderPagePending = true; return }
         olderPageAnchor = anchor
@@ -281,7 +290,7 @@ struct MessagesView: View {
                 .padding(12)
         } else {
             HStack(alignment: .bottom, spacing: 10) {
-                TextField("Text Message", text: $messageText, axis: .vertical)
+                TextField("Text Message", text: draft(convo), axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
                     .padding(.horizontal, 16)
@@ -290,7 +299,7 @@ struct MessagesView: View {
                     .glassEffect(in: .rect(cornerRadius: Self.barHeight / 2, style: .continuous))
                     .onSubmit { send(to: convo) }
                 // The same height as a one-line field, so the two line up.
-                let canSend = !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let canSend = !smsService.draft(for: convo.threadId).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button { send(to: convo) } label: {
                     Image(systemName: "arrow.up")
                         .font(.body.weight(.semibold))
@@ -308,11 +317,17 @@ struct MessagesView: View {
         }
     }
 
+    /// Kept per conversation: another one opened, or the phone gone for a
+    /// moment, does not lose what was being written.
+    private func draft(_ convo: SmsConversationMeta) -> Binding<String> {
+        Binding { smsService.draft(for: convo.threadId) } set: { smsService.setDraft($0, for: convo.threadId) }
+    }
+
     private func send(to convo: SmsConversationMeta) {
-        let text = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = smsService.draft(for: convo.threadId).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        smsService.sendMessage(address: convo.address, body: text)
-        messageText = ""
+        smsService.sendMessage(to: convo, body: text)
+        smsService.setDraft("", for: convo.threadId)
     }
 
     // MARK: - Formatting
@@ -395,31 +410,67 @@ private struct ConversationRow: View {
 }
 
 /// A message bubble: sent ones in the accent colour on the right, received
-/// ones grey on the left, as Messages.
+/// ones grey on the left, as Messages. One that did not go out says so under
+/// it, with a way to send it again.
 private struct MessageBubble: View {
-    let message: SmsMessageMeta
+    let message: SmsBubble
     let query: String
-
-    private var isSent: Bool { message.type == 2 }
+    let resend: (String) -> Void
+    let discard: (String) -> Void
 
     var body: some View {
-        HStack {
-            if isSent { Spacer(minLength: 0) }
-            Text(SearchHighlight.text(message.body, query))
-                .textSelection(.enabled)
-                .foregroundStyle(isSent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(isSent ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary),
-                            in: .rect(cornerRadius: 19, style: .continuous))
-                // At most ~3/4 of the conversation's width, as Messages: a
-                // long text wraps there, a short one keeps its own width.
-                .containerRelativeFrame(.horizontal, alignment: isSent ? .trailing : .leading) { width, _ in
-                    width * 0.72
+        VStack(alignment: .trailing, spacing: 3) {
+            HStack {
+                if message.isMine { Spacer(minLength: 0) }
+                Text(SearchHighlight.text(message.body, query))
+                    .textSelection(.enabled)
+                    .foregroundStyle(message.isMine ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(message.isMine ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary),
+                                in: .rect(cornerRadius: 19, style: .continuous))
+                    // At most ~3/4 of the conversation's width, as Messages: a
+                    // long text wraps there, a short one keeps its own width.
+                    .containerRelativeFrame(.horizontal, alignment: message.isMine ? .trailing : .leading) { width, _ in
+                        width * 0.72
+                    }
+                    .help(message.date == 0 ? "" : Date(timeIntervalSince1970: TimeInterval(message.date) / 1000)
+                        .formatted(date: .abbreviated, time: .shortened))
+                if !message.isMine { Spacer(minLength: 0) }
+            }
+            status
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch message.status {
+        case .none:
+            EmptyView()
+        case .sending:
+            Text("Sending…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed(let failure):
+            HStack(spacing: 8) {
+                Label(Self.text(failure), systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(.red)
+                if let id = message.outgoingId {
+                    Button("Try Again") { resend(id) }
+                    Button("Delete") { discard(id) }
                 }
-                .help(message.date == 0 ? "" : Date(timeIntervalSince1970: TimeInterval(message.date) / 1000)
-                    .formatted(date: .abbreviated, time: .shortened))
-            if !isSent { Spacer(minLength: 0) }
+            }
+            .font(.caption)
+            .buttonStyle(.link)
+        }
+    }
+
+    private static func text(_ failure: OutgoingSms.Failure) -> LocalizedStringKey {
+        switch failure {
+        case .notSent: "Not sent"
+        case .noService: "Not sent, the phone has no mobile service"
+        case .permission: "Not sent, allow SMS access on your phone"
+        case .unconfirmed: "The phone did not confirm sending"
         }
     }
 }

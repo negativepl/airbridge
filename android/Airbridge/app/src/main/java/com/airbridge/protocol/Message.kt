@@ -632,24 +632,33 @@ sealed class Message {
         }.toString()
     }
 
+    /** [query], when not blank, asks for the conversations it appears in. */
     data class SmsConversationsRequest(
         val page: Int,
-        val pageSize: Int
+        val pageSize: Int,
+        val query: String = "",
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "sms_conversations_request")
             put("page", page)
             put("page_size", pageSize)
+            if (query.isNotEmpty()) put("query", query)
+            if (requestId != null) put("request_id", requestId)
         }.toString()
     }
 
     data class SmsConversationsResponse(
         val conversations: List<SmsConversation>,
         val totalCount: Int,
-        val page: Int
+        val page: Int,
+        val needsPermission: Boolean = false,
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "sms_conversations_response")
+            if (needsPermission) put("needs_permission", true)
+            if (requestId != null) put("request_id", requestId)
             put("total_count", totalCount)
             put("page", page)
             put("conversations", JSONArray().apply {
@@ -709,10 +718,12 @@ sealed class Message {
 
     data class SmsSendRequest(
         val address: String,
-        val body: String
+        val body: String,
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "sms_send_request")
+            if (requestId != null) put("request_id", requestId)
             put("address", address)
             put("body", body)
         }.toString()
@@ -720,12 +731,21 @@ sealed class Message {
 
     data class SmsSendResponse(
         val success: Boolean,
-        val error: String?
+        val error: String?,
+        val requestId: String? = null
     ) : Message() {
         override fun toJson(): String = JSONObject().apply {
             put("type", "sms_send_response")
             put("success", success)
             if (error != null) put("error", error)
+            if (requestId != null) put("request_id", requestId)
+        }.toString()
+    }
+
+    /** Phone to Mac: an SMS came, went, was read or deleted. Says only that. */
+    data object SmsChanged : Message() {
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "sms_changed")
         }.toString()
     }
 
@@ -1288,7 +1308,9 @@ sealed class Message {
                 )
                 "sms_conversations_request" -> SmsConversationsRequest(
                     page = obj.optInt("page", 0),
-                    pageSize = obj.optInt("page_size", 30)
+                    pageSize = obj.optInt("page_size", 30),
+                    query = obj.optString("query", ""),
+                    requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                 )
                 "sms_conversations_response" -> {
                     val convArray = obj.getJSONArray("conversations")
@@ -1307,7 +1329,9 @@ sealed class Message {
                     SmsConversationsResponse(
                         conversations = convos,
                         totalCount = obj.getInt("total_count"),
-                        page = obj.getInt("page")
+                        page = obj.getInt("page"),
+                        needsPermission = obj.optBoolean("needs_permission", false),
+                        requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                     )
                 }
                 "sms_messages_request" -> SmsMessagesRequest(
@@ -1337,12 +1361,15 @@ sealed class Message {
                 }
                 "sms_send_request" -> SmsSendRequest(
                     address = obj.getString("address"),
-                    body = obj.getString("body")
+                    body = obj.getString("body"),
+                    requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                 )
                 "sms_send_response" -> SmsSendResponse(
                     success = obj.getBoolean("success"),
-                    error = if (obj.has("error")) obj.getString("error") else null
+                    error = if (obj.has("error")) obj.getString("error") else null,
+                    requestId = if (obj.has("request_id")) obj.getString("request_id") else null
                 )
+                "sms_changed" -> SmsChanged
                 "mirror_start_request" -> MirrorStartRequest(
                     token = obj.getString("token")
                 )
