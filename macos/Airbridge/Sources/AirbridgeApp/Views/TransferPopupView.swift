@@ -1046,12 +1046,7 @@ struct TransferPopupView: View {
                     }
                     .transition(slot)
                 case .moving:
-                    let percent = Int(progress * 100)
-                    Text(percent, format: .percent)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.primary)
-                        .frame(width: 54, alignment: .trailing)
+                    TransferPercent(value: Int(progress * 100))
                         // Digits change crisply: progress ticks faster than any
                         // roll could finish, so a rolling number was always mid-blur.
                         // The ring carries the motion.
@@ -1363,6 +1358,25 @@ private enum TransferPhase: Hashable { case waiting, moving, done }
 
 /// Packing and waiting share a phase but not a caption.
 private struct LaneCaptionID: Hashable { let phase: TransferPhase; let isPacking: Bool }
+
+/// The share transferred, in a slot always as wide as "100%": a fixed width
+/// was too narrow for it and broke the line before the sign. The language
+/// decides the width too ("100 %" in German and French).
+struct TransferPercent: View {
+    let value: Int
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Text(100, format: .percent).hidden()
+            Text(value, format: .percent)
+        }
+        .font(.system(size: 20, weight: .bold, design: .rounded))
+        .monospacedDigit()
+        .foregroundStyle(.primary)
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
 
 /// The lane's glyph: an empty track while waiting, filling with progress,
 /// closing into a white disc with the checkmark. Same diameter as
