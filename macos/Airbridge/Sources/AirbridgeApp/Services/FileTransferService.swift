@@ -18,6 +18,8 @@ final class FileTransferService: MessageHandler {
     /// Where the last received file landed (Downloads or the requested folder),
     /// so the island can open it or reveal it right after "File received".
     private(set) var lastReceivedFileURL: URL?
+    /// What last went either way, listed on Home.
+    let recentFiles: RecentFiles
     private(set) var transferSpeed: Double = 0
     private(set) var transferEta: Int = 0
     private(set) var isWaitingForAccept: Bool = false
@@ -77,6 +79,8 @@ final class FileTransferService: MessageHandler {
         case unpacked([URL])
     }
     @ObservationIgnored private var packing: Task<Void, Never>?
+    /// The folder each archive waiting to be sent was made of.
+    @ObservationIgnored private var packedFolders: [URL: URL] = [:]
     @ObservationIgnored private var sendQueue: [SendItem] = []
     /// Fired when an upload to the phone has landed, with the folder it went
     /// to (nil = the phone's default download folder). The Files browser
@@ -205,6 +209,10 @@ final class FileTransferService: MessageHandler {
         transferStartTime = nil
         transferSpeed = 0
         transferEta = 0
+    }
+
+    init(recentFiles: RecentFiles = RecentFiles()) {
+        self.recentFiles = recentFiles
     }
 
     func configure(connectionService: ConnectionService) {
@@ -527,7 +535,9 @@ final class FileTransferService: MessageHandler {
                 guard FolderArchive.isFolder(url) else { ready.append(url); continue }
                 fileTransferFileName = url.lastPathComponent
                 do {
-                    ready.append(try await FolderArchive.make(of: url))
+                    let archive = try await FolderArchive.make(of: url)
+                    packedFolders[archive] = url
+                    ready.append(archive)
                 } catch {
                     problem = .notPacked(folder: url.lastPathComponent)
                 }
@@ -543,7 +553,7 @@ final class FileTransferService: MessageHandler {
             isWaitingForAccept = false
             isSendingFromQueue = false
             if cancelled || problem != nil {
-                FolderArchive.discard(ready)
+                discardArchives(ready)
                 if !hasIncomingOffer { fileTransferFileName = "" }
                 if !cancelled, let problem { show(problem) }
                 processQueue()
@@ -555,6 +565,18 @@ final class FileTransferService: MessageHandler {
                 sendQueue += later
             }
         }
+    }
+
+    /// Lists a file the phone has taken. An archive is gone in a moment, so the
+    /// folder it was made of stands for it.
+    func noteSent(_ url: URL) {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        recentFiles.add(packedFolders[url] ?? url, size: size.map(Int64.init), fromPhone: false)
+    }
+
+    private func discardArchives(_ urls: [URL]) {
+        for url in urls { packedFolders[url] = nil }
+        FolderArchive.discard(urls)
     }
 
     private func show(_ problem: SendProblem) {
@@ -765,13 +787,14 @@ final class FileTransferService: MessageHandler {
                 }
             }
             var success = true
-            for httpStream in httpStreams {
+            for (entry, httpStream) in zip(entries, httpStreams) {
                 var ok = false
                 for await result in httpStream {
                     ok = result
                     break
                 }
                 guard ok else { success = false; break }
+                self.noteSent(entry.url)
                 self.lastOutgoingActivity = Date()
             }
             watchdog.cancel()
@@ -801,7 +824,7 @@ final class FileTransferService: MessageHandler {
 
     /// Resets the outgoing state after a batch and moves the queue on.
     private func finishBatch(_ claim: Int, urls: [URL]) {
-        FolderArchive.discard(urls)
+        discardArchives(urls)
         clearResult(of: claim)
         batchCount = 0
         batchPosition = 0
@@ -947,7 +970,7 @@ final class FileTransferService: MessageHandler {
                 // across the dying popup.
                 try? await Task.sleep(nanoseconds: 2_800_000_000)
                 self.clearResult(of: claim)
-                FolderArchive.discard([url])
+                self.discardArchives([url])
                 self.isSendingFromQueue = false
                 self.processQueue()
                 return
@@ -999,6 +1022,7 @@ final class FileTransferService: MessageHandler {
 
             var claim = self.islandClaim
             if success {
+                self.noteSent(url)
                 self.fileTransferProgress = 1.0
                 self.onOutgoingTransferCompleted?(destinationDir)
                 TransferPopup.shared.hide()
@@ -1021,7 +1045,7 @@ final class FileTransferService: MessageHandler {
             }
 
             self.clearResult(of: claim)
-            FolderArchive.discard([url])
+            self.discardArchives([url])
             self.isSendingFromQueue = false
             self.processQueue()
         }
@@ -1047,7 +1071,7 @@ final class FileTransferService: MessageHandler {
                 let ownerKey = "\(senderHost)|\(filename)"
                 // A preview has its own window and never touches the island.
                 let isPreview = self.pendingPreviews[filename] != nil
-                var isSaved = false
+                var savedURL: URL?
                 let ownsPopup = !isPreview && (self.receivingOwnerKey == nil || self.receivingOwnerKey == ownerKey)
                 if self.receivingOwnerKey == nil, !isPreview {
                     // So small that no progress was reported: it takes the
@@ -1091,17 +1115,14 @@ final class FileTransferService: MessageHandler {
                           let safeDest = Self.uniqueDestination(in: targetDir, filename: filename) {
                     do {
                         try FileManager.default.moveItem(at: tempURL, to: safeDest)
-                        if ownsPopup { self.lastReceivedFileURL = safeDest }
-                        isSaved = true
+                        savedURL = safeDest
                     } catch {
                         #if DEBUG
                         print("[FileTransferService] X-Destination-Dir save failed: \(error); falling back to Downloads")
                         #endif
                         // Move to custom dir failed — fall back to Downloads rather than silently deleting.
                         do {
-                            let saved = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
-                            if ownsPopup { self.lastReceivedFileURL = saved }
-                            isSaved = true
+                            savedURL = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
                         } catch {
                             #if DEBUG
                             print("[FileTransferService] Downloads fallback also failed: \(error)")
@@ -1111,9 +1132,7 @@ final class FileTransferService: MessageHandler {
                     }
                 } else {
                     do {
-                        let saved = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
-                        if ownsPopup { self.lastReceivedFileURL = saved }
-                        isSaved = true
+                        savedURL = try self.saveToDownloads(filename: filename, movingFrom: tempURL)
                     } catch {
                         #if DEBUG
                         print("[FileTransferService] HTTP file save failed: \(error)")
@@ -1122,7 +1141,11 @@ final class FileTransferService: MessageHandler {
                     }
                 }
 
-                if !isPreview { self.receiveChime.settled(ownerKey, saved: isSaved) }
+                if let savedURL {
+                    self.recentFiles.add(savedURL, fromPhone: true)
+                    if ownsPopup { self.lastReceivedFileURL = savedURL }
+                }
+                if !isPreview { self.receiveChime.settled(ownerKey, saved: savedURL != nil) }
 
                 guard ownsPopup else { return }
                 if self.receivingCapture {
@@ -1310,10 +1333,14 @@ final class FileTransferService: MessageHandler {
 
     // MARK: - Opening what arrived
 
-    /// Open the last received file with its default app; when nothing on this
-    /// Mac claims the type (or the file is gone), reveal it in Finder instead.
     func openLastReceivedFile() {
         guard let url = lastReceivedFileURL else { return }
+        Self.open(url)
+    }
+
+    /// Opens the file with its default app, or shows it in Finder when nothing
+    /// on this Mac claims the type.
+    static func open(_ url: URL) {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let canOpen = NSWorkspace.shared.urlForApplication(toOpen: url) != nil
         if canOpen {

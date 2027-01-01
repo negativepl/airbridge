@@ -9672,6 +9672,59 @@
         }
       }
     },
+    "From phone, %@" : {
+      "comment" : "Home, a recent file received from the phone, and its size",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z telefonu, %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vom Smartphone, %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Del teléfono, %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depuis le téléphone, %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dal telefono, %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z telefonu, %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do telefone, %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "З телефона, %@"
+          }
+        }
+      }
+    },
     "From the phone" : {
       "comment" : "Island clipboard history, VoiceOver label for an item's source",
       "localizations" : {
@@ -16721,6 +16774,59 @@
         }
       }
     },
+    "Recent Files" : {
+      "comment" : "Home, section title",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nedávné soubory"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neueste Dateien"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivos recientes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichiers récents"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File recenti"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ostatnie pliki"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos recentes"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недавні файли"
+          }
+        }
+      }
+    },
     "Recent Photos" : {
       "comment" : "Home, section title",
       "localizations" : {
@@ -19861,7 +19967,7 @@
       }
     },
     "Show in Finder" : {
-      "comment" : "Island, button after a file was received",
+      "comment" : "Button after a file was received, and for recent files on Home",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
@@ -20981,7 +21087,7 @@
       }
     },
     "Storage" : {
-      "comment" : "Home, label of the phone's storage bar",
+      "comment" : "Home, phone info: label of the storage bar",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
@@ -23043,6 +23149,59 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Щоб вставляти одразу, дозвольте керування Mac у розділі «Дозволи». Без цього текст лише копіюється."
+          }
+        }
+      }
+    },
+    "To phone, %@" : {
+      "comment" : "Home, a recent file sent to the phone, and its size",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do telefonu, %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Smartphone, %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al teléfono, %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vers le téléphone, %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al telefono, %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na telefon, %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para o telefone, %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На телефон, %@"
           }
         }
       }

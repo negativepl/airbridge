@@ -61,7 +61,7 @@ A short setup on the Mac explains what AirBridge does, asks for the optional per
 <table>
   <tr>
     <td width="58%" valign="top">
-      <p>Home on the Mac shows the connected phone with buttons to send a file, ring the phone, take a photo or scan a document. Below them are the latest photos, the batteries of the phone and the devices connected to it, and the phone's storage. The network address and Disconnect are behind the info button.</p>
+      <p>Home on the Mac shows the connected phone with buttons to send a file, ring the phone, take a photo or scan a document. Below them are the latest photos, the files last sent or received, and the batteries of the phone and the devices connected to it. The phone's storage, the network address and Disconnect are behind the info button.</p>
       <p>The menu bar item lists the same devices and gives quick access to Ring Phone, Scan Document and Take Photo.</p>
       <p>On the phone, the home screen shows the connected Mac with its wallpaper and battery, live processor, memory and disk use, a headphones card and recent activity.</p>
       <p>One Mac can pair with several phones and keep them connected at the same time. A device switcher chooses which phone Photos, Files, Messages and transfers apply to.</p>

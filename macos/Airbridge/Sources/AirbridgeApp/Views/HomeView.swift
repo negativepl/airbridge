@@ -3,10 +3,10 @@ import SwiftUI
 import Protocol
 import UniformTypeIdentifiers
 
-/// Home: what is new on the connected phone and what can be done with it: its
-/// newest photos, its batteries and storage, and the actions that need it.
-/// What is rarely looked up (model, address, disconnecting) waits behind the
-/// info button, as for a device in System Settings. With several phones connected the
+/// Home: what is new on the connected phone and what can be done with it: the
+/// actions that need it, its newest photos, the files that last went either
+/// way, and its batteries. What is rarely looked up (model, storage, address,
+/// disconnecting) waits behind the info button, as for a device in System Settings. With several phones connected the
 /// page is the active one, the phone the toolbar switcher names, and the rest
 /// are rows underneath. Only system components in a grouped `Form`: no custom
 /// cards, bars or indicators.
@@ -80,6 +80,7 @@ struct HomeView: View {
             while !Task.isCancelled {
                 if connectionService.isConnected, isShown, host.isOnScreen {
                     connectionService.requestDeviceInfo()
+                    fileTransferService.recentFiles.refresh()
                     if round % 3 == 0 { galleryService.refreshNewest() }
                     round += 1
                 }
@@ -88,6 +89,7 @@ struct HomeView: View {
         }
         .onAppear {
             isShown = true
+            fileTransferService.recentFiles.refresh()
             galleryService.refreshNewest()
         }
         .onDisappear {
@@ -130,6 +132,9 @@ struct HomeView: View {
                     deviceHeader(active)
                 } footer: {
                     actions
+                        // A footer starts where the text of a section does;
+                        // these are as wide as the section itself.
+                        .padding(.horizontal, -10)
                 }
             }
 
@@ -143,22 +148,21 @@ struct HomeView: View {
                 Section {
                     photoRow
                 } header: {
-                    HStack {
-                        Text("Recent Photos")
-                        Spacer()
-                        Button("Show All") { openGallery(nil) }
-                            .buttonStyle(.link)
-                            .font(.callout)
-                    }
+                    sectionHeader("Recent Photos", link: "Show All") { openGallery(nil) }
+                }
+            }
+
+            if !recentFiles.isEmpty {
+                Section {
+                    ForEach(recentFiles) { RecentFileRow(file: $0) }
+                } header: {
+                    sectionHeader("Recent Files", link: "Show in Finder", action: showReceivedFiles)
                 }
             }
 
             if let info = active?.deviceInfo {
                 Section("Batteries") {
                     batteries(info)
-                }
-                if info.totalStorageBytes > 0 {
-                    Section { storageRow(info) }
                 }
             }
 
@@ -195,6 +199,7 @@ struct HomeView: View {
         .formStyle(.grouped)
         .animation(.default, value: active?.connectionId)
         .animation(.default, value: vm.isTransferring)
+        .animation(.default, value: recentFiles)
         // The whole page takes files for the phone. The accent outline is the
         // Finder's, around a folder window about to take a drop.
         .overlay {
@@ -208,6 +213,30 @@ struct HomeView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             sender.sendDropped(providers)
             return true
+        }
+    }
+
+    private var recentFiles: [RecentFiles.Entry] { fileTransferService.recentFiles.shown }
+
+    /// The folder received files land in; before the first of them, the newest
+    /// of the files sent.
+    private func showReceivedFiles() {
+        let folder = FileTransferService.downloadFolder()
+        if FileManager.default.fileExists(atPath: folder.path) {
+            NSWorkspace.shared.open(folder)
+        } else if let newest = recentFiles.first {
+            NSWorkspace.shared.activateFileViewerSelecting([newest.url])
+        }
+    }
+
+    /// A section title with a link to everything the section shows a part of.
+    private func sectionHeader(_ title: LocalizedStringKey, link: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(link, action: action)
+                .buttonStyle(.link)
+                .font(.callout)
         }
     }
 
@@ -250,6 +279,7 @@ struct HomeView: View {
                 if let info = device.deviceInfo {
                     LabeledContent("Model", value: "\(Self.brand(info.manufacturer)) \(info.model)")
                     LabeledContent("Android", value: info.androidVersion)
+                    if info.totalStorageBytes > 0 { storageRow(info) }
                 }
                 if let ip = device.clientIP {
                     LabeledContent("IP Address", value: ip)
@@ -264,7 +294,7 @@ struct HomeView: View {
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: 320)
+        .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -295,6 +325,7 @@ struct HomeView: View {
             }
             if !canCapture {
                 Text(L10n.captureNeedsPermission)
+                    .padding(.horizontal, 10)
             }
         }
         .padding(.top, 8)
@@ -518,6 +549,60 @@ private struct ActionButton: View {
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.roundedRectangle)
+    }
+}
+
+/// A file that went to or came from the phone; a click opens it.
+struct RecentFileRow: View {
+    let file: RecentFiles.Entry
+
+    var body: some View {
+        Button { FileTransferService.open(file.url) } label: {
+            HStack(spacing: 10) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 32, height: 32)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(file.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(file.fromPhone ? "From phone, \(size)" : "To phone, \(size)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                TimelineView(.everyMinute) { context in
+                    Text(Self.age(of: file.date, at: max(context.date, file.date)))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Open") { FileTransferService.open(file.url) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
+        }
+        .help(file.name)
+    }
+
+    private var size: String { ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file) }
+
+    /// By its type rather than read from the file, which may lie in a folder
+    /// macOS asks about.
+    private var icon: NSImage {
+        let type = file.isFolder ? UTType.folder : UTType(filenameExtension: file.url.pathExtension) ?? .data
+        return NSWorkspace.shared.icon(for: type)
+    }
+
+    /// "now", "5 minutes ago", "yesterday".
+    static func age(of date: Date, at now: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        // Seconds would be out of date as soon as they are read.
+        return formatter.localizedString(for: now.timeIntervalSince(date) < 60 ? now : date, relativeTo: now)
     }
 }
 
