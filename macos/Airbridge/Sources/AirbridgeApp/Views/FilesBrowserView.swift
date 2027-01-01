@@ -347,6 +347,7 @@ struct FilesBrowserView: View {
         // rows on screen. Replacing every row of one table played its row
         // animation, and a click in the first ~0.5 s waited for it to finish
         // (measured 2026-10-10: 570–580 ms).
+        .columnsScrollerWhenNeeded()
         .tableFocus(id: service.tableID, searching: searchFocused)
         .onKeyPress(.space) { previewSelection() }
     }
