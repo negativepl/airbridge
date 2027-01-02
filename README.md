@@ -170,6 +170,8 @@ Read and reply to SMS conversations on the Mac, with contact names and search. S
 
 Phone notifications appear on the Mac as native macOS notifications. Settings list the phone's apps with their icons, and each app can be turned off. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
 
+Android Live Updates, such as a food delivery or a ride, appear on the Mac as native Live Activities in the menu bar, with the time left and the progress. This needs Android 16 QPR1 or newer and macOS 27.3; on earlier versions of macOS the AirBridge menu lists them. It has been tested on stock Android only (Pixel). Phones from other makers may not work, in particular Samsung, which has its own version of this feature.
+
 When a call rings on the phone, the Mac shows the caller with Answer and Decline. These press the same buttons as the phone's own call notification, so the call itself stays on the phone and is heard through its speaker, earpiece or connected headphones. The Mac does not carry call audio. If your headphones are connected to the Mac, answering there moves them to the phone so you can take the call in them.
 
 ### Clipboard and links

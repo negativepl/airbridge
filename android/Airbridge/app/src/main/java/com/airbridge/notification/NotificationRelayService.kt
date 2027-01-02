@@ -42,6 +42,14 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         ensureCallStateListener()
+        // Those already running when the listener starts are never posted to it.
+        val live = try {
+            activeNotifications.orEmpty().filter { LiveUpdates.isLiveUpdate(it.notification.flags) }
+        } catch (e: SecurityException) {
+            return // unbound meanwhile
+        }
+        LiveUpdates.keepOnly(live.map { it.key }.toSet())
+        live.forEach { relayLiveUpdate(it) }
     }
 
     override fun onListenerDisconnected() {
@@ -96,6 +104,7 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         replyActions.remove(sbn.key)
         CallNotifications.onRemoved(sbn.key)
+        LiveUpdates.onRemoved(sbn.key)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -108,25 +117,19 @@ class NotificationRelayService : NotificationListenerService() {
             return
         }
         val n = sbn.notification ?: return
+        if (LiveUpdates.isLiveUpdate(n.flags)) {
+            relayLiveUpdate(sbn)
+            return
+        }
+        // No longer promoted: over as a Live Update.
+        LiveUpdates.onRemoved(sbn.key)
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         if (!shouldRelayNotification(n.flags, sbn.packageName, packageName, title, text)) return
 
-        val pm = applicationContext.packageManager
-        val appName = try {
-            pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
-        } catch (e: Exception) {
-            sbn.packageName
-        }
-
-        val icon = iconCache.getOrPut(sbn.packageName) {
-            try {
-                encodeAppIcon(pm.getApplicationIcon(sbn.packageName))
-            } catch (e: Exception) {
-                ""
-            }
-        }
+        val appName = appName(sbn.packageName)
+        val icon = appIcon(sbn.packageName)
 
         // Akcja z RemoteInput = możliwość odpowiedzi inline (np. WhatsApp).
         val replyAction = n.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() }
@@ -146,6 +149,28 @@ class NotificationRelayService : NotificationListenerService() {
             notificationKey = sbn.key,
             canReply = replyAction != null
         )
+    }
+
+    /** Another app's Live Update (or the fake one of a debug build). Our own transfers are on the Mac anyway. */
+    private fun relayLiveUpdate(sbn: StatusBarNotification) {
+        val ownDebug = com.airbridge.BuildConfig.DEBUG && sbn.tag == DebugLiveUpdate.TAG
+        if (sbn.packageName == packageName && !ownDebug) return
+        LiveUpdates.read(sbn, appName(sbn.packageName), appIcon(sbn.packageName))?.let { LiveUpdates.onPosted(it) }
+    }
+
+    private fun appName(packageName: String): String = try {
+        val pm = applicationContext.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    } catch (e: Exception) {
+        packageName
+    }
+
+    private fun appIcon(packageName: String): String = iconCache.getOrPut(packageName) {
+        try {
+            encodeAppIcon(applicationContext.packageManager.getApplicationIcon(packageName))
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     /** Wypełnia RemoteInput tekstem i odpala PendingIntent akcji reply na telefonie. */

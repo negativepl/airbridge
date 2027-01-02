@@ -79,7 +79,7 @@ check_fresh() {
     fi
 }
 check_fresh "$MACOS_BIN" "$ROOT/macos/Airbridge/Package.swift" "$ROOT/macos/Airbridge/Sources" -not -path '*/Sources/AirbridgeWidget/*'
-check_fresh "$WIDGET_BIN" "$ROOT/macos/Airbridge/Sources/AirbridgeWidget" "$ROOT/macos/Airbridge/Sources/BatteryWidgetUI"
+check_fresh "$WIDGET_BIN" "$ROOT/macos/Airbridge/Sources/AirbridgeWidget" "$ROOT/macos/Airbridge/Sources/BatteryWidgetUI" "$ROOT/macos/Airbridge/Sources/LiveActivityUI"
 
 # Build app bundle from scratch in a temp staging dir. The only user-visible
 # copy lives in /Applications (synced below) — keeping the bundle out of

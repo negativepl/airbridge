@@ -93,6 +93,8 @@ class AirbridgeService : Service() {
         /** Debug-only: render the transfer progress notification at a given
          *  percentage (extra "p") to inspect how the progress bar draws. */
         const val ACTION_DEBUG_PROGRESS_NOTIF = "com.airbridge.action.DEBUG_PROGRESS_NOTIF"
+        /** Debug builds: a made-up delivery (extras "minutes", "p"), see DebugLiveUpdate. */
+        const val ACTION_DEBUG_LIVE_UPDATE = "com.airbridge.action.DEBUG_LIVE_UPDATE"
         /** Debug builds: post a fake incoming call (extra "caller"), or end it ("the caller hung up"). */
         const val ACTION_DEBUG_FAKE_CALL = "com.airbridge.action.DEBUG_FAKE_CALL"
         const val ACTION_DEBUG_FAKE_CALL_END = "com.airbridge.action.DEBUG_FAKE_CALL_END"
@@ -329,6 +331,17 @@ class AirbridgeService : Service() {
             val svc = instance ?: return
             if (!svc.webSocketClient.isConnected) return
             svc.webSocketClient.send(Message.CallEnded(callId))
+        }
+
+        /** Not queued without a Mac: the current ones are sent once it connects. */
+        fun sendLiveUpdate(update: Message.LiveUpdate) {
+            val svc = instance ?: return
+            if (svc.webSocketClient.isConnected) svc.webSocketClient.send(update)
+        }
+
+        fun sendLiveUpdateEnded(key: String) {
+            val svc = instance ?: return
+            if (svc.webSocketClient.isConnected) svc.webSocketClient.send(Message.LiveUpdateEnded(key))
         }
 
         fun relayNotification(
@@ -1122,6 +1135,13 @@ class AirbridgeService : Service() {
             ACTION_DEBUG_FAKE_CALL_END -> {
                 if (com.airbridge.BuildConfig.DEBUG) com.airbridge.notification.DebugCall.end(this)
             }
+            ACTION_DEBUG_LIVE_UPDATE -> {
+                if (com.airbridge.BuildConfig.DEBUG) {
+                    com.airbridge.notification.DebugLiveUpdate.post(
+                        this, intent.getIntExtra("minutes", 12), intent.getIntExtra("p", 40).coerceIn(0, 100)
+                    )
+                }
+            }
             ACTION_DEBUG_PROGRESS_NOTIF -> {
                 if (com.airbridge.BuildConfig.DEBUG) {
                     val p = intent.getIntExtra("p", 50).coerceIn(0, 100)
@@ -1810,6 +1830,10 @@ class AirbridgeService : Service() {
         // A call already ringing when the Mac (re)connects still shows there.
         com.airbridge.notification.CallNotifications.forEachRinging { id, caller, canAnswer, canDecline ->
             webSocketClient.send(Message.CallIncoming(id, caller, canAnswer, canDecline))
+        }
+        // So do the deliveries and rides under way.
+        mainScope.launch {
+            com.airbridge.notification.LiveUpdates.current().forEach { webSocketClient.send(it) }
         }
         // Tell the Mac where the headphones are right now (it has no
         // other way to learn the phone-side state after a reconnect).

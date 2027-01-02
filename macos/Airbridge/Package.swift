@@ -30,6 +30,7 @@ let package = Package(
                 "AirbridgeSecurity",
                 "Mirror",
                 "BatteryWidgetUI",
+                "LiveActivityUI",
             ],
             path: "Sources/AirbridgeApp",
             // Icon design sources kept in-repo but not bundled by SwiftPM:
@@ -55,7 +56,7 @@ let package = Package(
         // Foundation's NSExtensionMain, not in its own main.
         .executableTarget(
             name: "AirbridgeWidget",
-            dependencies: ["BatteryWidgetUI"],
+            dependencies: ["BatteryWidgetUI", "LiveActivityUI"],
             path: "Sources/AirbridgeWidget",
             swiftSettings: [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
@@ -67,6 +68,13 @@ let package = Package(
         .target(
             name: "BatteryWidgetUI",
             path: "Sources/BatteryWidgetUI"
+        ),
+
+        // The phone's Live Updates as Live Activities: shared the same way.
+        .target(
+            name: "LiveActivityUI",
+            dependencies: ["BatteryWidgetUI"],
+            path: "Sources/LiveActivityUI"
         ),
 
         .target(
@@ -156,7 +164,7 @@ let package = Package(
 
         .testTarget(
             name: "AirbridgeAppTests",
-            dependencies: ["AirbridgeApp", "BatteryWidgetUI"],
+            dependencies: ["AirbridgeApp", "BatteryWidgetUI", "LiveActivityUI"],
             path: "Tests/AirbridgeAppTests"
         ),
     ],

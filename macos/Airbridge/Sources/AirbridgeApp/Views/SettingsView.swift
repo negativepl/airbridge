@@ -22,6 +22,7 @@ struct SettingsView: View {
     @AppStorage(BrowserPicker.preferenceKey) private var linkBrowser = BrowserPicker.inUse
     @AppStorage("showInDock") private var showInDock = true
     @AppStorage(ConnectionService.showIncomingCallsKey) private var showIncomingCalls = true
+    @AppStorage(PhoneLiveUpdates.enabledKey) private var showLiveUpdates = true
     @AppStorage("downloadFolder") private var downloadFolder = FileTransferService.defaultDownloadFolder
     @State private var showPairing = false
     @State private var showNotificationApps = false
@@ -169,6 +170,11 @@ struct SettingsView: View {
                 Text("Show incoming calls")
                 Text("An island with the caller and Answer and Decline buttons while the phone rings.")
             }
+            Toggle(isOn: $showLiveUpdates) {
+                Text("Show Live Activities from the phone")
+                Text("Deliveries, rides and timers in this Mac's menu bar. Tested with Android on a Pixel; phones from other makers, such as Samsung, may not share them.")
+            }
+            .onChange(of: showLiveUpdates) { PhoneLiveUpdates.shared.settingsChanged() }
             if !notificationService.knownApps.isEmpty {
                 // The apps live in their own sheet. As rows of this form, which
                 // is not lazy, some eighty switches were laid out again on

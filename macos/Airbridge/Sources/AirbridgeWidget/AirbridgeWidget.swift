@@ -1,4 +1,5 @@
 import BatteryWidgetUI
+import LiveActivityUI
 import SwiftUI
 import WidgetKit
 
@@ -56,5 +57,8 @@ private struct BatteryWidgetEntryView: View {
 
 @main
 struct AirbridgeWidgets: WidgetBundle {
-    var body: some Widget { BatteryWidget() }
+    var body: some Widget {
+        BatteryWidget()
+        if #available(macOS 27.3, *) { PhoneActivityWidget() }
+    }
 }

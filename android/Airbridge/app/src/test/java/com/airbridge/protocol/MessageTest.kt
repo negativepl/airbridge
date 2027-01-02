@@ -461,4 +461,19 @@ class MessageTest {
         assertEquals(Message.MacInfoRequest, Message.fromJson(Message.MacInfoRequest.toJson()))
         assertEquals(Message.MacWallpaperRequest, Message.fromJson(Message.MacWallpaperRequest.toJson()))
     }
+
+    @Test
+    fun `live update round trip`() {
+        val delivery = Message.LiveUpdate(
+            key = "0|com.food|1", packageName = "com.food", appName = "Food", title = "Arrives in 4 min",
+            text = "On its way", shortText = "4 min", progress = 0.81, appIcon = "AAAA"
+        )
+        assertEquals(delivery, Message.fromJson(delivery.toJson()))
+        val timer = Message.LiveUpdate(
+            key = "t", packageName = "com.clock", appName = "Clock", title = "Timer", text = "",
+            timerAt = 1_798_890_000_000L, countsDown = true
+        )
+        assertEquals(timer, Message.fromJson(timer.toJson()))
+        assertEquals(Message.LiveUpdateEnded("t"), Message.fromJson(Message.LiveUpdateEnded("t").toJson()))
+    }
 }

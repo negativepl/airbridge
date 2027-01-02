@@ -1,3 +1,4 @@
+import LiveActivityUI
 import SwiftUI
 import Protocol
 
@@ -23,6 +24,13 @@ struct MenuBarView: View {
             phoneSection
 
             MenuDivider()
+
+            let live = PhoneLiveUpdates.shared.listed
+            if !live.isEmpty {
+                MenuSectionHeader(title: String(localized: "Live Activities"))
+                ForEach(live) { LiveUpdateRow(update: $0.update) }
+                MenuDivider()
+            }
 
             if connectionService.isConnected {
                 if connectionService.isRinging {
@@ -352,6 +360,42 @@ private struct DeviceRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
+    }
+}
+
+/// A delivery, ride or timer under way on the phone, where the system does
+/// not show it in the menu bar itself.
+private struct LiveUpdateRow: View {
+    let update: LiveUpdate
+
+    var body: some View {
+        let state = PhoneActivityState(update)
+        HStack(spacing: 8) {
+            PhoneAppIconView(package: update.packageName, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(update.title.isEmpty ? update.appName : update.title)
+                        .font(.ab(.subheadline))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if case .timer = state.brief {
+                        PhoneActivityBrief(state: state).font(.ab(.caption)).foregroundStyle(.secondary)
+                    }
+                }
+                Text(update.text.isEmpty ? update.appName : update.text)
+                    .font(.ab(.caption))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if let progress = state.progress {
+                    ProgressView(value: progress).controlSize(.small)
+                }
+            }
+        }
+        .padding(.horizontal, 8 + MenuRowStyle.margin)
+        .padding(.vertical, 3)
+        // The menu is as wide as its content; this one is not its measure.
+        .frame(width: 260)
+        .accessibilityElement(children: .combine)
     }
 }
 

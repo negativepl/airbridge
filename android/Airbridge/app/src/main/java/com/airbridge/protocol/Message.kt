@@ -1025,6 +1025,46 @@ sealed class Message {
         }.toString()
     }
 
+    /**
+     * Phone → Mac: another app's Live Update was posted or changed. [progress] is
+     * 0…1, null without one; [timerAt] is the moment a timer counts from (or
+     * down to, with [countsDown]), 0 without one.
+     */
+    data class LiveUpdate(
+        val key: String,
+        val packageName: String,
+        val appName: String,
+        val title: String,
+        val text: String,
+        val shortText: String = "",
+        val progress: Double? = null,
+        val timerAt: Long = 0L,
+        val countsDown: Boolean = false,
+        val appIcon: String = "",
+    ) : Message() {
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "live_update")
+            put("notification_key", key)
+            put("package_name", packageName)
+            put("app_name", appName)
+            put("title", title)
+            put("text", text)
+            put("short_text", shortText)
+            progress?.let { put("progress", it) }
+            if (timerAt > 0) put("timer_at", timerAt)
+            if (countsDown) put("counts_down", true)
+            put("app_icon", appIcon)
+        }.toString()
+    }
+
+    /** Phone → Mac: that Live Update is over. */
+    data class LiveUpdateEnded(val key: String) : Message() {
+        override fun toJson(): String = JSONObject().apply {
+            put("type", "live_update_ended")
+            put("notification_key", key)
+        }.toString()
+    }
+
     /** Phone → Mac: a call is ringing. `callId` is the phone's notification key. */
     data class CallIncoming(
         val callId: String,
@@ -1480,6 +1520,19 @@ sealed class Message {
                     notificationKey = obj.optString("notification_key", ""),
                     canReply = obj.optBoolean("can_reply", false)
                 )
+                "live_update" -> LiveUpdate(
+                    key = obj.getString("notification_key"),
+                    packageName = obj.getString("package_name"),
+                    appName = obj.getString("app_name"),
+                    title = obj.getString("title"),
+                    text = obj.getString("text"),
+                    shortText = obj.optString("short_text", ""),
+                    progress = if (obj.has("progress")) obj.getDouble("progress") else null,
+                    timerAt = obj.optLong("timer_at", 0L),
+                    countsDown = obj.optBoolean("counts_down", false),
+                    appIcon = obj.optString("app_icon", ""),
+                )
+                "live_update_ended" -> LiveUpdateEnded(key = obj.getString("notification_key"))
                 "call_incoming" -> CallIncoming(
                     callId = obj.getString("call_id"),
                     caller = obj.optString("caller", ""),

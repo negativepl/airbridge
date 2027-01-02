@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
+import LiveActivityUI
 import Observation
+import Protocol
 
 // MARK: - Popup presentation state
 // Tiny @Observable holding the popup's "is visually presented" flag.
@@ -35,6 +37,8 @@ final class TransferPopupPresentation {
     /// reset their state right before asking it to hide, and the content
     /// must not swap to the idle one while it goes back into the notch.
     var holdsState: Bool = false
+    /// A Live Update that just began on the phone. Any other content outranks it.
+    var liveUpdate: LiveUpdate?
     /// Made-up content shown from Settings. Anything real outranks it.
     var preview: TransferPopupState?
     /// The pointer is on the island: it does not leave. Set by `TransferPopup`
@@ -396,7 +400,7 @@ struct TransferPopupView: View {
             return CGSize(width: w, height: h * 0.90)
         case .headphonePrompt:
             return CGSize(width: w, height: h * 0.90)
-        case .clipboardReceived, .clipboardFailed, .notSent:
+        case .clipboardReceived, .clipboardFailed, .notSent, .liveUpdate:
             return CGSize(width: w, height: h)
         case .incomingCall:
             return CGSize(width: w, height: h)
@@ -502,6 +506,9 @@ struct TransferPopupView: View {
         if connectionService.headphonePromptVisible {
             return .headphonePrompt
         }
+        if let update = presentation.liveUpdate {
+            return .liveUpdate(update)
+        }
         if let preview = presentation.preview {
             return preview
         }
@@ -584,6 +591,7 @@ struct TransferPopupView: View {
         case .shelf: return 12
         case .clipboardFailed: return 13
         case .notSent: return 14
+        case .liveUpdate: return 15
         }
     }
 
@@ -635,6 +643,8 @@ struct TransferPopupView: View {
             noticeView(L10n.clipboardPullFailed, failure.message)
         case .notSent(let problem):
             noticeView(L10n.notSentToPhone, problem.message)
+        case .liveUpdate(let update):
+            liveUpdateView(update)
         case .incomingCall(let caller, let canAnswer, let canDecline):
             incomingCallView(caller: caller, canAnswer: canAnswer, canDecline: canDecline)
         case .callInProgress(let caller, let startedAt, let headphonesMoved):
@@ -809,6 +819,9 @@ struct TransferPopupView: View {
             if !presentation.holdsState { heldState = newState }
             // Something real took over: the preview must not come back after it.
             if let preview = presentation.preview, newState != preview { TransferPopup.shared.endPreview() }
+            if presentation.liveUpdate != nil {
+                if case .liveUpdate = newState {} else { presentation.liveUpdate = nil }
+            }
         }
         .onChange(of: presentation.isExiting) { _, exiting in
             // Turned around on its way out: what it shows now decides again
@@ -1270,6 +1283,25 @@ struct TransferPopupView: View {
         .onTapGesture { dismissClipboardReceipt() }
     }
 
+    private func liveUpdateView(_ update: LiveUpdate) -> some View {
+        islandRow {
+            PhoneAppIconView(package: update.packageName, size: 34)
+        } texts: {
+            VStack(alignment: .leading, spacing: 3) {
+                caption(update.appName)
+                headline(update.title.isEmpty ? update.text : update.title)
+                if !update.title.isEmpty, !update.text.isEmpty {
+                    Text(update.text).font(.ab(.footnote)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .contentTransition(.opacity)
+        } controls: {
+            IslandIconButton(systemName: "xmark", label: L10n.close) { TransferPopup.shared.hide(delay: 0) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { TransferPopup.shared.hide(delay: 0) }
+    }
+
     private func noticeView(_ title: String, _ message: String) -> some View {
         islandRow {
             glyph("exclamationmark.triangle.fill")
@@ -1622,7 +1654,7 @@ final class TransferPopup {
             && clipboardService.pullFailure == nil && transfers.sendProblem == nil
             && !transfers.hasIncomingOffer && !transfers.isWaitingForAccept && !transfers.isAwaitingAcceptedTransfer
             && !transfers.isRejected && !transfers.isFailed && transfers.fileTransferProgress == 0
-            && transfers.pendingCapture == nil
+            && transfers.pendingCapture == nil && presentation.liveUpdate == nil
     }
 
     /// Shows a situation on the island, on the screen Settings is on. Only the
@@ -1647,6 +1679,25 @@ final class TransferPopup {
                 self.presentation.preview = next.state
             }
         }
+    }
+
+    // MARK: Live Updates
+
+    /// Shows what just began on the phone, for the usual time of a notice. Does
+    /// not take the keyboard: nobody on this Mac asked for it. With something
+    /// else on the island it stays away.
+    func showLiveUpdate(_ update: LiveUpdate) {
+        guard canPreview || presentation.liveUpdate != nil, !isShelfOpen else { return }
+        show(takesKeyboard: false)
+        guard isVisible else { return }
+        presentation.liveUpdate = update
+        resetIdleAutoHideTimer()
+    }
+
+    /// The one on the island changed.
+    func refreshLiveUpdate(_ update: LiveUpdate) {
+        guard let shown = presentation.liveUpdate, shown.key == update.key, !presentation.holdsState else { return }
+        presentation.liveUpdate = update
     }
 
     func endPreview() {
@@ -1684,7 +1735,7 @@ final class TransferPopup {
     /// no-op (SwiftUI handles state transitions internally from the observed
     /// services), and while it is leaving it comes back.
     func show(on preferredScreen: NSScreen? = nil, growingFrom origin: CGSize? = nil, asShelf: Bool = false,
-              preview: TransferPopupState? = nil) {
+              preview: TransferPopupState? = nil, takesKeyboard: Bool = true) {
         if isVisible {
             guard presentation.holdsState else {
                 if let preview { presentation.preview = preview }
@@ -1693,7 +1744,7 @@ final class TransferPopup {
             if let preferredScreen, preferredScreen != panel?.screen {
                 finishHiding()
             } else {
-                turnAround(asShelf: asShelf, preview: preview)
+                turnAround(asShelf: asShelf, preview: preview, takesKeyboard: takesKeyboard)
                 return
             }
         }
@@ -1763,11 +1814,12 @@ final class TransferPopup {
         presentation.isHovered = false
         heldByPointer = false
         presentation.preview = preview
+        presentation.liveUpdate = nil
         window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         window.alphaValue = 1
         window.orderFrontRegardless()
         // A preview leaves the keyboard to Settings (its slider takes arrows).
-        if preview == nil { window.makeKey() }
+        if preview == nil, takesKeyboard { window.makeKey() }
 
         self.panel = window
         watchEscape()
@@ -1795,7 +1847,7 @@ final class TransferPopup {
     }
 
     /// Asked for again while it was leaving: it opens from where it is.
-    private func turnAround(asShelf: Bool, preview: TransferPopupState?) {
+    private func turnAround(asShelf: Bool, preview: TransferPopupState?, takesKeyboard: Bool) {
         turnarounds += 1
         hideCalloffs += 1
         wasDismissed = false
@@ -1806,7 +1858,8 @@ final class TransferPopup {
         if preview == nil { endPreview() } else { presentation.preview = preview }
         presentation.isDropTargeted = false
         panel?.ignoresMouseEvents = false
-        if preview == nil { panel?.makeKey() }
+        presentation.liveUpdate = nil
+        if preview == nil, takesKeyboard { panel?.makeKey() }
         watchEscape()
         resetIdleAutoHideTimer()
         guard presentation.isExiting else { return }
@@ -1825,6 +1878,7 @@ final class TransferPopup {
         panel = nil
         isVisible = false
         presentation.isShelfOpen = false
+        presentation.liveUpdate = nil
         endPreview()
     }
 

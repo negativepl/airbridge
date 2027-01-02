@@ -107,6 +107,16 @@ struct AirbridgeApp: App {
         // The demo's invented batteries stay out of the real widget.
         if !DemoMode.isEnabled { BatteryWidgetPublisher.shared(for: connection).start() }
         connection.registerHandlers(clipboard: clipboard, fileTransfer: fileTransfer, gallery: gallery, sms: sms, files: filesBrowser, notifications: notifications)
+        let live = PhoneLiveUpdates.shared
+        live.isAppEnabled = { [weak notifications] in notifications?.disabledApps.contains($0) != true }
+        live.onApp = { [weak notifications] in notifications?.noticeApp($0.packageName, name: $0.appName, icon: $0.appIcon) }
+        live.announce = { TransferPopup.shared.showLiveUpdate($0) }
+        live.refreshNotice = { TransferPopup.shared.refreshLiveUpdate($0) }
+        notifications.onAppsChanged = { live.settingsChanged() }
+        connection.liveUpdates = live
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { live.screenReturned() }
+        }
         connection.mirrorService = mirror
         connection.pairingService = pairing
         connection.fileTransferService = fileTransfer

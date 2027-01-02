@@ -236,6 +236,7 @@ final class ConnectionService {
     private var smsHandler: MessageHandler?
     private var filesHandler: MessageHandler?
     private var notificationHandler: MessageHandler?
+    var liveUpdates: PhoneLiveUpdates?
 
     func registerHandlers(
         clipboard: MessageHandler,
@@ -1083,6 +1084,10 @@ final class ConnectionService {
             filesHandler?.handleMessage(message)
         case .notificationPosted:
             notificationHandler?.handleMessage(message)
+        case .liveUpdate(let update):
+            if let device = device(connectionId) { liveUpdates?.received(update, from: device) }
+        case .liveUpdateEnded(let key):
+            if let device = device(connectionId) { liveUpdates?.ended(key, from: device) }
         case .deviceInfoResponse(let info):
             setDeviceInfo(info, for: connectionId)
         case .wallpaperResponse(let imageBase64):
@@ -1132,11 +1137,17 @@ final class ConnectionService {
         }
     }
 
+    /// The phone behind a connection. Its key stays the same across reconnects.
+    private func device(_ connectionId: String) -> String? {
+        connectedDevices.first { $0.connectionId == connectionId }?.publicKey
+    }
+
     /// One client dropped (server callback; internal so tests can drive it).
     /// `endpoint` is the connectionId ("host:port") — removes just that device,
     /// leaving any other connected phones intact, and cleans every piece of
     /// state that referenced it.
     func handleClientDisconnected(_ endpoint: String) {
+        if let device = device(endpoint) { liveUpdates?.disconnected(device) }
         connectedDevices.removeAll { $0.connectionId == endpoint }
         refreshAllowedUploadHosts()
         ensureActiveDeviceValid()

@@ -46,6 +46,8 @@
 	<string>AirBridge needs access to your local network to discover and communicate with paired devices over Wi-Fi.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>AirBridge needs screen recording to show your Mac's screen on your phone (reverse mirroring).</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSServices</key>
 	<array>
 		<dict>

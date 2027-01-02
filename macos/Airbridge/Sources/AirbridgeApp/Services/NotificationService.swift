@@ -26,6 +26,9 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
     private static let replyCategoryId = "AIRBRIDGE_REPLYABLE"
     private static let replyActionId = "AIRBRIDGE_REPLY"
 
+    /// An app was switched on or off.
+    @ObservationIgnored var onAppsChanged: () -> Void = {}
+
     @ObservationIgnored private weak var connectionService: ConnectionService?
     /// Set by `AirbridgeApp` so action taps on its category (posted through
     /// the same, single `UNUserNotificationCenter.delegate` slot this class
@@ -77,20 +80,24 @@ final class NotificationService: NSObject, MessageHandler, UNUserNotificationCen
     func setAppEnabled(_ packageName: String, _ on: Bool) {
         if on { disabledApps.remove(packageName) } else { disabledApps.insert(packageName) }
         UserDefaults.standard.set(Array(disabledApps), forKey: disabledKey)
+        onAppsChanged()
+    }
+
+    /// Puts an app on the list in Settings, with its icon (once per launch).
+    func noticeApp(_ packageName: String, name: String, icon: String) {
+        if knownApps[packageName] != name {
+            knownApps[packageName] = name
+            UserDefaults.standard.set(knownApps, forKey: knownKey)
+        }
+        if !icon.isEmpty, savedIcons.insert(packageName).inserted {
+            NotificationAppIcons.save(icon, package: packageName)
+        }
     }
 
     func handleMessage(_ message: Message) {
         guard case let .notificationPosted(packageName, appName, title, text, _, appIcon, notificationKey, canReply) = message else { return }
 
-        if knownApps[packageName] != appName {
-            knownApps[packageName] = appName
-            UserDefaults.standard.set(knownApps, forKey: knownKey)
-        }
-
-        // For the list in Settings, once per app and launch.
-        if !appIcon.isEmpty, savedIcons.insert(packageName).inserted {
-            NotificationAppIcons.save(appIcon, package: packageName)
-        }
+        noticeApp(packageName, name: appName, icon: appIcon)
 
         guard enabled, !disabledApps.contains(packageName) else { return }
 

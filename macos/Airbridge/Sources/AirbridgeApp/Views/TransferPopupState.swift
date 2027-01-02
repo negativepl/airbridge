@@ -1,4 +1,5 @@
 import Foundation
+import Protocol
 
 enum TransferPopupState: Equatable {
     /// No transfer in progress. Popup is showing the drop-zone affordance
@@ -33,6 +34,9 @@ enum TransferPopupState: Equatable {
     case callInProgress(caller: String, startedAt: Date, headphonesMoved: Bool)
     /// This Mac asked the phone for a scan (`isScan`) or a photo and waits for it.
     case captureWaiting(isScan: Bool)
+    /// A delivery, ride or timer just began on the phone. From here on the
+    /// Live Activity in the menu bar (or AirBridge's menu) follows it.
+    case liveUpdate(LiveUpdate)
     /// The file shelf: files waiting to go to the phone (see `ShelfStore`).
     case shelf
 
@@ -42,14 +46,14 @@ enum TransferPopupState: Equatable {
     /// stays until closed: the user may be off fetching a file.
     var autoHides: Bool {
         switch self {
-        case .idle, .clipboardReceived, .clipboardFailed, .notSent: return true
+        case .idle, .clipboardReceived, .clipboardFailed, .notSent, .liveUpdate: return true
         default: return false
         }
     }
 
     var filename: String {
         switch self {
-        case .idle, .headphonePrompt, .clipboardReceived, .clipboardFailed, .notSent, .incomingCall, .callInProgress, .captureWaiting, .shelf:
+        case .idle, .headphonePrompt, .clipboardReceived, .clipboardFailed, .notSent, .incomingCall, .callInProgress, .captureWaiting, .liveUpdate, .shelf:
             return ""
         case .incoming(let f, _),
              .waiting(let f),

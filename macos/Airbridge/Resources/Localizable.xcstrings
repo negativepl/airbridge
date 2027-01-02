@@ -25961,6 +25961,165 @@
           }
         }
       }
+    },
+    "Live Activities" : {
+      "comment" : "Menu bar menu, section header. macOS's own name for the feature",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Živé aktivity"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Aktivitäten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actividades en directo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activités en direct"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attività in tempo reale"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktywności na żywo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atividades ao Vivo"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дії наживо"
+          }
+        }
+      }
+    },
+    "Show Live Activities from the phone" : {
+      "comment" : "Settings, Notifications, toggle",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazovat živé aktivity z telefonu"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Aktivitäten vom Telefon anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar las actividades en directo del teléfono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les activités en direct du téléphone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra le attività in tempo reale del telefono"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuj aktywności na żywo z telefonu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar as Atividades ao Vivo do telefone"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показувати дії наживо з телефона"
+          }
+        }
+      }
+    },
+    "Deliveries, rides and timers in this Mac's menu bar. Tested with Android on a Pixel; phones from other makers, such as Samsung, may not share them." : {
+      "comment" : "Settings, Notifications, under the Live Activities toggle",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doručení, jízdy a časovače na řádku nabídek tohoto Macu. Vyzkoušeno s Androidem na Pixelu. Na telefonech jiných výrobců, například Samsungu, to nemusí fungovat."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lieferungen, Fahrten und Timer in der Menüleiste dieses Mac. Mit Android auf einem Pixel getestet. Auf Telefonen anderer Hersteller, etwa von Samsung, funktioniert es möglicherweise nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entregas, viajes y temporizadores en la barra de menús de este Mac. Probado con Android en un Pixel. Puede no funcionar en teléfonos de otros fabricantes, como Samsung."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Livraisons, trajets et minuteurs dans la barre des menus de ce Mac. Testé avec Android sur un Pixel. Peut ne pas fonctionner sur les téléphones d’autres fabricants, comme Samsung."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consegne, corse e timer nella barra dei menu di questo Mac. Testato con Android su un Pixel. Potrebbe non funzionare sui telefoni di altri produttori, come Samsung."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostawy, przejazdy i minutniki na pasku menu tego Maca. Funkcja przetestowana na czystym Androidzie (Pixel). Na telefonach innych producentów, na przykład Samsunga, może nie działać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entregas, corridas e timers na barra de menus deste Mac. Testado com o Android em um Pixel. Pode não funcionar em telefones de outros fabricantes, como a Samsung."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доставки, поїздки й таймери в смузі меню цього Mac. Перевірено з Android на Pixel. На телефонах інших виробників, наприклад Samsung, може не працювати."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

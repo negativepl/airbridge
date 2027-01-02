@@ -129,6 +129,10 @@ public enum Message: Equatable, Sendable {
     case macFileDownloadReady(transferId: String, filename: String, mimeType: String, fileSize: Int64)
     case notificationPosted(packageName: String, appName: String, title: String, text: String, timestamp: Int64, appIcon: String, notificationKey: String, canReply: Bool)
     case notificationReply(notificationKey: String, text: String)
+    /// Phone → Mac: a Live Update of an app on the phone was posted or changed.
+    case liveUpdate(LiveUpdate)
+    /// Phone → Mac: that Live Update is over.
+    case liveUpdateEnded(key: String)
     /// Phone → Mac: a call is ringing. `callId` is the phone's notification key.
     case callIncoming(callId: String, caller: String, canAnswer: Bool, canDecline: Bool)
     /// Phone → Mac: the ringing call was answered and is in progress on the phone.
@@ -592,6 +596,8 @@ extension Message: Codable {
         case macFileDownloadReady     = "mac_file_download_ready"
         case notificationPosted       = "notification_posted"
         case notificationReply        = "notification_reply"
+        case liveUpdate               = "live_update"
+        case liveUpdateEnded          = "live_update_ended"
         case callIncoming             = "call_incoming"
         case callActive               = "call_active"
         case callEnded                = "call_ended"
@@ -1026,6 +1032,14 @@ extension Message: Codable {
             try container.encode(appIcon, forKey: .appIcon)
             try container.encode(notificationKey, forKey: .notificationKey)
             try container.encode(canReply, forKey: .canReply)
+
+        case .liveUpdate(let update):
+            try container.encode(TypeKey.liveUpdate.rawValue, forKey: .type)
+            try update.encode(to: encoder)
+
+        case .liveUpdateEnded(let key):
+            try container.encode(TypeKey.liveUpdateEnded.rawValue, forKey: .type)
+            try container.encode(key, forKey: .notificationKey)
 
         case .notificationReply(let notificationKey, let text):
             try container.encode(TypeKey.notificationReply.rawValue, forKey: .type)
@@ -1468,6 +1482,12 @@ extension Message: Codable {
             let notificationKey = try container.decodeIfPresent(String.self, forKey: .notificationKey) ?? ""
             let canReply = try container.decodeIfPresent(Bool.self, forKey: .canReply) ?? false
             self = .notificationPosted(packageName: packageName, appName: appName, title: title, text: text, timestamp: timestamp, appIcon: appIcon, notificationKey: notificationKey, canReply: canReply)
+
+        case .liveUpdate:
+            self = .liveUpdate(try LiveUpdate(from: decoder))
+
+        case .liveUpdateEnded:
+            self = .liveUpdateEnded(key: try container.decode(String.self, forKey: .notificationKey))
 
         case .notificationReply:
             let notificationKey = try container.decode(String.self, forKey: .notificationKey)

@@ -843,4 +843,18 @@ final class MessageTests: XCTestCase {
         let failed = Message.headphoneReleaseResponse(ok: false, error: "release_failed")
         XCTAssertEqual(try decode(try encode(failed)), failed)
     }
+
+    /// As the phone writes them: what an update does not have is left out.
+    func testLiveUpdateFromThePhone() throws {
+        let json = """
+        {"type":"live_update","notification_key":"0|com.food|1","package_name":"com.food","app_name":"Food",\
+        "title":"Arrives in 4 min","text":"On its way","short_text":"4 min","progress":0.81,"app_icon":"AAAA"}
+        """
+        let update = LiveUpdate(key: "0|com.food|1", packageName: "com.food", appName: "Food", title: "Arrives in 4 min",
+                                text: "On its way", shortText: "4 min", progress: 0.81, appIcon: "AAAA")
+        XCTAssertEqual(try JSONDecoder().decode(Message.self, from: Data(json.utf8)), .liveUpdate(update))
+        XCTAssertEqual(try JSONDecoder().decode(Message.self, from: JSONEncoder().encode(Message.liveUpdate(update))), .liveUpdate(update))
+        let end = #"{"type":"live_update_ended","notification_key":"0|com.food|1"}"#
+        XCTAssertEqual(try JSONDecoder().decode(Message.self, from: Data(end.utf8)), .liveUpdateEnded(key: "0|com.food|1"))
+    }
 }
