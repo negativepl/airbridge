@@ -1,4 +1,5 @@
 import LiveActivityUI
+import SwiftUI
 import XCTest
 @testable import AirbridgeApp
 @testable import Protocol
@@ -13,6 +14,7 @@ final class PhoneLiveUpdatesTests: XCTestCase {
         var running: [String: LiveUpdate] = [:]
         var dismissed: Set<String> = []
         var attempts = 0
+        var updates = 0
 
         func status(of id: String) -> LiveActivityStatus {
             dismissed.contains(id) ? .dismissed : running[id] != nil ? .running : .none
@@ -23,7 +25,7 @@ final class PhoneLiveUpdatesTests: XCTestCase {
             if !visible { throw .notVisible }
             running[id] = update
         }
-        func update(id: String, _ update: LiveUpdate) { running[id] = update }
+        func update(id: String, _ update: LiveUpdate) { running[id] = update; updates += 1 }
         func end(id: String) { running[id] = nil }
     }
 
@@ -154,6 +156,42 @@ final class PhoneLiveUpdatesTests: XCTestCase {
         XCTAssertEqual(PhoneActivityState(title: "", text: "", progress: 0.5, timer: date, countsDown: true).brief, .timer(date, countsDown: true))
         XCTAssertEqual(PhoneActivityState(title: "", text: "", progress: 0.5).brief, .percent(0.5))
         XCTAssertEqual(PhoneActivityState(title: "", text: "").brief, .nothing)
+    }
+
+    /// Pausing and resuming a stopwatch must not move the time or stretch the menu bar.
+    func testARunningTimeIsAsWideAsAPausedOne() {
+        func width(_ state: PhoneActivityState) -> CGFloat {
+            NSHostingView(rootView: PhoneActivityBrief(state: state).font(.system(size: 13))).fittingSize.width
+        }
+        for (paused, elapsed) in [("6:29", 389.0), ("12:05", 725), ("1:02:05", 3725)] {
+            let running = PhoneActivityState(title: "", text: "", timer: .now.addingTimeInterval(-elapsed))
+            XCTAssertEqual(width(running), width(PhoneActivityState(title: "", text: "", shortText: paused)), accuracy: 0.5, paused)
+            let counting = PhoneActivityState(title: "", text: "", timer: .now.addingTimeInterval(elapsed + 1), countsDown: true)
+            XCTAssertEqual(width(counting), width(running), accuracy: 0.5, paused)
+        }
+    }
+
+    func testTheWidthChangesWithTheDigits() {
+        let start = Date(timeIntervalSince1970: 1_798_890_000)
+        func width(_ seconds: Double, down: Bool = false) -> String {
+            PhoneActivityState(title: "", text: "", timer: start, countsDown: down, now: start.addingTimeInterval(down ? -seconds : seconds)).timerWidth
+        }
+        XCTAssertEqual([0, 599, 600, 3600, 36000].map { width($0) }, ["0:00", "0:00", "00:00", "0:00:00", "00:00:00"])
+        XCTAssertEqual([601, 600, 3].map { width($0, down: true) }, ["00:00", "0:00", "0:00"])
+        XCTAssertEqual(PhoneActivityState.nextWidthChange(timer: start, countsDown: false, after: start), start.addingTimeInterval(600))
+        XCTAssertEqual(PhoneActivityState.nextWidthChange(timer: start, countsDown: true, after: start.addingTimeInterval(-700)), start.addingTimeInterval(-600))
+        XCTAssertNil(PhoneActivityState.nextWidthChange(timer: start, countsDown: true, after: start))
+    }
+
+    func testARunningTimeIsSentAgainWhenItGetsADigit() async throws {
+        let live = service(host: host)
+        let start = Date.now.addingTimeInterval(-599.3)
+        live.received(LiveUpdate(key: "k", packageName: "com.clock", appName: "Clock", title: "Stopwatch", text: "",
+                                 timerAt: Int64(start.timeIntervalSince1970 * 1000)), from: "pixel")
+        try await settle()
+        XCTAssertEqual(host.updates, 0)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(host.updates, 1)
     }
 
     /// The system takes 4 KB for all of it.

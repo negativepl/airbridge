@@ -54,6 +54,8 @@ final class PhoneLiveUpdates {
     @ObservationIgnored private let disconnectGrace: Duration
     @ObservationIgnored private let retryInterval: Duration
     @ObservationIgnored private var starting: [String: Task<Void, Never>] = [:]
+    /// Waiting for a running time to get a digit more or less.
+    @ObservationIgnored private var resizing: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var savedIcons: Set<String> = []
 
     /// Switched on for this app in Settings (the list shared with notifications).
@@ -138,6 +140,7 @@ final class PhoneLiveUpdates {
 
     private func stop(_ id: String) {
         starting.removeValue(forKey: id)?.cancel()
+        resizing.removeValue(forKey: id)?.cancel()
         host?.end(id: id)
         native.remove(id)
     }
@@ -146,6 +149,7 @@ final class PhoneLiveUpdates {
         switch host?.status(of: item.id) {
         case .running:
             host?.update(id: item.id, item.update)
+            resizeLater(item.id)
         case .dismissed:
             // Put away by hand: not again. It stays in the menu.
             native.remove(item.id)
@@ -159,6 +163,22 @@ final class PhoneLiveUpdates {
         }
     }
 
+    /// The room for a running time is set when it is sent, so it is sent again
+    /// when "9:59" becomes "10:00".
+    private func resizeLater(_ id: String) {
+        resizing.removeValue(forKey: id)?.cancel()
+        guard let update = items.first(where: { $0.id == id })?.update, let timerAt = update.timerAt,
+              let change = PhoneActivityState.nextWidthChange(
+                timer: Date(timeIntervalSince1970: Double(timerAt) / 1000), countsDown: update.countsDown) else { return }
+        resizing[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(change.timeIntervalSinceNow, 0)))
+            guard !Task.isCancelled, let self, let item = self.items.first(where: { $0.id == id }),
+                  self.host?.status(of: id) == .running else { return }
+            self.host?.update(id: id, item.update)
+            self.resizeLater(id)
+        }
+    }
+
     private func start(_ id: String, attempts: Int) {
         starting[id] = Task { [weak self, retryInterval] in
             for attempt in 1...attempts {
@@ -166,6 +186,7 @@ final class PhoneLiveUpdates {
                 do throws(LiveActivityStartError) {
                     try self.host?.start(id: id, item.update)
                     self.native.insert(id)
+                    self.resizeLater(id)
                     Diag.log("Live", "Live Activity started: \(item.update.packageName)")
                     break
                 } catch {

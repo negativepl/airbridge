@@ -31,9 +31,12 @@ public struct PhoneActivityState: Codable, Hashable, Sendable {
     /// The moment a timer counts from, or down to.
     public let timer: Date?
     public let countsDown: Bool
+    /// "0:00" or "00:00": as wide as the timer's time is now. A running time
+    /// says nothing of its own width, and a paused one must be just as wide.
+    public let timerWidth: String
 
     public init(title: String, text: String, shortText: String = "", progress: Double? = nil,
-                timer: Date? = nil, countsDown: Bool = false) {
+                timer: Date? = nil, countsDown: Bool = false, now: Date = .now) {
         // Far from the 4 KB even in Cyrillic.
         self.title = String(title.prefix(120))
         self.text = String(text.prefix(300))
@@ -41,6 +44,17 @@ public struct PhoneActivityState: Codable, Hashable, Sendable {
         self.progress = progress.map { min(max($0, 0), 1) }
         self.timer = timer
         self.countsDown = countsDown
+        // Half a second of tolerance: sent right at the change, it counts as past it.
+        let shown = timer.map { countsDown ? $0.timeIntervalSince(now) - 0.5 : now.timeIntervalSince($0) + 0.5 } ?? 0
+        timerWidth = Self.widths.last { shown >= $0.from }?.text ?? "0:00"
+    }
+
+    private static let widths: [(from: TimeInterval, text: String)] = [(600, "00:00"), (3600, "0:00:00"), (36000, "00:00:00")]
+
+    /// When the time will next take more or less room, so that it can be sent again.
+    public static func nextWidthChange(timer: Date, countsDown: Bool, after now: Date = .now) -> Date? {
+        let changes = widths.map { countsDown ? timer.addingTimeInterval(-$0.from) : timer.addingTimeInterval($0.from) }
+        return changes.filter { $0.timeIntervalSince(now) > 0.5 }.min()
     }
 
     /// The few characters there is room for in the menu bar.
