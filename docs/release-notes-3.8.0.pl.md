@@ -33,6 +33,7 @@ AirBridge 3.8.0 znacznie przyspiesza Wiadomości, pozwala zaznaczyć wiele zdję
 - **Bez odbicia na końcu.** Sprężyna otwierania trwa teraz 0,22 s i ma odbicie 0, wcześniej było to 0,3 s i odbicie 0,2. Wyspa szybciej rusza i zatrzymuje się bez przeskoku. Zmiany stanów też już się nie odbijają.
 - **Upuszczone pliki lecą na swoje miejsce.** Plik przesuwa się z miejsca upuszczenia na półkę lub do koszyka, od początku ze swoją miniaturą. Usuwany plik rozsypuje się w pył.
 - **Spokojniejsze ikony.** Po przesłaniu pliku znacznik wyboru pojawiał się za duży i dopiero się zmniejszał. Teraz wyrasta w miejscu strzałki i nigdy nie jest większy niż na końcu. Pozostałe ikony na wyspie już nie podskakują.
+- **Bez błysku.** Zielone lub czerwone światło po przesłaniu pliku rozbłyskiwało i od razu gasło. Teraz łagodnie się podnosi, raz lekko się rozjaśnia i zostaje do zamknięcia wyspy.
 - **Stała szerokość.** Wyspa ma tę samą szerokość od oczekiwania do wyniku, więc pierścień postępu i nazwa pliku się nie przesuwają. „100%” mieści się też w jednej linii.
 - **Wyspa czeka na Ciebie.** Nie zamyka się już, gdy wskaźnik jest na niej.
 - **Linki mogą czekać na wyspie.** W Ustawieniach wybierz „Nie otwieraj, pokaż na wyspie” w opcji „Otwieraj linki z telefonu w”. Link udostępniony z telefonu czeka wtedy na wyspie z przyciskiem Kopiuj, a schowek Maca się nie zmienia, dopóki go nie klikniesz.

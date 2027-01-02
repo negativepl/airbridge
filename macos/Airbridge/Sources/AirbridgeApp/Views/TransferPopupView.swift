@@ -513,7 +513,7 @@ struct TransferPopupView: View {
     /// arrived, red when a transfer was refused or broke off; every other
     /// state is the plain glass surface.
     private var statusTone: IslandStatusLight.Tone {
-        // A clipboard row just copied: a brief green flash.
+        // A clipboard row just copied: the light comes up and goes again.
         if case .shelf = state, ClipboardHistory.shared.copyFlash { return .success }
         switch state {
         case .complete, .clipboardReceived(_, _, .copied): return .success
@@ -606,11 +606,6 @@ struct TransferPopupView: View {
         }
     }
 
-    private var isTransferComplete: Bool {
-        if case .complete = state { return true }
-        return false
-    }
-
     /// Content view for the current state. Extracted as a `@ViewBuilder`
     /// so `.id(stateKind)` can be applied to the whole result — that's
     /// what lets SwiftUI treat each state as a distinct view and actually
@@ -682,8 +677,7 @@ struct TransferPopupView: View {
 
                 // Layer 2: the status light — the only colour, and only for
                 // a result (see `statusTone`).
-                IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion,
-                                  successLag: isTransferComplete ? 0.12 : 0)
+                IslandStatusLight(tone: statusTone, reduceMotion: reduceMotion)
                     .allowsHitTesting(false)
 
                 // Layer 3: inner pill — glass material hosting the content.
@@ -737,11 +731,11 @@ struct TransferPopupView: View {
             content.offset(x: x)
         } keyframes: { _ in
             KeyframeTrack {
-                // A quick push, then a fast, underdamped spring back: period
-                // ~0.12 s gives three brisk swings that die out inside ~0.4 s
-                // (a slower period read as bobbing, not a "no").
-                CubicKeyframe(16, duration: 0.04)
-                SpringKeyframe(0, duration: 0.36, spring: Spring(response: 0.12, dampingRatio: 0.3))
+                // A small push and an underdamped spring back: two soft swings
+                // inside ~0.4 s. Further out it jolted; slower it read as
+                // bobbing, not a "no".
+                CubicKeyframe(7, duration: 0.06)
+                SpringKeyframe(0, duration: 0.4, spring: Spring(response: 0.16, dampingRatio: 0.35))
             }
         }
         // Wyspa ma zawsze czarną skorupę (jak notch), więc jej wnętrze musi
@@ -1364,11 +1358,12 @@ struct IslandIconButton: View {
 
 // MARK: - IslandStatusLight
 // The island's only colour, and only for a result: light rising from the
-// bottom edge (a soft band inside it and a bright rim on it), green when a
+// bottom edge (a soft band inside it and a faint rim on it), green when a
 // file has gone or arrived, red when a transfer was refused or broke off.
-// It flashes in fast (the system reacting) and settles slowly to a low glow
-// that stays while the result is on screen (asymmetric: in 0.14 s, out
-// 0.9 s). With Reduce Motion it fades in and out without the flash.
+// It comes up, swells once (a little higher and brighter) and sinks back to
+// the even light that stays while the result is on screen. All of it slow:
+// light that goes up and straight back down reads as a flash. With Reduce
+// Motion it fades in where it is and does not swell.
 
 /// The transfer lane's phases (file scope so TransferRing can see it).
 private enum TransferPhase: Hashable { case waiting, moving, done }
@@ -1441,18 +1436,29 @@ struct IslandStatusLight: View {
 
     let tone: Tone
     var reduceMotion: Bool = false
-    /// Delay before a success peak, so it lands on the settled checkmark
-    /// (0 for the shelf's copy flash, which answers a click).
-    var successLag: Double = 0
 
+    /// 0 = dark, 1 = up.
     @State private var level: Double = 0
     @State private var color: Color = .green
-    @State private var settle: Task<Void, Never>?
+    /// The one swell on top of it: 0 → 1 → 0.
+    @State private var swell: Double = 0
+
+    /// Begins while the light is still coming up, so there is no stop between.
+    private static let swellUp: Animation = .easeInOut(duration: 0.65).delay(0.2)
+    private static let swellDown: Animation = .easeInOut(duration: 1)
+
+    /// Starts with the result and is still coming up when its symbol has
+    /// settled, so the two read as one movement.
+    private static let rise: Animation = .smooth(duration: 0.55)
+    private static let fall: Animation = .smooth(duration: 0.45)
+    /// How far below its place the band starts.
+    private static let travel: CGFloat = 28
 
     var body: some View {
         GeometryReader { geo in
             let h = geo.size.height
             let shape = TransferPopupView.islandShape
+            let glow = level * (1 + 0.5 * swell)
             let bottomEdge = LinearGradient(
                 stops: [.init(color: .clear, location: 0.55), .init(color: .black, location: 1)],
                 startPoint: .top, endPoint: .bottom
@@ -1460,18 +1466,20 @@ struct IslandStatusLight: View {
             ZStack {
                 LinearGradient(
                     stops: [
-                        .init(color: color.opacity(0.55 * level), location: 0),
-                        .init(color: color.opacity(0.16 * level), location: 0.45),
+                        .init(color: color.opacity(0.34 * glow), location: 0),
+                        .init(color: color.opacity(0.11 * glow), location: 0.45),
                         .init(color: .clear, location: 1),
                     ],
                     startPoint: .bottom, endPoint: .top
                 )
                 .frame(height: min(h * 0.6, 96))
+                .scaleEffect(y: 1 + 0.45 * swell, anchor: .bottom)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .blur(radius: 14)
-                shape.stroke(color.opacity(0.9 * level), lineWidth: 2.5)
+                .offset(y: reduceMotion ? 0 : (1 - level) * Self.travel)
+                shape.stroke(color.opacity(0.42 * glow), lineWidth: 2)
                     .mask(bottomEdge)
-                shape.stroke(color.opacity(0.55 * level), lineWidth: 12)
+                shape.stroke(color.opacity(0.28 * glow), lineWidth: 12)
                     .blur(radius: 8)
                     .mask(bottomEdge)
             }
@@ -1484,24 +1492,17 @@ struct IslandStatusLight: View {
     }
 
     private func light(_ tone: Tone) {
-        settle?.cancel()
         guard tone != .none else {
-            withAnimation(.easeOut(duration: 0.25)) { level = 0 }
+            withAnimation(Self.fall) { level = 0; swell = 0 }
             return
         }
         let new: Color = tone == .success ? .green : .red
         // From dark the colour is just set; lit, it crossfades.
         if level < 0.01 { color = new } else { withAnimation(.easeOut(duration: 0.2)) { color = new } }
-        if reduceMotion {
-            withAnimation(.easeOut(duration: 0.3)) { level = 0.45 }
-            return
-        }
-        let lag = tone == .success ? successLag : 0
-        withAnimation(.easeOut(duration: 0.14).delay(lag)) { level = 1 }
-        settle = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(170 + Int(lag * 1000)))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.9)) { level = 0.35 }
+        withAnimation(Self.rise) { level = 1 }
+        guard !reduceMotion else { return }
+        withAnimation(Self.swellUp) { swell = 1 } completion: {
+            withAnimation(Self.swellDown) { swell = 0 }
         }
     }
 }

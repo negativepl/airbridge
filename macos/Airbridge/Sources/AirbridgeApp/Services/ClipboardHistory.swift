@@ -37,7 +37,7 @@ final class ClipboardHistory {
     private(set) var entries: [Entry] = []
     /// The entry that is on the pasteboard right now (the row's checkmark).
     private(set) var currentID: UUID?
-    /// True for a moment after a row was copied: the island's green flash.
+    /// True for a moment after a row was copied: the island's green light.
     private(set) var copyFlash = false
 
     /// Puts content on the Mac's pasteboard. Set by ClipboardService; the
@@ -81,7 +81,8 @@ final class ClipboardHistory {
         flashTask?.cancel()
         copyFlash = true
         flashTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(380))
+            // Long enough for the light to come up before it goes.
+            try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled else { return }
             self?.copyFlash = false
         }

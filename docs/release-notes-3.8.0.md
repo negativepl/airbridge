@@ -33,6 +33,7 @@ AirBridge 3.8.0 makes Messages much faster, lets you select several photos in Ga
 - **No bounce at the end.** The opening spring now takes 0.22 s with a bounce of 0, instead of 0.3 s with a bounce of 0.2. The island starts moving sooner and settles without overshooting. Changes between states no longer bounce either.
 - **Dropped files fly into place.** A file moves from where you let it go to its place on the shelf or in the basket, with its thumbnail from the start. A removed file dissolves into dust.
 - **Steadier icons.** After a transfer, the checkmark appeared oversized and then shrank. It now grows in where the arrow was and is never larger than its final size. Other icons on the island no longer bounce.
+- **No more flash.** The green or red light after a transfer used to flare up and drop at once. It now rises gently, brightens a little once, and stays until the island closes.
 - **A steady width.** The island keeps the same width from waiting to the result, so the progress ring and the file name stay in place. "100%" also fits on one line.
 - **The island waits for you.** It no longer closes while the pointer is on it.
 - **Links can wait on the island.** In Settings, set "Open links from phone in" to "Don't open, show on the island". A link shared from the phone then waits there with a Copy button, and the Mac's clipboard stays unchanged until you click it.
