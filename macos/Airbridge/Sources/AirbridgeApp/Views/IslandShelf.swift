@@ -479,7 +479,7 @@ struct IslandPeekView: View {
     private var glyphAnimation: Animation {
         if reduceMotion { return .easeOut(duration: 0.15) }
         if model.opening { return .easeOut(duration: 0.06) }
-        return glyphsShown ? .spring(duration: 0.2, bounce: 0).delay(0.04) : .easeOut(duration: 0.1)
+        return glyphsShown ? .spring(duration: 0.18, bounce: 0).delay(0.02) : .easeOut(duration: 0.1)
     }
 
     /// Without a notch there is nothing to land behind: going back, the peek
@@ -491,7 +491,7 @@ struct IslandPeekView: View {
     private var sizeAnimation: Animation {
         if reduceMotion { return .easeOut(duration: 0.15) }
         if collapsesIntoEdge { return .timingCurve(0.35, 0, 0.5, 0.95, duration: 0.22) }
-        return .spring(duration: 0.24, bounce: 0.1)
+        return .spring(duration: 0.2, bounce: 0)
     }
 
     private var opacityAnimation: Animation {
@@ -625,7 +625,7 @@ private final class TopEdgePanel: NSPanel {
 /// is visible; an invisible sensor lies over the notch, where there is nothing
 /// to click. Only drags are followed across the whole screen.
 /// Hover over the notch (or the top-edge strip on a screen without one) for
-/// 60 ms → the peek; a click on it (or on the notch before it shows) → the
+/// 35 ms → the peek; a click on it (or on the notch before it shows) → the
 /// shelf. With the clipboard history on, the notch has two sides: the left
 /// opens the files, the right the clipboard, on a click. Once the shelf is
 /// open only its buttons switch it: the notch hides the pointer, so a side
@@ -926,7 +926,7 @@ final class IslandShelfTrigger {
         // not wake it; short, because under the notch there is nothing
         // of the menu bar it could cover.
         hoverTask = Task { @MainActor [weak self, weak slot] in
-            try? await Task.sleep(for: .milliseconds(60))
+            try? await Task.sleep(for: .milliseconds(35))
             guard let self, !Task.isCancelled, let slot else { return }
             self.hoverTask = nil
             guard Self.contains(self.hoverZone(slot), NSEvent.mouseLocation),

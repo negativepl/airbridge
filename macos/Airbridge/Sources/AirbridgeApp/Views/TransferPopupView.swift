@@ -206,9 +206,10 @@ enum IslandVeil {
 /// The order: the notch spreads sideways, drops, its black clears into glass,
 /// and the content comes in last, into room that is already there.
 enum IslandMotion {
-    /// Opening: about 0.3 s, settling without a bounce. (It used to overshoot,
-    /// and the stretch took the icons and the text along with the shell.)
-    static let openSpring = Spring(duration: 0.3, bounce: 0)
+    /// Opening: there in about 0.2 s, without a bounce. A spring that does not
+    /// overshoot takes longer to arrive than one that does, so its duration is
+    /// shorter: at 0.3 s the island felt late.
+    static let openSpring = Spring(duration: 0.22, bounce: 0)
     static let open: Animation = .spring(openSpring)
     /// Closing: shorter, and at speed to the end. An ease-out tail would
     /// leave a sliver crawling under the notch.
@@ -223,10 +224,10 @@ enum IslandMotion {
         let left = 1 - min(max(openness / 0.8, 0), 1)
         return 1 - left * left
     }
-    static func height(_ openness: CGFloat) -> CGFloat { pow(min(max(openness, 0), 1), 1.4) }
+    static func height(_ openness: CGFloat) -> CGFloat { pow(min(max(openness, 0), 1), 1.15) }
     /// The black the island is made of while it is part of the notch.
-    static func cover(_ openness: CGFloat) -> CGFloat { 1 - ramp(openness, from: 0.4, to: 0.9) }
-    static func content(_ openness: CGFloat) -> CGFloat { ramp(openness, from: 0.5, to: 0.98) }
+    static func cover(_ openness: CGFloat) -> CGFloat { 1 - ramp(openness, from: 0.35, to: 0.85) }
+    static func content(_ openness: CGFloat) -> CGFloat { ramp(openness, from: 0.4, to: 0.92) }
 
     private static func ramp(_ value: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
         let t = min(max((value - from) / (to - from), 0), 1)
