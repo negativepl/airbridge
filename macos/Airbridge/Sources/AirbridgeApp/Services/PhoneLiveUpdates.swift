@@ -80,7 +80,7 @@ final class PhoneLiveUpdates {
 
     func received(_ update: LiveUpdate, from device: String) {
         onApp(update)
-        if savedIcons.insert(update.packageName).inserted, let png = Data(base64Encoded: update.appIcon), !png.isEmpty {
+        if let png = Data(base64Encoded: update.appIcon), !png.isEmpty, savedIcons.insert(update.packageName).inserted {
             do { try PhoneAppIcon.save(png, package: update.packageName) } catch {
                 Diag.log("Live", "icon not saved: \(error.localizedDescription)")
             }
@@ -166,6 +166,7 @@ final class PhoneLiveUpdates {
                 do throws(LiveActivityStartError) {
                     try self.host?.start(id: id, item.update)
                     self.native.insert(id)
+                    Diag.log("Live", "Live Activity started: \(item.update.packageName)")
                     break
                 } catch {
                     guard case .notVisible = error, attempt < attempts else {

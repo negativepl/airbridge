@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -20,6 +21,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import androidx.core.os.BundleCompat
 import com.airbridge.service.AirbridgeService
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -128,8 +130,8 @@ class NotificationRelayService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         if (!shouldRelayNotification(n.flags, sbn.packageName, packageName, title, text)) return
 
-        val appName = appName(sbn.packageName)
-        val icon = appIcon(sbn.packageName)
+        val appName = appName(sbn)
+        val icon = appIcon(sbn)
 
         // Akcja z RemoteInput = możliwość odpowiedzi inline (np. WhatsApp).
         val replyAction = n.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() }
@@ -155,19 +157,33 @@ class NotificationRelayService : NotificationListenerService() {
     private fun relayLiveUpdate(sbn: StatusBarNotification) {
         val ownDebug = com.airbridge.BuildConfig.DEBUG && sbn.tag == DebugLiveUpdate.TAG
         if (sbn.packageName == packageName && !ownDebug) return
-        LiveUpdates.read(sbn, appName(sbn.packageName), appIcon(sbn.packageName))?.let { LiveUpdates.onPosted(it) }
+        LiveUpdates.read(this, sbn, appName(sbn), appIcon(sbn))?.let { LiveUpdates.onPosted(it) }
     }
 
-    private fun appName(packageName: String): String = try {
-        val pm = applicationContext.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    /**
+     * The app behind a notification. Android lets a listener look an app up only
+     * after that app has posted to it, so for what was already there when the
+     * listener started only the notification itself knows.
+     */
+    private fun appInfo(sbn: StatusBarNotification): ApplicationInfo = try {
+        applicationContext.packageManager.getApplicationInfo(sbn.packageName, 0)
+    } catch (e: PackageManager.NameNotFoundException) {
+        BundleCompat.getParcelable(sbn.notification.extras, EXTRA_APP_INFO, ApplicationInfo::class.java)
+            ?.takeIf { it.packageName == sbn.packageName } ?: throw e
+    }
+
+    private fun appName(sbn: StatusBarNotification): String = try {
+        applicationContext.packageManager.getApplicationLabel(appInfo(sbn)).toString()
     } catch (e: Exception) {
-        packageName
+        sbn.packageName
     }
 
-    private fun appIcon(packageName: String): String = iconCache.getOrPut(packageName) {
-        try {
-            encodeAppIcon(applicationContext.packageManager.getApplicationIcon(packageName))
+    /** Empty when it cannot be read; then it is tried again next time. */
+    private fun appIcon(sbn: StatusBarNotification): String {
+        iconCache[sbn.packageName]?.let { return it }
+        return try {
+            encodeAppIcon(applicationContext.packageManager.getApplicationIcon(appInfo(sbn)))
+                .also { if (it.isNotEmpty()) iconCache[sbn.packageName] = it }
         } catch (e: Exception) {
             ""
         }
@@ -207,6 +223,9 @@ class NotificationRelayService : NotificationListenerService() {
     }
 
     companion object {
+        /** Notification.EXTRA_BUILDER_APPLICATION_INFO, not public: who posted it. */
+        private const val EXTRA_APP_INFO = "android.appInfo"
+
         @Volatile
         private var instance: NotificationRelayService? = null
 

@@ -3,6 +3,7 @@ AirBridge 3.8.0 shows deliveries and rides from the phone in the Mac's menu bar,
 ## Live Activities
 
 - **Deliveries and rides in the Mac's menu bar.** When an app on the phone shows an Android Live Update, such as a food delivery, the Mac shows it as a native Live Activity: the app's icon and "4 min" in the menu bar, and the title, details and progress when you click it. It follows the phone and disappears when the phone's does.
+- **Stopwatch and timer.** The phone's Clock app works too. On Android 17 its time runs live in the menu bar.
 - **When one starts,** the island shows it for a few seconds.
 - **Requirements.** Android 16 QPR1 or newer on the phone. Live Activities in the menu bar need macOS 27.3; on earlier versions the AirBridge menu lists them instead. You can turn this off in Settings, for all apps or for each one.
 - **Tested on stock Android only** (Pixel 11 Pro). Phones from other makers may not work, in particular Samsung, which has its own version of this feature.

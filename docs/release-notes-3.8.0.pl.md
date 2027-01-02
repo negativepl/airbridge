@@ -3,6 +3,7 @@ AirBridge 3.8.0 pokazuje dostawy i przejazdy z telefonu na pasku menu Maca, znac
 ## Aktywności na żywo
 
 - **Dostawy i przejazdy na pasku menu Maca.** Gdy aplikacja na telefonie pokazuje aktywność na żywo (Live Update), na przykład dostawę jedzenia, Mac wyświetla ją natywnie: ikonę aplikacji i „4 min” na pasku menu, a po kliknięciu tytuł, szczegóły i postęp. Zmienia się razem z telefonem i znika wtedy, gdy znika na nim.
+- **Stoper i minutnik.** Działa też aplikacja Zegar z telefonu. Na Androidzie 17 jej czas biegnie na żywo na pasku menu.
 - **Na początku** wyspa pokazuje ją przez kilka sekund.
 - **Wymagania.** Na telefonie Android 16 QPR1 lub nowszy. Aktywności na pasku menu wymagają macOS 27.3, a na starszych wersjach ich listę pokazuje menu AirBridge. Funkcję można wyłączyć w Ustawieniach, w całości lub dla wybranych aplikacji.
 - **Przetestowane tylko na czystym Androidzie** (Pixel 11 Pro). Na telefonach innych producentów może nie działać, zwłaszcza na Samsungach, które mają własną wersję tej funkcji.

@@ -40,8 +40,9 @@ public struct PhoneActivityBrief: View {
         case .text(let text):
             Text(text).lineLimit(1)
         case .timer(let date, let countsDown):
-            // A timer's text asks for all the width there is.
-            Group {
+            // A timer's text asks for all the width there is: it gets that of
+            // the longest time it will show soon.
+            Text(verbatim: abs(date.timeIntervalSinceNow) < 3600 ? "00:00" : "0:00:00").hidden().overlay {
                 if countsDown {
                     Text(timerInterval: Date.now...max(date, .now), countsDown: true)
                 } else {
@@ -49,7 +50,9 @@ public struct PhoneActivityBrief: View {
                 }
             }
             .monospacedDigit()
-            .frame(maxWidth: 52)
+            .multilineTextAlignment(.trailing)
+            .minimumScaleFactor(0.6)
+            .lineLimit(1)
         case .percent(let progress):
             Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
         case .nothing:
