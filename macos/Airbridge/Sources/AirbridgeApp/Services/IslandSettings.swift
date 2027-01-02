@@ -127,7 +127,8 @@ enum IslandPreview: String, CaseIterable, Identifiable {
         case .failed: return [Step(state: .failed(filename: file), seconds: 0)]
         case .clipboard:
             let url = URL(string: "https://example.com/travel/lisbon")
-            return [Step(state: .clipboardReceived(preview: "example.com/travel/lisbon", url: url), seconds: 0)]
+            return [Step(state: .clipboardReceived(preview: "example.com/travel/lisbon", url: url,
+                                                   link: BrowserPicker.opensLinksByItself ? .opens : .copies), seconds: 0)]
         case .incomingCall: return [Step(state: .incomingCall(caller: caller, canAnswer: true, canDecline: true), seconds: 0)]
         case .call: return [Step(state: .callInProgress(caller: caller, startedAt: now, headphonesMoved: false), seconds: 0)]
         case .headphones: return [Step(state: .headphonePrompt, seconds: 0)]

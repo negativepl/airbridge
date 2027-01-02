@@ -4,6 +4,16 @@ import Protocol
 import Clipboard
 import AirbridgeSecurity
 
+/// What the island offers for a link from the phone.
+enum IncomingLink: Equatable {
+    /// Open: the link is on the pasteboard already.
+    case opens
+    /// Copy: the user keeps links from opening, and the pasteboard was left alone.
+    case copies
+    /// Just copied: the checkmark, before the island goes.
+    case copied
+}
+
 /// Monitors the local clipboard and syncs changes with the connected device.
 @Observable
 @MainActor
@@ -22,6 +32,10 @@ final class ClipboardService: MessageHandler {
     /// schemes on request of a remote device would hand the phone a way to
     /// launch local handlers.
     private(set) var incomingURL: URL? = nil
+
+    private(set) var incomingLink: IncomingLink = .opens
+    /// The link exactly as it was sent, for `copyIncomingLink`.
+    @ObservationIgnored private var heldLink: String?
 
     /// Longest preview kept for the popup — matches `lastSyncedText`'s cap.
     private static let previewLimit = 200
@@ -220,7 +234,7 @@ final class ClipboardService: MessageHandler {
         showReceipt(preview: preview, url: url)
     }
 
-    /// A link that is not to open by itself: the island shows it with its Open
+    /// A link that is not to open by itself: the island shows it with a Copy
     /// button, whatever the receipt setting says, or it would vanish unseen.
     /// The pasteboard is left alone; the history keeps the link for later.
     private func holdOnIsland(_ url: URL, text: String) {
@@ -228,16 +242,20 @@ final class ClipboardService: MessageHandler {
         if ClipboardHistory.isEnabled {
             ClipboardHistory.shared.record(.text(link), origin: .phone, onPasteboard: false)
         }
-        showReceipt(preview: Self.previewText(for: link), url: url)
+        showReceipt(preview: Self.previewText(for: link), url: url, heldLink: link)
     }
 
-    func showReceipt(preview: String, url: URL?) {
+    func showReceipt(preview: String, url: URL?, heldLink: String? = nil) {
+        // The one before was just copied and is about to go: this one stays.
+        if incomingLink == .copied { TransferPopup.shared.callOffPendingHide() }
         incomingPreview = preview
         incomingURL = url
+        incomingLink = heldLink == nil ? .opens : .copies
+        self.heldLink = heldLink
         pullFailure = nil
         // Surface the receipt in the transfer popup. The popup clears this
         // state again when it hides (see `TransferPopup.hide`), so the
-        // countdown is the popup's — including the hover pause.
+        // countdown is the popup's — including the wait for the pointer.
         TransferPopup.shared.show()
         TransferPopup.shared.restartIdleAutoHide()
     }
@@ -246,7 +264,22 @@ final class ClipboardService: MessageHandler {
     func dismissIncomingPreview() {
         incomingPreview = nil
         incomingURL = nil
+        incomingLink = .opens
+        heldLink = nil
         pullFailure = nil
+    }
+
+    /// Puts the link waiting on the island on the pasteboard. It came from the
+    /// phone, so it does not go back there.
+    func copyIncomingLink() {
+        guard incomingLink == .copies, let heldLink else { return }
+        let content = ClipboardContent(contentType: .plainText, textData: heldLink, imageData: nil)
+        clipboardMonitor.setClipboard(content: content)
+        lastSyncedText = String(heldLink.prefix(Self.previewLimit))
+        Self.recordInHistory(content, origin: .phone)
+        incomingLink = .copied
+        // Long enough to see the checkmark.
+        TransferPopup.shared.hide(delay: 0.8, evenUnderPointer: true)
     }
 
     /// Open the received link in the browser in use and drop the receipt.

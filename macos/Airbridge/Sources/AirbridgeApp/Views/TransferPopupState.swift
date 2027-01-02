@@ -20,7 +20,7 @@ enum TransferPopupState: Equatable {
     /// `url` travels with the state (not read from the service) so the receipt
     /// held on screen while the island hides keeps its layout after the
     /// service has already dropped the link.
-    case clipboardReceived(preview: String, url: URL?)
+    case clipboardReceived(preview: String, url: URL?, link: IncomingLink)
     /// The phone's clipboard was asked for and could not be had.
     case clipboardFailed(ClipboardPullFailure)
     /// Something could not be sent to the phone at all.

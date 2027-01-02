@@ -34,7 +34,8 @@ AirBridge 3.8.0 makes Messages much faster, lets you select several photos in Ga
 - **Dropped files fly into place.** A file moves from where you let it go to its place on the shelf or in the basket, with its thumbnail from the start. A removed file dissolves into dust.
 - **Steadier icons.** After a transfer, the checkmark appeared oversized and then shrank. It now grows in where the arrow was and is never larger than its final size. Other icons on the island no longer bounce.
 - **A steady width.** The island keeps the same width from waiting to the result, so the progress ring and the file name stay in place. "100%" also fits on one line.
-- **Links can wait on the island.** In Settings, set "Open links from phone in" to "Don't open, show on the island". A link shared from the phone then waits there with an Open button, and the Mac's clipboard stays unchanged.
+- **The island waits for you.** It no longer closes while the pointer is on it.
+- **Links can wait on the island.** In Settings, set "Open links from phone in" to "Don't open, show on the island". A link shared from the phone then waits there with a Copy button, and the Mac's clipboard stays unchanged until you click it.
 - **Tabs change only with their buttons.** Moving the pointer over one half of the notch used to switch between files and the clipboard by accident.
 
 ## Mac

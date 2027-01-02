@@ -181,6 +181,35 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
         XCTAssertNil(ClipboardHistory.shared.currentID, "the link is not on the pasteboard")
     }
 
+    /// Copy puts on the pasteboard the link as it was sent, and the history's
+    /// checkmark follows it.
+    func testHeldLinkIsCopiedOnlyWhenAsked() {
+        holdLinksOnIsland()
+        let pasteboard = MockPasteboard()
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: pasteboard))
+        let link = "https://example.com/" + String(repeating: "a", count: 400)
+        service.handleMessage(.clipboardUpdate(sourceId: "phone", contentType: .plainText, data: link + "\n", open: true))
+        XCTAssertEqual(service.incomingLink, .copies)
+        service.copyIncomingLink()
+        XCTAssertEqual(pasteboard.string(forType: .string), link)
+        XCTAssertEqual(service.incomingLink, .copied)
+        XCTAssertEqual(ClipboardHistory.shared.entries.count, 1)
+        XCTAssertEqual(ClipboardHistory.shared.currentID, ClipboardHistory.shared.entries.first?.id)
+        // A second click changes nothing, and the next link starts afresh.
+        let changes = pasteboard.changeCount
+        service.copyIncomingLink()
+        XCTAssertEqual(pasteboard.changeCount, changes)
+        service.handleMessage(.clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com/2", open: true))
+        XCTAssertEqual(service.incomingLink, .copies)
+    }
+
+    /// A link that came with the clipboard is copied already: it still opens.
+    func testSyncedLinkOffersOpen() {
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
+        service.handleMessage(.clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com"))
+        XCTAssertEqual(service.incomingLink, .opens)
+    }
+
     /// The island is the only place such a link shows up at all.
     func testLinkComesToTheIslandEvenWithReceiptsOff() {
         holdLinksOnIsland()

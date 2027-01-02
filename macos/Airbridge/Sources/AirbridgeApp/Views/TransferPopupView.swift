@@ -37,6 +37,11 @@ final class TransferPopupPresentation {
     var holdsState: Bool = false
     /// Made-up content shown from Settings. Anything real outranks it.
     var preview: TransferPopupState?
+    /// The pointer is on the island: it does not leave. Set by `TransferPopup`
+    /// from AppKit's tracking, which works whichever app is in front.
+    @ObservationIgnored var isHovered: Bool = false
+    /// The open island's size, notch included: what counts as "on the island".
+    @ObservationIgnored var shownSize: CGSize = .zero
     #if DEBUG
     /// What the view shows, for `IslandDebugRecorder`'s `state`.
     @ObservationIgnored var debugState = ""
@@ -53,15 +58,27 @@ final class IslandDropView: NSView {
     private let presentation: TransferPopupPresentation
     /// The files and where they were let go, from the top-left corner.
     private let onDrop: ([URL], CGPoint) -> Void
+    /// The pointer moved over the window, or left it.
+    private let onPointer: () -> Void
 
-    init(presentation: TransferPopupPresentation, onDrop: @escaping ([URL], CGPoint) -> Void) {
+    init(presentation: TransferPopupPresentation, onPointer: @escaping () -> Void,
+         onDrop: @escaping ([URL], CGPoint) -> Void) {
         self.presentation = presentation
+        self.onPointer = onPointer
         self.onDrop = onDrop
         super.init(frame: .zero)
         registerForDraggedTypes([.fileURL])
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+            owner: self
+        ))
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func mouseEntered(with event: NSEvent) { onPointer() }
+    override func mouseMoved(with event: NSEvent) { onPointer() }
+    override func mouseExited(with event: NSEvent) { onPointer() }
 
     private func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
         (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
@@ -472,7 +489,7 @@ struct TransferPopupView: View {
         // Clipboard receipt — a transfer in flight still owns the popup, but
         // an arriving link outranks both the headphone question and idle.
         if let preview = clipboardService.incomingPreview {
-            return .clipboardReceived(preview: preview, url: clipboardService.incomingURL)
+            return .clipboardReceived(preview: preview, url: clipboardService.incomingURL, link: clipboardService.incomingLink)
         }
         if let failure = clipboardService.pullFailure {
             return .clipboardFailed(failure)
@@ -499,7 +516,7 @@ struct TransferPopupView: View {
         // A clipboard row just copied: a brief green flash.
         if case .shelf = state, ClipboardHistory.shared.copyFlash { return .success }
         switch state {
-        case .complete: return .success
+        case .complete, .clipboardReceived(_, _, .copied): return .success
         case .rejected, .failed, .clipboardFailed, .notSent: return .failure
         default: return .none
         }
@@ -617,8 +634,8 @@ struct TransferPopupView: View {
             failedView(name: name)
         case .headphonePrompt:
             headphonePromptView()
-        case .clipboardReceived(let preview, let url):
-            clipboardReceivedView(preview: preview, url: url)
+        case .clipboardReceived(let preview, let url, let link):
+            clipboardReceivedView(preview: preview, url: url, link: link)
         case .clipboardFailed(let failure):
             noticeView(L10n.clipboardPullFailed, failure.message)
         case .notSent(let problem):
@@ -768,6 +785,9 @@ struct TransferPopupView: View {
             } else {
                 TransferPopup.shared.cancelIdleAutoHide()
             }
+        }
+        .onChange(of: islandSize, initial: true) { _, size in
+            presentation.shownSize = CGSize(width: size.width, height: size.height + notchInset)
         }
         #if DEBUG
         .onChange(of: state, initial: true) { _, newState in presentation.debugState = "\(newState)" }
@@ -1214,7 +1234,8 @@ struct TransferPopupView: View {
     /// Receipt for content synced from the phone: it is already on the
     /// pasteboard, this only makes that visible (so no "copy" — there is
     /// nothing left to copy). A plain web link also gets a one-click Open.
-    private func clipboardReceivedView(preview: String, url: URL?) -> some View {
+    /// A link kept from opening is not on the pasteboard: it gets Copy instead.
+    private func clipboardReceivedView(preview: String, url: URL?, link: IncomingLink) -> some View {
         let isLink = url != nil
         return islandRow {
             SwapSymbol(name: isLink ? "link" : "doc.on.clipboard.fill", size: 28)
@@ -1236,8 +1257,16 @@ struct TransferPopupView: View {
                 dismissClipboardReceipt()
             }
             if isLink {
-                IslandIconButton(systemName: "arrow.up.right", label: L10n.clipboardOpenLink, prominent: true) {
-                    clipboardService.openIncomingURL()
+                switch link {
+                case .opens:
+                    IslandIconButton(systemName: "arrow.up.right", label: L10n.clipboardOpenLink, prominent: true) {
+                        clipboardService.openIncomingURL()
+                    }
+                case .copies, .copied:
+                    IslandIconButton(systemName: link == .copied ? "checkmark" : "doc.on.doc",
+                                     label: L10n.clipboardHistoryCopy, prominent: true) {
+                        clipboardService.copyIncomingLink()
+                    }
                 }
             }
         }
@@ -1303,9 +1332,8 @@ struct IslandIconButton: View {
     var body: some View {
         // In a preview there is nothing to accept, answer or open.
         Button { if isPreview { TransferPopup.shared.hide(delay: 0) } else { action() } } label: {
-            Image(systemName: systemName)
-                .font(.system(size: size * 15 / 36, weight: .bold))
-                .foregroundStyle(selected ? Color.accentColor : (prominent || tint != nil ? Color.white : Color.primary))
+            SwapSymbol(name: systemName, size: size * 15 / 36, weight: .bold,
+                       color: selected ? .accentColor : (prominent || tint != nil ? .white : .primary))
                 .symbolEffect(.wiggle, options: .repeating, isActive: ringing && !reduceMotion)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -1515,6 +1543,11 @@ final class TransferPopup {
     private var turnarounds = 0
     /// Counts the times waiting hides were called off (`callOffPendingHide`).
     private var hideCalloffs = 0
+    /// When the countdown would have ended without the pointer on the island.
+    private var idleDeadline = Date.distantPast
+    /// A result whose time is up stays only because the pointer is on it. Its
+    /// service has moved on, so the view holds the picture (`holdsState`).
+    private var heldByPointer = false
     /// The island was last closed by hand, not by a timer.
     private(set) var wasDismissed = false
 
@@ -1679,7 +1712,7 @@ final class TransferPopup {
         )
         let hostingView = NSHostingView(rootView: view)
         // AppKit drag destination around the SwiftUI island (see IslandDropView).
-        let dropView = IslandDropView(presentation: presentation) { [weak self, weak fileTransferService, weak connectionService] urls, point in
+        let dropView = IslandDropView(presentation: presentation, onPointer: { [weak self] in self?.updateHover() }) { [weak self, weak fileTransferService, weak connectionService] urls, point in
             // With the shelf on, a drop lands on the shelf; sending is its button.
             if IslandShelfSettings.isEnabled {
                 ShelfStore.shared.add(urls, droppedOn: .shelf, at: point)
@@ -1726,6 +1759,8 @@ final class TransferPopup {
         presentation.holdsState = false
         presentation.isDropTargeted = false
         presentation.isShelfOpen = false
+        presentation.isHovered = false
+        heldByPointer = false
         presentation.preview = preview
         window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         window.alphaValue = 1
@@ -1763,6 +1798,7 @@ final class TransferPopup {
         turnarounds += 1
         hideCalloffs += 1
         wasDismissed = false
+        heldByPointer = false
         presentation.holdsState = false
         // Set once: off and on again would flash the idle state's content.
         if presentation.isShelfOpen != asShelf { presentation.isShelfOpen = asShelf }
@@ -1783,6 +1819,7 @@ final class TransferPopup {
         turnarounds += 1
         // A hide still waiting was meant for this window, not the next one.
         hideCalloffs += 1
+        cancelIdleAutoHide()
         panel?.orderOut(nil)
         panel = nil
         isVisible = false
@@ -1793,13 +1830,54 @@ final class TransferPopup {
     /// Reset the idle auto-hide countdown. Called while the popup is in the
     /// idle state; transfer states suppress auto-hide via cancelIdleAutoHide().
     func resetIdleAutoHideTimer() {
+        let time = IslandSettings.shared.displayTime
+        idleDeadline = Date(timeIntervalSinceNow: time)
+        leave(after: time)
+    }
+
+    /// Time to move on after the pointer leaves, or to come back.
+    private static let pointerGrace: TimeInterval = 1.5
+
+    private func leave(after time: TimeInterval) {
         idleAutoHideTimer?.invalidate()
-        idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: IslandSettings.shared.displayTime, repeats: false) { [weak self] _ in
+        idleAutoHideTimer = Timer.scheduledTimer(withTimeInterval: time, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
+                // Cancelled between the timer and now.
+                guard let self, self.idleAutoHideTimer != nil else { return }
+                self.updateHover()
+                // Under the pointer it stays. Looked at again rather than left
+                // to the tracking alone: a missed exit must not keep it for good.
+                if self.presentation.isHovered { return self.leave(after: 0.5) }
                 // Not forced: an offer or the shelf may have just come up.
-                self?.hide(delay: 0)
+                self.hide(delay: 0)
             }
         }
+    }
+
+    // MARK: Pointer
+
+    /// Is the pointer on the island? Asked on every move over its window,
+    /// which is larger than the island itself.
+    private func updateHover() {
+        guard isVisible, !presentation.isExiting, let panel else { return }
+        let hovered = Self.isOnIsland(NSEvent.mouseLocation, panel: panel.frame, island: presentation.shownSize,
+                                      wasOn: presentation.isHovered)
+        guard hovered != presentation.isHovered else { return }
+        presentation.isHovered = hovered
+        // Left: what remained of its time, but never at once.
+        if !hovered, idleAutoHideTimer != nil {
+            leave(after: max(Self.pointerGrace, idleDeadline.timeIntervalSinceNow))
+        }
+    }
+
+    /// `wasOn` widens the edge: slipping just past it is not leaving.
+    static func isOnIsland(_ point: CGPoint, panel: CGRect, island: CGSize, wasOn: Bool) -> Bool {
+        guard island.width > 0 else { return false }
+        let slack: CGFloat = wasOn ? 10 : 0
+        let top = panel.maxY - TransferPopupView.windowPadding
+        // The top row of the screen reports the edge itself.
+        return abs(point.x - panel.midX) <= island.width / 2 + slack
+            && point.y >= top - island.height - slack && point.y <= top + 1
     }
 
     /// Starts the countdown over, but only if one is running: what is showing
@@ -1824,12 +1902,18 @@ final class TransferPopup {
     /// was there before.
     func callOffPendingHide() {
         hideCalloffs += 1
+        if heldByPointer {
+            heldByPointer = false
+            cancelIdleAutoHide()
+        }
         if !presentation.isExiting { presentation.holdsState = false }
     }
 
     /// `force` closes an open shelf or an unanswered offer too. Without it (a
-    /// transfer finishing, say) what the user is looking at stays.
-    func hide(delay: TimeInterval = 2.5, force: Bool = false) {
+    /// transfer finishing, say) what the user is looking at stays. A `delay`
+    /// waits for the pointer to leave as well, unless `evenUnderPointer`: the
+    /// user just finished with the island by clicking it.
+    func hide(delay: TimeInterval = 2.5, force: Bool = false, evenUnderPointer: Bool = false) {
         guard isVisible, panel != nil, !presentation.isExiting else { return }
         if presentation.isShelfOpen && !force { return }
 
@@ -1859,6 +1943,16 @@ final class TransferPopup {
                 return
             }
             self.presentation.holdsState = true
+            if delay > 0, !force, !evenUnderPointer {
+                self.updateHover()
+                if self.presentation.isHovered {
+                    self.heldByPointer = true
+                    self.idleDeadline = .distantPast
+                    self.leave(after: 0.5)
+                    return
+                }
+            }
+            self.heldByPointer = false
             self.wasDismissed = force
             // Only now: a hide that is still waiting, or was called off, leaves
             // Escape working.
@@ -1874,6 +1968,7 @@ final class TransferPopup {
             self.clipboardService?.dismissIncomingPreview()
             self.fileTransferService?.dismissSendProblem()
             self.presentation.isExiting = true
+            self.presentation.isHovered = false
             #if DEBUG
             IslandHitchProbe.run(on: panel.contentView, label: "exit")
             #endif

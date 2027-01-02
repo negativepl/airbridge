@@ -34,7 +34,8 @@ AirBridge 3.8.0 znacznie przyspiesza Wiadomości, pozwala zaznaczyć wiele zdję
 - **Upuszczone pliki lecą na swoje miejsce.** Plik przesuwa się z miejsca upuszczenia na półkę lub do koszyka, od początku ze swoją miniaturą. Usuwany plik rozsypuje się w pył.
 - **Spokojniejsze ikony.** Po przesłaniu pliku znacznik wyboru pojawiał się za duży i dopiero się zmniejszał. Teraz wyrasta w miejscu strzałki i nigdy nie jest większy niż na końcu. Pozostałe ikony na wyspie już nie podskakują.
 - **Stała szerokość.** Wyspa ma tę samą szerokość od oczekiwania do wyniku, więc pierścień postępu i nazwa pliku się nie przesuwają. „100%” mieści się też w jednej linii.
-- **Linki mogą czekać na wyspie.** W Ustawieniach wybierz „Nie otwieraj, pokaż na wyspie” w opcji „Otwieraj linki z telefonu w”. Link udostępniony z telefonu czeka wtedy na wyspie z przyciskiem Otwórz, a schowek Maca się nie zmienia.
+- **Wyspa czeka na Ciebie.** Nie zamyka się już, gdy wskaźnik jest na niej.
+- **Linki mogą czekać na wyspie.** W Ustawieniach wybierz „Nie otwieraj, pokaż na wyspie” w opcji „Otwieraj linki z telefonu w”. Link udostępniony z telefonu czeka wtedy na wyspie z przyciskiem Kopiuj, a schowek Maca się nie zmienia, dopóki go nie klikniesz.
 - **Zakładki zmieniają tylko przyciski.** Najechanie na połowę wycięcia przełączało przypadkiem między plikami a schowkiem.
 
 ## Mac
