@@ -6,26 +6,13 @@ import UniformTypeIdentifiers
 /// arrivals from the phone. A click copies an entry (and, through the
 /// ordinary clipboard sync, puts it on the phone); a drag takes it into
 /// another app.
-struct IslandClipboardColumn: View {
+struct IslandClipboardList: View {
     let history: ClipboardHistory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let rowHeight: CGFloat = 30
 
     var body: some View {
-        VStack(alignment: .leading, spacing: IslandShelfView.rowSpacing) {
-            ShelfToolbar(tab: .clipboard) {
-                IslandIconButton(systemName: "trash", label: L10n.shelfClear, size: IslandShelfView.headerHeight) {
-                    withAnimation(.easeOut(duration: 0.15)) { history.clear() }
-                }
-                .disabled(history.entries.isEmpty)
-                .opacity(history.entries.isEmpty ? 0.4 : 1)
-            }
-            list
-        }
-    }
-
-    private var list: some View {
         ZStack {
             if history.entries.isEmpty {
                 VStack(spacing: 6) {
@@ -121,7 +108,7 @@ private struct IslandClipboardRow: View {
                 .frame(minWidth: 40, alignment: .trailing)
             }
             .padding(.horizontal, 6)
-            .frame(height: IslandClipboardColumn.rowHeight)
+            .frame(height: IslandClipboardList.rowHeight)
             .background {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.white.opacity(hovering ? 0.10 : 0))

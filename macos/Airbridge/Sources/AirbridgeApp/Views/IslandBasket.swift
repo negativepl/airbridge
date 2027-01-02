@@ -117,9 +117,9 @@ final class IslandBasket {
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 
-        let drop = BasketDropView(model: model) { [weak self] urls in
+        let drop = BasketDropView(model: model) { [weak self] urls, point in
             self?.receivedDrop = true
-            ShelfStore.shared.add(urls)
+            ShelfStore.shared.add(urls, droppedOn: .basket, at: point)
         }
         drop.frame = NSRect(origin: .zero, size: frame.size)
         let hosting = NSHostingView(rootView: IslandBasketView(model: model, store: ShelfStore.shared))
@@ -169,9 +169,10 @@ final class IslandBasket {
 /// file hovers, as for the island).
 private final class BasketDropView: NSView {
     private let model: IslandBasketModel
-    private let onDrop: ([URL]) -> Void
+    /// The files and where they were let go, from the top-left corner.
+    private let onDrop: ([URL], CGPoint) -> Void
 
-    init(model: IslandBasketModel, onDrop: @escaping ([URL]) -> Void) {
+    init(model: IslandBasketModel, onDrop: @escaping ([URL], CGPoint) -> Void) {
         self.model = model
         self.onDrop = onDrop
         super.init(frame: .zero)
@@ -187,7 +188,9 @@ private final class BasketDropView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !fileURLs(sender).isEmpty else { return [] }
+        let urls = fileURLs(sender)
+        guard !urls.isEmpty else { return [] }
+        ShelfStore.shared.prepare(urls)
         model.isTargeted = true
         return .copy
     }
@@ -203,7 +206,8 @@ private final class BasketDropView: NSView {
         let urls = fileURLs(sender)
         model.isTargeted = false
         guard !urls.isEmpty else { return false }
-        onDrop(urls)
+        let point = convert(sender.draggingLocation, from: nil)
+        onDrop(urls, CGPoint(x: point.x, y: bounds.height - point.y))
         return true
     }
 }
@@ -218,11 +222,11 @@ struct IslandBasketView: View {
 
     var body: some View {
         ZStack {
+            // Always there: put in with the first file, it would fade that
+            // file's landing.
+            filled
             if store.items.isEmpty {
                 dropHint
-                    .transition(.opacity)
-            } else {
-                filled
                     .transition(.opacity)
             }
         }
@@ -242,6 +246,8 @@ struct IslandBasketView: View {
                               style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 .padding(Self.outlineInset)
                 .opacity(model.isTargeted || store.items.isEmpty ? 1 : 0)
+                // Gone the moment the file is let go.
+                .animation(model.isTargeted ? .easeOut(duration: 0.12) : nil, value: model.isTargeted)
                 .allowsHitTesting(false)
         }
         .animation(.easeOut(duration: 0.15), value: store.items.isEmpty)
@@ -260,10 +266,9 @@ struct IslandBasketView: View {
 
     private var dropHint: some View {
         VStack(spacing: 6) {
-            Image(systemName: model.isTargeted ? "tray.and.arrow.down.fill" : "tray")
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(model.isTargeted ? Color.accentColor : .secondary)
-                .contentTransition(.symbolEffect(.replace))
+            SwapSymbol(name: model.isTargeted ? "tray.and.arrow.down.fill" : "tray", size: 24,
+                       color: model.isTargeted ? .accentColor : .secondary)
+                .frame(height: 30)
             Text(L10n.basketDropHere)
                 .font(.ab(.subheadline, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -287,6 +292,7 @@ struct IslandBasketView: View {
                     IslandBasket.shared.hide()
                 }
             }
+            .modifier(chrome)
             stack
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             ShelfCapsuleButton(
@@ -298,8 +304,12 @@ struct IslandBasketView: View {
                 IslandBasket.shared.send()
             }
             .frame(maxWidth: .infinity)
+            .modifier(chrome)
         }
     }
+
+    /// The count and the buttons, there once the basket holds something.
+    private var chrome: BasketChrome { BasketChrome(shown: !store.items.isEmpty) }
 
     /// The last few files as a loose pile of thumbnails.
     private var stack: some View {
@@ -313,11 +323,23 @@ struct IslandBasketView: View {
                     .frame(width: 56, height: 56)
                     .clipShape(.rect(cornerRadius: 7, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+                    .landing(item, on: .basket)
                     .rotationEffect(.degrees(turn))
                     .offset(x: CGFloat(index - (shown.count - 1)) * 10)
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .animation(.spring(duration: 0.22, bounce: 0), value: shown.map(\.id))
+    }
+}
+
+private struct BasketChrome: ViewModifier {
+    let shown: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
     }
 }

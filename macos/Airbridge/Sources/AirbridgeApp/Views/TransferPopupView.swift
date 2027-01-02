@@ -51,9 +51,10 @@ final class TransferPopupPresentation {
 @MainActor
 final class IslandDropView: NSView {
     private let presentation: TransferPopupPresentation
-    private let onDrop: ([URL]) -> Void
+    /// The files and where they were let go, from the top-left corner.
+    private let onDrop: ([URL], CGPoint) -> Void
 
-    init(presentation: TransferPopupPresentation, onDrop: @escaping ([URL]) -> Void) {
+    init(presentation: TransferPopupPresentation, onDrop: @escaping ([URL], CGPoint) -> Void) {
         self.presentation = presentation
         self.onDrop = onDrop
         super.init(frame: .zero)
@@ -67,7 +68,9 @@ final class IslandDropView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !fileURLs(sender).isEmpty else { return [] }
+        let urls = fileURLs(sender)
+        guard !urls.isEmpty else { return [] }
+        if IslandShelfSettings.isEnabled { ShelfStore.shared.prepare(urls) }
         presentation.isDropTargeted = true
         // A file over the open clipboard: the shelf turns to the files.
         if presentation.isShelfOpen { presentation.shelfTab = .files }
@@ -90,7 +93,8 @@ final class IslandDropView: NSView {
         let urls = fileURLs(sender)
         presentation.isDropTargeted = false
         guard !urls.isEmpty else { return false }
-        onDrop(urls)
+        let point = convert(sender.draggingLocation, from: nil)
+        onDrop(urls, CGPoint(x: point.x, y: bounds.height - point.y))
         return true
     }
 }
@@ -202,8 +206,10 @@ enum IslandVeil {
 /// The order: the notch spreads sideways, drops, its black clears into glass,
 /// and the content comes in last, into room that is already there.
 enum IslandMotion {
-    /// Opening: just under 0.3 s, with a little give at the end.
-    static let open: Animation = .spring(duration: 0.3, bounce: 0.2)
+    /// Opening: about 0.3 s, settling without a bounce. (It used to overshoot,
+    /// and the stretch took the icons and the text along with the shell.)
+    static let openSpring = Spring(duration: 0.3, bounce: 0)
+    static let open: Animation = .spring(openSpring)
     /// Closing: shorter, and at speed to the end. An ease-out tail would
     /// leave a sliver crawling under the notch.
     static func close(isShelf: Bool) -> Animation {
@@ -221,8 +227,6 @@ enum IslandMotion {
     /// The black the island is made of while it is part of the notch.
     static func cover(_ openness: CGFloat) -> CGFloat { 1 - ramp(openness, from: 0.4, to: 0.9) }
     static func content(_ openness: CGFloat) -> CGFloat { ramp(openness, from: 0.5, to: 0.98) }
-    /// Past open, the spring's overshoot stretches the shell.
-    static func stretch(_ openness: CGFloat) -> CGFloat { 1 + max(openness - 1, 0) }
 
     private static func ramp(_ value: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
         let t = min(max((value - from) / (to - from), 0), 1)
@@ -262,7 +266,7 @@ struct IslandOutline: Shape {
 }
 
 /// The whole shell on its way: black while it is still the notch, clipped to
-/// the outline, stretched a touch by the spring's overshoot.
+/// the outline.
 private struct IslandReveal: ViewModifier, Animatable {
     nonisolated var openness: CGFloat
     let restSize: CGSize
@@ -288,7 +292,6 @@ private struct IslandReveal: ViewModifier, Animatable {
                     .allowsHitTesting(false)
             }
             .clipShape(IslandOutline(openness: openness, restSize: restSize, overscan: 40))
-            .scaleEffect(x: 1 + (IslandMotion.stretch(openness) - 1) * 0.4, y: IslandMotion.stretch(openness), anchor: .top)
     }
 }
 
@@ -367,15 +370,10 @@ struct TransferPopupView: View {
             return connected ? CGSize(width: w * 0.86, height: h * 0.86) : CGSize(width: w, height: h * 0.80)
         case .incoming:
             return CGSize(width: w, height: h)
-        // The transfer lane: one height, so the file name never moves up or
-        // down; accepting is a clear widening, the result a narrower settle.
-        case .transferring:
+        // The transfer lane: one size (and the shelf's width), so the ring and
+        // the file name stay where they are from the first step to the last.
+        case .transferring, .waiting, .complete:
             return CGSize(width: w, height: h * 0.90)
-        case .waiting:
-            return CGSize(width: w * 0.90, height: h * 0.90)
-        case .complete(_, let isReceiving):
-            // Received: room for Show in Finder and Open beside the name.
-            return CGSize(width: isReceiving ? w : w * 0.90, height: h * 0.90)
         case .rejected, .failed:
             return CGSize(width: w, height: h * 0.90)
         case .headphonePrompt:
@@ -387,7 +385,7 @@ struct TransferPopupView: View {
         case .callInProgress:
             return CGSize(width: w, height: h * 0.90)
         case .captureWaiting:
-            return CGSize(width: w * 0.90, height: h * 0.90)
+            return CGSize(width: w, height: h * 0.90)
         case .shelf:
             return IslandShelfSettings.size(for: presentation.shelfTab)
         }
@@ -747,15 +745,14 @@ struct TransferPopupView: View {
         )
         .contentShape(Rectangle())
         // Shell size, content and light ride one transaction per change of
-        // state; accepting and landing get their own springs (see
+        // state; landing gets a spring of its own (see
         // `stateAnimation`). Keyed on the state KIND so progress ticks never
         // restart it.
         .animation(stateAnimation, value: stateKind)
-        // Drag-over: the idle island opens up (and closes again) with a
-        // livelier spring. On the shelf nothing changes size, and the drop
-        // itself (targeting ends as the file lands) must not bounce.
+        // Drag-over: the idle island opens up (and closes again). On the shelf
+        // nothing changes size.
         .animation(reduceMotion ? .easeOut(duration: 0.2)
-                   : (presentation.isShelfOpen ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0.25)),
+                   : (presentation.isShelfOpen ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0)),
                    value: isTargeted)
         // Files ⇄ clipboard: the shell changes size and the content cross-fades.
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.22, bounce: 0), value: presentation.shelfTab)
@@ -839,13 +836,10 @@ struct TransferPopupView: View {
 
     static let windowPadding: CGFloat = 40
 
-    /// Timing of a state change. Product UI stays inside ~300 ms; a hair of
-    /// bounce keeps the shell physical without a visible wobble.
-    static let stateSpring: Animation = .spring(duration: 0.3, bounce: 0.12)
-    /// The phone (or the user) accepted: the island opens with a little give.
-    static let acceptSpring: Animation = .spring(duration: 0.42, bounce: 0.22)
-    /// The result settles into the smaller island: calmer and a touch longer.
-    static let landSpring: Animation = .spring(duration: 0.38, bounce: 0.1)
+    /// Timing of a state change, without a bounce: nothing on the island jumps.
+    static let stateSpring: Animation = .spring(duration: 0.3, bounce: 0)
+    /// The result: the disc fills the ring a touch more slowly.
+    static let landSpring: Animation = .spring(duration: 0.38, bounce: 0)
     /// Progress 1.0 → result: long enough for the ring to close (0.25 s).
     /// The service delays the chime by the same amount.
     static let landingHold: Duration = .milliseconds(260)
@@ -855,7 +849,6 @@ struct TransferPopupView: View {
     private var stateAnimation: Animation {
         if reduceMotion { return .easeOut(duration: 0.2) }
         switch state {
-        case .transferring: return Self.acceptSpring   // from waiting, or from incoming
         case .complete:     return Self.landSpring
         default:            return Self.stateSpring
         }
@@ -872,8 +865,7 @@ struct TransferPopupView: View {
     /// left both sides frozen mid-flight when states changed in quick
     /// succession (offer → transfer), so the asymmetry lives in the values.
     /// The parts of a state do not stagger: the island changes state many
-    /// times a day, and one entrance per container is enough. The glyph's own
-    /// symbol effect is the only accent, landing with the swap.
+    /// times a day, and one entrance per container is enough.
     static let stateTransition: AnyTransition = .asymmetric(
         insertion: .opacity.combined(with: .blurTransition(radius: 8)),
         removal: .opacity
@@ -926,12 +918,8 @@ struct TransferPopupView: View {
     private func idleView(connected: Bool) -> some View {
         if connected {
             islandRow {
-                Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "arrow.down.doc")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .symbolEffect(.pulse, options: .repeating, isActive: !isTargeted)
-                    .symbolEffect(.bounce, value: isTargeted)
+                SwapSymbol(name: isTargeted ? "tray.and.arrow.down.fill" : "arrow.down.doc", size: 30,
+                           color: isTargeted ? .accentColor : .secondary, pulses: !isTargeted)
             } texts: {
                 Text(isTargeted ? String(localized: "Release to send") : L10n.dropFileHere)
                     .font(.ab(.title3, weight: .semibold))
@@ -961,7 +949,7 @@ struct TransferPopupView: View {
 
     private func incomingView(name: String, size: Int64) -> some View {
         islandRow {
-            glyph("arrow.down.doc.fill").symbolEffect(.bounce, value: name)
+            glyph("arrow.down.doc.fill")
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 caption(String(localized: "Incoming file"))
@@ -997,7 +985,7 @@ struct TransferPopupView: View {
         insertion: .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing))
             .animation(.easeOut(duration: 0.18).delay(0.08)),
         removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .trailing))
-            .animation(.easeIn(duration: 0.10))
+            .animation(.easeOut(duration: 0.08))
     )
 
     private var slot: AnyTransition { reduceMotion ? .opacity : Self.slotTransition }
@@ -1096,7 +1084,7 @@ struct TransferPopupView: View {
 
     private func rejectedView(name: String) -> some View {
         islandRow {
-            glyph("xmark.circle.fill").symbolEffect(.bounce, value: name)
+            glyph("xmark.circle.fill")
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Transfer rejected")
@@ -1111,7 +1099,7 @@ struct TransferPopupView: View {
 
     private func failedView(name: String) -> some View {
         islandRow {
-            glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: name)
+            glyph("exclamationmark.triangle.fill")
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Transfer failed")
@@ -1128,7 +1116,7 @@ struct TransferPopupView: View {
     /// headphones. One click confirms — nothing moves until then.
     private func headphonePromptView() -> some View {
         islandRow {
-            glyph("headphones").symbolEffect(.bounce)
+            glyph("headphones")
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 caption(String(localized: "Headphones"))
@@ -1228,7 +1216,7 @@ struct TransferPopupView: View {
     private func clipboardReceivedView(preview: String, url: URL?) -> some View {
         let isLink = url != nil
         return islandRow {
-            glyph(isLink ? "link" : "doc.on.clipboard.fill").symbolEffect(.bounce, value: preview)
+            SwapSymbol(name: isLink ? "link" : "doc.on.clipboard.fill", size: 28)
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 caption(isLink ? L10n.clipboardReceivedLinkTitle : L10n.clipboardReceivedTitle)
@@ -1260,7 +1248,7 @@ struct TransferPopupView: View {
 
     private func noticeView(_ title: String, _ message: String) -> some View {
         islandRow {
-            glyph("exclamationmark.triangle.fill").symbolEffect(.bounce, value: message)
+            glyph("exclamationmark.triangle.fill")
         } texts: {
             VStack(alignment: .leading, spacing: 3) {
                 headline(title)
@@ -1326,7 +1314,7 @@ struct IslandIconButton: View {
         // call screen: a glass tint is too faint to tell green from red.
         .background {
             if let tint { Circle().fill(tint.gradient) }
-            else if selected { Circle().fill(Color.accentColor.opacity(0.24)) }
+            else { Circle().fill(Color.accentColor.opacity(selected ? 0.24 : 0)) }
         }
         .glassEffect(
             tint != nil || selected ? .identity
@@ -1411,13 +1399,7 @@ private struct TransferRing: View {
             Circle().fill(Color.white)
                 .scaleEffect(done || reduceMotion ? 1 : 0.55)
                 .opacity(done ? 1 : 0)
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(done ? Color.black : Color.primary)
-                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp.byLayer))
-                .symbolEffect(.pulse, options: .repeating, isActive: phase == .waiting && !reduceMotion)
-                // Fires because the view persists and `done` changes.
-                .symbolEffect(.bounce.up, options: .nonRepeating, value: reduceMotion ? false : done)
+            SwapSymbol(name: symbol, size: 15, weight: .bold, color: done ? .black : .primary, pulses: phase == .waiting)
         }
         .frame(width: 36, height: 36)
         // The % text and the caption carry the meaning.
@@ -1696,10 +1678,10 @@ final class TransferPopup {
         )
         let hostingView = NSHostingView(rootView: view)
         // AppKit drag destination around the SwiftUI island (see IslandDropView).
-        let dropView = IslandDropView(presentation: presentation) { [weak self, weak fileTransferService, weak connectionService] urls in
+        let dropView = IslandDropView(presentation: presentation) { [weak self, weak fileTransferService, weak connectionService] urls, point in
             // With the shelf on, a drop lands on the shelf; sending is its button.
             if IslandShelfSettings.isEnabled {
-                ShelfStore.shared.add(urls)
+                ShelfStore.shared.add(urls, droppedOn: .shelf, at: point)
                 self?.showShelf(on: nil, tab: .files)
                 return
             }

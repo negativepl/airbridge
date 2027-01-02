@@ -41,11 +41,32 @@ final class ShelfItem: Identifiable {
     let id = UUID()
     let url: URL
     let size: Int64
-    var thumbnail: NSImage?
+    var thumbnail: NSImage? {
+        didSet { dust = nil }
+    }
+    /// Set when it was dropped here by hand.
+    let arrival: ShelfArrival?
+    /// Grows with every file, whatever leaves in between.
+    let serial: Int
+    private static var lastSerial = 0
+    @ObservationIgnored private var dust: [Color]?
 
-    init(url: URL, size: Int64) {
+    init(url: URL, size: Int64, arrival: ShelfArrival? = nil) {
         self.url = url
         self.size = size
+        self.arrival = arrival
+        Self.lastSerial += 1
+        serial = Self.lastSerial
+    }
+
+    var picture: NSImage { thumbnail ?? NSWorkspace.shared.icon(forFile: url.path) }
+
+    /// The picture's colours, worked out once, when it falls apart.
+    var dustColors: [Color] {
+        if let dust { return dust }
+        let colors = ShelfDust.colors(of: picture)
+        dust = colors
+        return colors
     }
 }
 
@@ -56,27 +77,52 @@ final class ShelfItem: Identifiable {
 final class ShelfStore {
     static let shared = ShelfStore()
     private(set) var items: [ShelfItem] = []
+    /// Made while the files were still being dragged, so that a dropped one
+    /// lands as its picture and does not change on the way.
+    @ObservationIgnored private var prepared: [URL: NSImage] = [:]
+
+    /// A drag with these files is over the shelf or the basket.
+    func prepare(_ urls: [URL]) {
+        prepared = prepared.filter { urls.contains($0.key) }
+        for url in urls.prefix(12) where prepared[url] == nil {
+            Task { @MainActor in
+                if let picture = await Self.thumbnail(of: url) { prepared[url] = picture }
+            }
+        }
+    }
+
+    func isPrepared(_ url: URL) -> Bool { prepared[url] != nil }
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
 
-    /// Adds regular files; folders and duplicates are skipped.
-    func add(_ urls: [URL]) {
+    /// Adds regular files; folders and duplicates are skipped. Dropped by hand,
+    /// they set off from where they were let go.
+    func add(_ urls: [URL], droppedOn surface: ShelfArrival.Surface? = nil, at point: CGPoint = .zero) {
+        var added: [ShelfItem] = []
         for url in urls {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values?.isRegularFile == true else { continue }
             let standard = url.standardizedFileURL
-            guard !items.contains(where: { $0.url.standardizedFileURL == standard }) else { continue }
-            let item = ShelfItem(url: url, size: Int64(values?.fileSize ?? 0))
-            items.append(item)
-            loadThumbnail(for: item)
+            guard !(items + added).contains(where: { $0.url.standardizedFileURL == standard }) else { continue }
+            let arrival = surface.map { ShelfArrival(surface: $0, point: point, order: added.count, date: .now) }
+            let item = ShelfItem(url: url, size: Int64(values?.fileSize ?? 0), arrival: arrival)
+            item.thumbnail = prepared[url]
+            added.append(item)
         }
+        prepared.removeAll()
+        guard !added.isEmpty else { return }
+        withAnimation(Self.reduceMotion ? .easeOut(duration: 0.15) : ShelfMotion.makeRoom) { items += added }
+        for item in added where item.thumbnail == nil { loadThumbnail(for: item) }
     }
 
-    func remove(_ item: ShelfItem) {
-        items.removeAll { $0.id == item.id }
+    func remove(_ item: ShelfItem) { leave { $0.id == item.id } }
+    func clear() { leave { _ in true } }
+
+    private func leave(_ leaves: (ShelfItem) -> Bool) {
+        withAnimation(Self.reduceMotion ? .easeOut(duration: 0.15) : ShelfMotion.closeGap) { items.removeAll(where: leaves) }
     }
 
-    func clear() { items.removeAll() }
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Sends everything as one batch (a single question on the phone) and
     /// empties the shelf.
@@ -87,17 +133,25 @@ final class ShelfStore {
     }
 
     private func loadThumbnail(for item: ShelfItem) {
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        Task { @MainActor in
+            guard let picture = await Self.thumbnail(of: item.url) else { return }
+            // Not in mid-flight: the icon lands first, then gives way.
+            if let arrival = item.arrival {
+                let landed = 0.5 + ShelfMotion.stagger(arrival.order)
+                try? await Task.sleep(for: .seconds(max(0, landed - Date.now.timeIntervalSince(arrival.date))))
+            }
+            item.thumbnail = picture
+        }
+    }
+
+    private static func thumbnail(of url: URL) async -> NSImage? {
         let request = QLThumbnailGenerator.Request(
-            fileAt: item.url,
+            fileAt: url,
             size: CGSize(width: 56, height: 56),
-            scale: scale,
+            scale: NSScreen.main?.backingScaleFactor ?? 2,
             representationTypes: .all
         )
-        Task { @MainActor in
-            guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
-            item.thumbnail = representation.nsImage
-        }
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
     }
 }
 
@@ -110,6 +164,7 @@ struct IslandShelfView: View {
     let isTargeted: Bool
     let onSend: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position = ScrollPosition(edge: .leading)
 
     /// One grid for the whole shelf: 16 pt from the glass edge on every side
     /// (the pill pads 12, this 4), 10 pt between the three rows, and the
@@ -122,88 +177,83 @@ struct IslandShelfView: View {
     static let headerHeight: CGFloat = 30
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            switch tab {
-            case .files:
-                VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                    ShelfToolbar(tab: .files) {
-                        // Shown only while something stops sending.
-                        if !isConnected {
-                            Image(systemName: "iphone.slash")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: Self.headerHeight, height: Self.headerHeight)
-                                .help(L10n.noDeviceConnected)
-                                .accessibilityLabel(L10n.noDeviceConnected)
-                        }
-                        IslandIconButton(systemName: "trash", label: L10n.shelfClear, size: Self.headerHeight) {
-                            store.clear()
-                        }
-                        .disabled(store.items.isEmpty)
-                        .opacity(store.items.isEmpty ? 0.4 : 1)
-                        IslandIconButton(systemName: "paperplane.fill", label: L10n.shelfSend, size: Self.headerHeight,
-                                         prominent: canSend, action: onSend)
-                            .disabled(!canSend)
-                            .opacity(canSend ? 1 : 0.4)
-                    }
-                    files
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            // Outside the switch: the buttons stay put while the panel under
+            // them changes.
+            ShelfToolbar(tab: tab, store: store, history: ClipboardHistory.shared, isConnected: isConnected, onSend: onSend)
+            ZStack(alignment: .topLeading) {
+                switch tab {
+                case .files:
+                    files.transition(tabTransition)
+                case .clipboard:
+                    IslandClipboardList(history: ClipboardHistory.shared).transition(tabTransition)
                 }
-                .transition(tabTransition)
-            case .clipboard:
-                IslandClipboardColumn(history: ClipboardHistory.shared)
-                    .transition(tabTransition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(Self.inset)
     }
 
-    /// Files ⇄ clipboard: the leaving side blurs out as the other blurs in
-    /// (plain cross-fade with Reduce Motion).
-    /// A new file (or the empty state) comes in: out of a soft blur, from
-    /// a hair smaller.
+    /// The empty state comes in: out of a soft blur, from a hair smaller.
     static let settle: AnyTransition = .opacity
         .combined(with: .scale(scale: 0.94))
         .combined(with: .blurTransition(radius: 6))
 
+    /// Files ⇄ clipboard: the leaving side blurs out as the other blurs in
+    /// (plain cross-fade with Reduce Motion).
     private var tabTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .blurTransition(radius: 8))
     }
-
-    private var canSend: Bool { !store.items.isEmpty && isConnected }
 
     private var files: some View {
         ZStack {
             if store.items.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "tray")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-                        .contentTransition(.symbolEffect(.replace))
+                    SwapSymbol(name: isTargeted ? "tray.and.arrow.down.fill" : "tray", size: 24,
+                               color: isTargeted ? .accentColor : .secondary)
+                        // The two differ in height; the words under them stay.
+                        .frame(height: 30)
                     Text(isTargeted ? L10n.shelfReleaseToAdd : L10n.shelfEmpty)
                         .font(.ab(.subheadline, weight: .medium))
                         .foregroundStyle(.secondary)
                         .contentTransition(.opacity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(Self.settle)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(store.items) { item in
-                            ShelfTile(item: item, size: Self.thumbnail) { store.remove(item) }
-                                .transition(.asymmetric(insertion: Self.settle, removal: .opacity))
-                        }
+                .transition(.asymmetric(
+                    // After the last file's dust; gone at once under a new one.
+                    insertion: Self.settle.animation(.easeOut(duration: 0.25).delay(reduceMotion ? 0 : 0.3)),
+                    removal: .opacity.animation(.easeOut(duration: 0.12))
+                ))
+            }
+            // Always there, so the first file lands and the last one falls
+            // apart like any other.
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(store.items) { item in
+                        ShelfTile(item: item, size: Self.thumbnail) { store.remove(item) }
+                            // Each over the next, which slides in under the dust
+                            // of the one before; one in flight is over them all.
+                            .zIndex(item.arrival?.isFresh(on: .shelf) == true ? 1 : -Double(item.serial))
+                            .transition(.asymmetric(insertion: item.arrival == nil || reduceMotion ? .opacity : .identity,
+                                                    removal: reduceMotion ? .opacity
+                                                        : .shelfDissolve(item, size: Self.thumbnail, cornerRadius: ShelfTile.radius)))
                     }
-                    // Room for the remove badges, which stick out of the
-                    // thumbnails' top-right corners; none on the leading side,
-                    // so the first thumbnail lines up with the title.
-                    .padding(.top, 7)
-                    .padding(.trailing, 7)
                 }
-                .scrollIndicators(.never)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .transition(.opacity)
+                // Room for the remove badges, which stick out of the
+                // thumbnails' top-right corners; none on the leading side,
+                // so the first thumbnail lines up with the title.
+                .padding(.top, 7)
+                .padding(.trailing, 7)
+            }
+            .scrollIndicators(.never)
+            // A file in flight and the dust cross its edges; the pill clips.
+            .scrollClipDisabled()
+            .scrollPosition($position)
+            .allowsHitTesting(!store.items.isEmpty)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onChange(of: store.items.count) { old, new in
+                // A file past the last visible one: the row moves to show it.
+                if new > old { withAnimation(reduceMotion ? nil : ShelfMotion.makeRoom) { position.scrollTo(edge: .trailing) } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -216,9 +266,9 @@ struct IslandShelfView: View {
                 // far from the names below as from the buttons under it.
                 .padding(EdgeInsets(top: -1, leading: -8, bottom: -4, trailing: -8))
                 .opacity(isTargeted && !store.items.isEmpty ? 1 : 0)
+                // Gone the moment the file is let go.
+                .animation(isTargeted ? .easeOut(duration: 0.15) : nil, value: isTargeted)
         }
-        // A dropped file settles in: no overshoot, so nothing jumps.
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.26, bounce: 0), value: store.items.map(\.id))
     }
 }
 
@@ -253,10 +303,17 @@ struct ShelfCapsuleButton: View {
 
 /// The shelf's one row of controls, round glass buttons only: close and
 /// the two halves (files, clipboard; the one showing is tinted) on the
-/// leading side, the half's own actions on the trailing one.
-struct ShelfToolbar<Actions: View>: View {
+/// leading side, the half's own actions on the trailing one. One row for both
+/// halves: what they share does not go away and come back.
+struct ShelfToolbar: View {
     let tab: ShelfTab
-    @ViewBuilder let actions: Actions
+    let store: ShelfStore
+    let history: ClipboardHistory
+    let isConnected: Bool
+    let onSend: () -> Void
+
+    private var canSend: Bool { !store.items.isEmpty && isConnected }
+    private var canClear: Bool { tab == .files ? !store.items.isEmpty : !history.entries.isEmpty }
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -270,9 +327,40 @@ struct ShelfToolbar<Actions: View>: View {
                 tabButton(.clipboard, systemImage: "list.clipboard", label: L10n.clipboardHistoryTitle)
             }
             Spacer(minLength: 8)
-            actions
+            // Shown only while something stops sending.
+            if tab == .files, !isConnected {
+                Image(systemName: "iphone.slash")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: IslandShelfView.headerHeight, height: IslandShelfView.headerHeight)
+                    .help(L10n.noDeviceConnected)
+                    .accessibilityLabel(L10n.noDeviceConnected)
+                    .transition(.opacity)
+            }
+            // The same button for both; it moves over for Send.
+            IslandIconButton(systemName: "trash", label: L10n.shelfClear, size: IslandShelfView.headerHeight) {
+                switch tab {
+                case .files: store.clear()
+                case .clipboard: withAnimation(.easeOut(duration: 0.15)) { history.clear() }
+                }
+            }
+            .disabled(!canClear)
+            .animation(.easeOut(duration: 0.15)) { $0.opacity(canClear ? 1 : 0.4) }
+            if tab == .files {
+                IslandIconButton(systemName: "paperplane.fill", label: L10n.shelfSend, size: IslandShelfView.headerHeight,
+                                 prominent: canSend, action: onSend)
+                    .disabled(!canSend)
+                    .animation(.easeOut(duration: 0.15)) { $0.opacity(canSend ? 1 : 0.4) }
+                    // Out of the way before the trash moves in, back once it has left.
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.08))))
+            }
         }
         .frame(height: IslandShelfView.headerHeight)
+        // Files come and go with an animation of their own; the glass of these
+        // buttons must not be drawn into it.
+        .animation(nil, value: store.items.count)
+        .animation(nil, value: history.entries.count)
     }
 
     private func tabButton(_ target: ShelfTab, systemImage: String, label: String) -> some View {
@@ -283,22 +371,38 @@ struct ShelfToolbar<Actions: View>: View {
     }
 }
 
-private struct ShelfTile: View {
+struct ShelfTileName: View {
+    let item: ShelfItem
+    let width: CGFloat
+
+    var body: some View {
+        Text(item.url.lastPathComponent)
+            .font(.ab(.caption, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(width: width)
+    }
+}
+
+struct ShelfTile: View {
     let item: ShelfItem
     let size: CGFloat
     let onRemove: () -> Void
+    static let radius: CGFloat = 8
+    static let nameSpacing: CGFloat = 4
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Self.nameSpacing) {
             // Square tiles: a wide screenshot fitted into the square left the
             // picture floating, away from its name and its remove badge.
-            Image(nsImage: item.thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path))
+            Image(nsImage: item.picture)
                 .resizable()
                 .scaledToFill()
                 .frame(width: size, height: size)
-                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                .clipShape(.rect(cornerRadius: Self.radius, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
                 }
                 .overlay(alignment: .topTrailing) {
@@ -314,12 +418,8 @@ private struct ShelfTile: View {
                     .help(L10n.remove)
                     .accessibilityLabel(L10n.remove)
                 }
-            Text(item.url.lastPathComponent)
-                .font(.ab(.caption, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: size)
+                .landing(item, on: .shelf)
+            ShelfTileName(item: item, width: size)
         }
         .help(item.url.lastPathComponent)
     }
