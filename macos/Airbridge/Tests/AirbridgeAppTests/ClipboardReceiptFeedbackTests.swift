@@ -155,6 +155,66 @@ final class ClipboardReceiptFeedbackTests: XCTestCase {
         XCTAssertEqual(service.lastSyncedText, "cicha synchronizacja")
     }
 
+    // MARK: - Links that only come to the island
+
+    private func holdLinksOnIsland() {
+        let before = UserDefaults.standard.string(forKey: BrowserPicker.preferenceKey)
+        UserDefaults.standard.set(BrowserPicker.islandOnly, forKey: BrowserPicker.preferenceKey)
+        addTeardownBlock { @MainActor in
+            UserDefaults.standard.set(before, forKey: BrowserPicker.preferenceKey)
+            ClipboardHistory.shared.clear()
+        }
+        ClipboardHistory.shared.clear()
+    }
+
+    func testLinkWaitsOnTheIslandAndLeavesThePasteboardAlone() {
+        holdLinksOnIsland()
+        let pasteboard = MockPasteboard()
+        let changes = pasteboard.changeCount
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: pasteboard))
+        service.handleMessage(
+            .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com/x\n", open: true)
+        )
+        XCTAssertEqual(service.incomingURL, URL(string: "https://example.com/x"))
+        XCTAssertEqual(pasteboard.changeCount, changes)
+        XCTAssertEqual(ClipboardHistory.shared.entries.map(\.payload), [.text("https://example.com/x")])
+        XCTAssertNil(ClipboardHistory.shared.currentID, "the link is not on the pasteboard")
+    }
+
+    /// The island is the only place such a link shows up at all.
+    func testLinkComesToTheIslandEvenWithReceiptsOff() {
+        holdLinksOnIsland()
+        UserDefaults.standard.set(false, forKey: "clipboardReceipt")
+        defer { UserDefaults.standard.removeObject(forKey: "clipboardReceipt") }
+        let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
+        service.handleMessage(
+            .clipboardUpdate(sourceId: "phone", contentType: .plainText, data: "https://example.com", open: true)
+        )
+        XCTAssertEqual(service.incomingURL, URL(string: "https://example.com"))
+    }
+
+    func testLinksOpenByThemselvesUnlessHeldOnTheIsland() {
+        holdLinksOnIsland()
+        XCTAssertFalse(BrowserPicker.opensLinksByItself)
+        XCTAssertFalse(MacSystemInfo.collect().opensLinks, "the phone is told")
+        for choice in [BrowserPicker.inUse, BrowserPicker.systemDefault, "com.apple.Safari", nil] {
+            UserDefaults.standard.set(choice, forKey: BrowserPicker.preferenceKey)
+            XCTAssertTrue(BrowserPicker.opensLinksByItself)
+        }
+    }
+
+    func testHistoryCheckmarkStaysWithThePasteboard() {
+        let history = ClipboardHistory()
+        history.record(.text("on the pasteboard"), origin: .mac)
+        let current = history.currentID
+        history.record(.text("https://example.com"), origin: .phone, onPasteboard: false)
+        XCTAssertEqual(history.currentID, current)
+        XCTAssertEqual(history.entries.count, 2)
+        // The same text already on the pasteboard keeps its checkmark when it moves up.
+        history.record(.text("on the pasteboard"), origin: .phone, onPasteboard: false)
+        XCTAssertEqual(history.currentID, history.entries.first?.id)
+    }
+
     func testDismissClearsReceiptState() {
         let service = ClipboardService(clipboardMonitor: ClipboardMonitor(pasteboard: MockPasteboard()))
         service.handleMessage(

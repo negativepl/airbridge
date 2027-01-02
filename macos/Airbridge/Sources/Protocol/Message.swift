@@ -446,6 +446,9 @@ public struct MacInfo: Codable, Equatable, Sendable {
     /// Mac's own app version (e.g. "2.8.0-beta"). Optional so older Macs that
     /// don't send it decode fine — used only for the version-parity hint.
     public let appVersion: String?
+    /// False when a link shared to this Mac only comes to the island, so the
+    /// phone does not say it is opening it. A Mac that does not say opens them.
+    public let opensLinks: Bool
 
     private enum CodingKeys: String, CodingKey {
         case name, model, chip
@@ -462,9 +465,10 @@ public struct MacInfo: Codable, Equatable, Sendable {
         case onACPower          = "on_ac_power"
         case uptimeSeconds      = "uptime_seconds"
         case appVersion         = "app_version"
+        case opensLinks         = "opens_links"
     }
 
-    public init(name: String, model: String, chip: String, osVersion: String, cpuCores: Int, cpuLoadPercent: Int, totalRamBytes: Int64, usedRamBytes: Int64, totalStorageBytes: Int64, freeStorageBytes: Int64, batteryPercent: Int, batteryCharging: Bool, chargeTimeRemainingMs: Int64 = -1, onACPower: Bool, uptimeSeconds: Int64, appVersion: String? = nil) {
+    public init(name: String, model: String, chip: String, osVersion: String, cpuCores: Int, cpuLoadPercent: Int, totalRamBytes: Int64, usedRamBytes: Int64, totalStorageBytes: Int64, freeStorageBytes: Int64, batteryPercent: Int, batteryCharging: Bool, chargeTimeRemainingMs: Int64 = -1, onACPower: Bool, uptimeSeconds: Int64, appVersion: String? = nil, opensLinks: Bool = true) {
         self.name = name; self.model = model; self.chip = chip; self.osVersion = osVersion
         self.cpuCores = cpuCores; self.cpuLoadPercent = cpuLoadPercent
         self.totalRamBytes = totalRamBytes; self.usedRamBytes = usedRamBytes
@@ -473,6 +477,7 @@ public struct MacInfo: Codable, Equatable, Sendable {
         self.chargeTimeRemainingMs = chargeTimeRemainingMs
         self.onACPower = onACPower; self.uptimeSeconds = uptimeSeconds
         self.appVersion = appVersion
+        self.opensLinks = opensLinks
     }
 
     /// Tolerant decoding mirroring the Android decoder (Message.kt), which
@@ -496,6 +501,7 @@ public struct MacInfo: Codable, Equatable, Sendable {
         onACPower = try c.decodeIfPresent(Bool.self, forKey: .onACPower) ?? false
         uptimeSeconds = try c.decodeIfPresent(Int64.self, forKey: .uptimeSeconds) ?? 0
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion)
+        opensLinks = try c.decodeIfPresent(Bool.self, forKey: .opensLinks) ?? true
     }
 }
 

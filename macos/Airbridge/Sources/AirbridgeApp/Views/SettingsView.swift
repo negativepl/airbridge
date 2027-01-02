@@ -226,7 +226,10 @@ struct SettingsView: View {
                     }
                     .tag(browser.id)
                 }
+                Divider()
+                Text(L10n.linkBrowserIslandOnly).tag(BrowserPicker.islandOnly)
             }
+            .onChange(of: linkBrowser) { connectionService.sendMacInfo() }
             Toggle("Show in Dock", isOn: Binding(
                 get: { showInDock },
                 set: { newValue in

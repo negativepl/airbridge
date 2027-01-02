@@ -2,7 +2,9 @@ import AppKit
 
 /// Picks the browser a link from the phone opens in. The choice is a setting
 /// (`preferenceKey`): the browser in use (the default), the system default, or
-/// one specific browser. "In use" means, in order:
+/// one specific browser. With `islandOnly` nothing opens by itself: the link
+/// waits on the island, and its Open button uses the browser in use.
+/// "In use" means, in order:
 /// 1. a browser that is the frontmost app;
 /// 2. the browser that was frontmost most recently (tracked since launch);
 /// 3. any running browser;
@@ -12,10 +14,16 @@ import AppKit
 final class BrowserPicker {
     static let shared = BrowserPicker()
 
-    /// UserDefaults key: `inUse`, `systemDefault`, or a browser's bundle id.
-    static let preferenceKey = "linkBrowser"
+    /// UserDefaults key: `inUse`, `systemDefault`, `islandOnly`, or a browser's bundle id.
+    nonisolated static let preferenceKey = "linkBrowser"
     static let inUse = "inUse"
     static let systemDefault = "systemDefault"
+    nonisolated static let islandOnly = "islandOnly"
+
+    /// Whether a link from the phone opens by itself when it arrives.
+    nonisolated static var opensLinksByItself: Bool {
+        UserDefaults.standard.string(forKey: preferenceKey) != islandOnly
+    }
 
     struct Browser: Identifiable {
         let id: String      // bundle id
@@ -70,7 +78,7 @@ final class BrowserPicker {
     private func chooseBrowserURL() -> URL? {
         let choice = UserDefaults.standard.string(forKey: Self.preferenceKey) ?? Self.inUse
         switch choice {
-        case Self.inUse:
+        case Self.inUse, Self.islandOnly:
             return browserInUse()?.bundleURL
         case Self.systemDefault:
             return nil

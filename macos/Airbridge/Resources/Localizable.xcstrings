@@ -6918,6 +6918,59 @@
         }
       }
     },
+    "Don’t open, show on the island" : {
+      "comment" : "Settings, General, link picker option: nothing opens by itself, the link waits on the island",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neotevírat, zobrazit v ostrůvku"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht öffnen, auf der Insel anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No abrir, mostrar en la isla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas ouvrir, afficher sur l’île"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non aprire, mostra nell’isola"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie otwieraj, pokaż na wyspie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não abrir, mostrar na ilha"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не відкривати, показувати на острові"
+          }
+        }
+      }
+    },
     "Delete" : {
       "comment" : "Files and Gallery, confirming button of the alert; Messages, removes a reply that did not go out",
       "localizations" : {

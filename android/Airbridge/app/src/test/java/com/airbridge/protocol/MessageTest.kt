@@ -436,6 +436,16 @@ class MessageTest {
         assertEquals(-1L, decoded.info.chargeTimeRemainingMs)
     }
 
+    /** The share sheet goes by this; a Mac that does not say opens links. */
+    @Test fun macInfoResponseSaysWhetherLinksOpen() {
+        fun opensLinks(field: String) = (Message.fromJson(
+            """{"type":"mac_info_response","info":{"name":"MBP","model":"MacBook Pro","chip":"Apple M3 Pro","os_version":"macOS 26.0","cpu_cores":12,"total_ram_bytes":1,"used_ram_bytes":1,"total_storage_bytes":1,"free_storage_bytes":1,"battery_percent":80$field}}"""
+        ) as Message.MacInfoResponse).info.opensLinks
+        assertEquals(false, opensLinks(""","opens_links":false"""))
+        assertEquals(true, opensLinks(""","opens_links":true"""))
+        assertEquals(true, opensLinks(""))
+    }
+
     @Test fun macInfoResponseLegacyWithoutAppVersionDefaultsToEmpty() {
         val legacy = """{"type":"mac_info_response","info":{"name":"MBP","model":"MacBook Pro","chip":"Apple M3 Pro","os_version":"macOS 26.0","cpu_cores":12,"total_ram_bytes":1,"used_ram_bytes":1,"total_storage_bytes":1,"free_storage_bytes":1,"battery_percent":80}}"""
         val decoded = Message.fromJson(legacy) as Message.MacInfoResponse

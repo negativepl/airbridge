@@ -32,7 +32,8 @@ enum MacSystemInfo {
             chargeTimeRemainingMs: battery.timeToFullMin > 0 ? Int64(battery.timeToFullMin) * 60_000 : -1,
             onACPower: battery.ac,
             uptimeSeconds: Int64(pi.systemUptime),
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            opensLinks: BrowserPicker.opensLinksByItself
         )
     }
 

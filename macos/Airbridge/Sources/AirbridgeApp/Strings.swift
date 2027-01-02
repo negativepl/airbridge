@@ -63,6 +63,7 @@ enum L10n {
     static var linkBrowserSetting: String { String(localized: "Open links from phone in") }
     static var linkBrowserInUse: String { String(localized: "Browser in use") }
     static var linkBrowserSystemDefault: String { String(localized: "Default browser") }
+    static var linkBrowserIslandOnly: String { String(localized: "Don’t open, show on the island") }
     static var callIncoming: String { String(localized: "Incoming call") }
     static var callUnknownCaller: String { String(localized: "Unknown caller") }
     static var callAnswer: String { String(localized: "Answer") }

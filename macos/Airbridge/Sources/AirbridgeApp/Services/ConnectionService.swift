@@ -230,6 +230,7 @@ final class ConnectionService {
     // MARK: - Message Handlers
 
     private var clipboardHandler: MessageHandler?
+    @ObservationIgnored private var macInfoTask: Task<Void, Never>?
     private var fileTransferHandler: MessageHandler?
     private var galleryHandler: MessageHandler?
     private var smsHandler: MessageHandler?
@@ -456,6 +457,20 @@ final class ConnectionService {
     func sendTo(_ message: Message, connectionId: String) async throws {
         guard !DemoMode.isEnabled else { return }
         try await server.sendTo(message, connectionId: connectionId)
+    }
+
+    /// Tells the phones about a setting of this Mac they go by (what happens to
+    /// a shared link), without waiting for them to ask.
+    func sendMacInfo() {
+        macInfoTask?.cancel()
+        let phones = connectedDevices.map(\.connectionId)
+        guard !phones.isEmpty, !DemoMode.isEnabled else { return }
+        macInfoTask = Task.detached(priority: .utility) { [server] in
+            let info = MacSystemInfo.collect()
+            for phone in phones where !Task.isCancelled {
+                try? await server.sendTo(.macInfoResponse(info: info), connectionId: phone)
+            }
+        }
     }
 
     /// Poproś telefon o świeże DeviceInfo (np. cyklicznie, dla stanu ładowania na żywo).

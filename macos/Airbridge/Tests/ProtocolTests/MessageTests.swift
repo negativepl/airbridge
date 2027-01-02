@@ -737,6 +737,23 @@ final class MessageTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Message.self, from: data), msg)
     }
 
+    /// The phone words its share sheet by this; a Mac that does not say opens links.
+    func testMacInfoSaysWhetherLinksOpen() throws {
+        let info = MacInfo(name: "MBP", model: "MacBook Pro", chip: "Apple M3 Pro",
+                           osVersion: "macOS 26.0", cpuCores: 12, cpuLoadPercent: 37,
+                           totalRamBytes: 1, usedRamBytes: 1, totalStorageBytes: 1, freeStorageBytes: 1,
+                           batteryPercent: 80, batteryCharging: true, onACPower: true,
+                           uptimeSeconds: 3600, opensLinks: false)
+        var fields = try XCTUnwrap(encode(.macInfoResponse(info: info))["info"] as? [String: Any])
+        XCTAssertEqual(fields["opens_links"] as? Bool, false)
+        func decoded() throws -> MacInfo {
+            try JSONDecoder().decode(MacInfo.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        XCTAssertFalse(try decoded().opensLinks)
+        fields["opens_links"] = nil
+        XCTAssertTrue(try decoded().opensLinks)
+    }
+
     func testMacWallpaperResponseUsesImageKey() throws {
         let msg = Message.macWallpaperResponse(imageBase64: "QkFTRTY0")
         let json = try encode(msg)

@@ -181,7 +181,11 @@ final class ClipboardService: MessageHandler {
         // ordinary clipboard sync, Open button included. No receipt: the page
         // coming to the front is the confirmation, and a popup would only cover it.
         if open, contentType == .plainText, let url = Self.detectURL(in: data) {
-            BrowserPicker.shared.open(url)
+            if BrowserPicker.opensLinksByItself {
+                BrowserPicker.shared.open(url)
+            } else {
+                holdOnIsland(url, text: data)
+            }
             return
         }
         handleIncomingClipboard(contentType: contentType, data: data)
@@ -214,6 +218,17 @@ final class ClipboardService: MessageHandler {
         guard Self.receiptEnabled else { return }
 
         showReceipt(preview: preview, url: url)
+    }
+
+    /// A link that is not to open by itself: the island shows it with its Open
+    /// button, whatever the receipt setting says, or it would vanish unseen.
+    /// The pasteboard is left alone; the history keeps the link for later.
+    private func holdOnIsland(_ url: URL, text: String) {
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ClipboardHistory.isEnabled {
+            ClipboardHistory.shared.record(.text(link), origin: .phone, onPasteboard: false)
+        }
+        showReceipt(preview: Self.previewText(for: link), url: url)
     }
 
     func showReceipt(preview: String, url: URL?) {

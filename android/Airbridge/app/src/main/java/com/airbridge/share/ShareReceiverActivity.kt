@@ -151,6 +151,7 @@ class ShareReceiverActivity : ComponentActivity() {
             AirbridgeTheme(themeMode = themeMode) {
                 val isConnected by AirbridgeService.isConnected.collectAsStateSafe(false)
                 val connectedDeviceName by AirbridgeService.connectedDeviceName.collectAsStateSafe(null)
+                val macInfo by AirbridgeService.macInfo.collectAsState()
 
                 // Auto-select the currently-connected device. Matching is by
                 // device name — if the user has multiple Macs with the same
@@ -194,7 +195,7 @@ class ShareReceiverActivity : ComponentActivity() {
                     bottomBar = {
                         ShareSheetBottomBar(
                             sendEnabled = selectedIsOnline,
-                            isLink = parsed.link != null,
+                            opensOnMac = parsed.link != null && macInfo?.opensLinks != false,
                             onCancel = { finish() },
                             onSend = {
                                 if (selectedIsOnline) send(parsed, selectedDevice.publicKeyFingerprint)
@@ -276,9 +277,11 @@ class ShareReceiverActivity : ComponentActivity() {
     private fun send(parsed: ParsedShare, fingerprint: String) {
         dispatchSend(parsed)
         MacShareShortcuts.reportUsed(this, fingerprint)
+        // A Mac set to keep links on its island does not open them: just "sending".
+        val opensOnMac = parsed.link != null && AirbridgeService.macInfo.value?.opensLinks != false
         Toast.makeText(
             this,
-            if (parsed.link != null) R.string.share_opening_on_mac else R.string.share_sending,
+            if (opensOnMac) R.string.share_opening_on_mac else R.string.share_sending,
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -327,7 +330,7 @@ class ShareReceiverActivity : ComponentActivity() {
 @Composable
 private fun ShareSheetBottomBar(
     sendEnabled: Boolean,
-    isLink: Boolean,
+    opensOnMac: Boolean,
     onCancel: () -> Unit,
     onSend: () -> Unit
 ) {
@@ -364,13 +367,13 @@ private fun ShareSheetBottomBar(
                     .height(52.dp)
             ) {
                 Icon(
-                    imageVector = if (isLink) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.FileUpload,
+                    imageVector = if (opensOnMac) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.FileUpload,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(if (isLink) R.string.share_open_on_mac else R.string.share_sheet_send),
+                    text = stringResource(if (opensOnMac) R.string.share_open_on_mac else R.string.share_sheet_send),
                     style = MaterialTheme.typography.labelLarge
                 )
             }

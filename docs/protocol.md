@@ -44,6 +44,9 @@ Sent when the clipboard contents change on either device.
 | `content_type` | string | MIME type of the clipboard data (`text/plain`, `text/html`, `image/png`) |
 | `data` | string | The clipboard content. Plain text as-is; binary data (images) as base64 |
 | `timestamp` | integer | Unix timestamp in milliseconds (added automatically on encode) |
+| `open` | boolean | Optional, phone → Mac. A shared link: the Mac opens it, or shows it on the island when set to, and leaves its clipboard alone |
+
+The Mac says which of the two it does in `opens_links`, a boolean in the `info` of `mac_info_response` (missing means it opens links). The phone asks for that message on connecting; the Mac also sends it unasked when the setting changes.
 
 ---
 

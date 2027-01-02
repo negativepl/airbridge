@@ -102,7 +102,9 @@ data class MacInfo(
     val chargeTimeRemainingMs: Long = -1,
     val onACPower: Boolean,
     val uptimeSeconds: Long,
-    val appVersion: String = ""
+    val appVersion: String = "",
+    /** False when a shared link only comes to the Mac's island instead of opening there. */
+    val opensLinks: Boolean = true,
 )
 
 enum class ContentType(val value: String) {
@@ -907,6 +909,7 @@ sealed class Message {
                 put("on_ac_power", info.onACPower)
                 put("uptime_seconds", info.uptimeSeconds)
                 put("app_version", info.appVersion)
+                put("opens_links", info.opensLinks)
             })
         }.toString()
     }
@@ -1453,7 +1456,8 @@ sealed class Message {
                         chargeTimeRemainingMs = o.optLong("charge_time_remaining_ms", -1),
                         onACPower = o.optBoolean("on_ac_power", false),
                         uptimeSeconds = o.optLong("uptime_seconds", 0),
-                        appVersion = o.optString("app_version", "")
+                        appVersion = o.optString("app_version", ""),
+                        opensLinks = o.optBoolean("opens_links", true)
                     ))
                 }
                 "mac_wallpaper_response" -> MacWallpaperResponse(obj.getString("image"))

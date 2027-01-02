@@ -50,7 +50,9 @@ final class ClipboardHistory {
 
     /// A new copy (or an arrival). The same content again moves the existing
     /// entry to the top instead of adding a second one; it keeps its origin.
-    func record(_ payload: Payload, origin: Origin, at date: Date = Date()) {
+    /// `onPasteboard` is false for a link that only came to the island: it is
+    /// kept here, but the checkmark stays with what is really on the pasteboard.
+    func record(_ payload: Payload, origin: Origin, at date: Date = Date(), onPasteboard: Bool = true) {
         if let index = entries.firstIndex(where: { $0.payload == payload }) {
             // Same content: it leaves its place and comes in again at the top
             // (a new identity, so the list fades it out and slides it in
@@ -62,14 +64,14 @@ final class ClipboardHistory {
             }
             let entry = Entry(payload: old.payload, origin: old.origin, date: date, image: old.image)
             entries.insert(entry, at: 0)
-            currentID = entry.id
+            if onPasteboard || currentID == old.id { currentID = entry.id }
             return
         }
         let image: NSImage? = if case .image(let data) = payload { NSImage(data: data) } else { nil }
         let entry = Entry(payload: payload, origin: origin, date: date, image: image)
         entries.insert(entry, at: 0)
         if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
-        currentID = entry.id
+        if onPasteboard { currentID = entry.id }
     }
 
     /// A row clicked: back on the pasteboard, back at the top.
