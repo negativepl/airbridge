@@ -13,8 +13,8 @@ android {
         applicationId = "com.airbridge"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30701
-        versionName = "3.7.1"
+        versionCode = 30800
+        versionName = "3.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Demo mode (fake Mac, in-memory data for README screenshots) exists
         // only in the "demo" build type below.

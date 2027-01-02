@@ -60,6 +60,6 @@ AirBridge 3.8.0 pokazuje dostawy i przejazdy z telefonu na pasku menu Maca, znac
 
 ## Aktualizacja
 
-Zaktualizuj obie aplikacje do wersji 3.8.0. Większość zmian w Wiadomościach i Plikach oraz linki czekające na wyspie wymagają nowej wersji po obu stronach. Sparowane telefony pozostają sparowane.
+Zaktualizuj obie aplikacje do wersji 3.8.0. Aktywności na żywo, linki czekające na wyspie oraz większość zmian w Wiadomościach i Plikach wymagają nowej wersji po obu stronach. Sparowane telefony pozostają sparowane.
 
 Jeśli Google Play Protect zablokuje pobrany plik APK komunikatem „App blocked to protect your device”, zainstaluj go przez ADB. Kroki są w [README](https://github.com/negativepl/airbridge#if-google-play-protect-blocks-the-installation).

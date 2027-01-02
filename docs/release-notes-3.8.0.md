@@ -60,6 +60,6 @@ AirBridge 3.8.0 shows deliveries and rides from the phone in the Mac's menu bar,
 
 ## Updating
 
-Update both apps to 3.8.0. Most changes in Messages and Files, and links waiting on the island, need the new version on both sides. Paired phones stay paired.
+Update both apps to 3.8.0. Live Activities, links waiting on the island and most changes in Messages and Files need the new version on both sides. Paired phones stay paired.
 
 If Google Play Protect blocks the downloaded APK with "App blocked to protect your device", install it over ADB. The steps are in the [README](https://github.com/negativepl/airbridge#if-google-play-protect-blocks-the-installation).

@@ -29,9 +29,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.7.1</string>
+	<string>3.8.0</string>
 	<key>CFBundleVersion</key>
-	<string>3.7.1</string>
+	<string>3.8.0</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -46,8 +46,6 @@
 	<string>AirBridge needs access to your local network to discover and communicate with paired devices over Wi-Fi.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>AirBridge needs screen recording to show your Mac's screen on your phone (reverse mirroring).</string>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
 	<key>NSServices</key>
 	<array>
 		<dict>
@@ -68,5 +66,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>
