@@ -60,12 +60,25 @@ public struct PhoneActivityState: Codable, Hashable, Sendable {
     /// The few characters there is room for in the menu bar.
     public enum Brief: Equatable {
         case text(String), timer(Date, countsDown: Bool), percent(Double), nothing
+
+        var words: String? {
+            switch self {
+            case .text(let text): text
+            case .percent(let progress): progress.formatted(.percent.precision(.fractionLength(0)))
+            case .timer, .nothing: nil
+            }
+        }
     }
 
+    /// Longer words ("Almost there") would stretch the menu bar and end up under
+    /// the notch. Android keeps them out of its status bar as well; the opened
+    /// activity has them in full.
+    private static let briefLength = 8
+
     public var brief: Brief {
-        if !shortText.isEmpty { return .text(shortText) }
+        if !shortText.isEmpty, shortText.count <= Self.briefLength { return .text(shortText) }
         if let timer { return .timer(timer, countsDown: countsDown) }
         if let progress { return .percent(progress) }
-        return .nothing
+        return shortText.isEmpty ? .nothing : .text(shortText)
     }
 }

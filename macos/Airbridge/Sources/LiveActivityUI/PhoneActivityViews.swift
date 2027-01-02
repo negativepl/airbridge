@@ -37,9 +37,6 @@ public struct PhoneActivityBrief: View {
 
     public var body: some View {
         switch state.brief {
-        case .text(let text):
-            // Digits as wide as the running time's: pausing moves nothing.
-            Text(text).monospacedDigit().lineLimit(1)
         case .timer(let date, let countsDown):
             // A timer's text asks for all the width there is: it gets that of its time.
             Text(verbatim: state.timerWidth).hidden().overlay {
@@ -53,11 +50,20 @@ public struct PhoneActivityBrief: View {
             .multilineTextAlignment(.trailing)
             .minimumScaleFactor(0.6)
             .lineLimit(1)
-        case .percent(let progress):
-            Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-        case .nothing:
-            EmptyView()
+        case .text, .percent, .nothing:
+            // One text for all of them: to the system it only changes its characters.
+            if let text = state.brief.words { words(text) }
         }
+    }
+
+    /// Digits as wide as the running time's: pausing moves nothing. Only the
+    /// characters that differ roll over when "4 min" becomes "3 min".
+    private func words(_ text: String) -> some View {
+        Text(text)
+            .monospacedDigit()
+            .lineLimit(1)
+            .contentTransition(.numericText())
+            .frame(maxWidth: 80)
     }
 }
 

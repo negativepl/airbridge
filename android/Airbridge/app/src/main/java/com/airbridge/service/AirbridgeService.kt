@@ -1139,7 +1139,7 @@ class AirbridgeService : Service() {
                 if (com.airbridge.BuildConfig.DEBUG) {
                     com.airbridge.notification.DebugLiveUpdate.post(
                         this, intent.getIntExtra("minutes", 12), intent.getIntExtra("p", 40).coerceIn(0, 100),
-                        intent.getStringExtra("kind")
+                        intent.getStringExtra("kind"), intent.extras
                     )
                 }
             }

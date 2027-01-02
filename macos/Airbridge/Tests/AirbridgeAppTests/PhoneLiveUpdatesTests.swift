@@ -158,6 +158,13 @@ final class PhoneLiveUpdatesTests: XCTestCase {
         XCTAssertEqual(PhoneActivityState(title: "", text: "").brief, .nothing)
     }
 
+    /// "Get ready!" stretched the menu bar over its neighbours and under the notch.
+    func testLongWordsGiveWayToThePercentage() {
+        XCTAssertEqual(PhoneActivityState(title: "", text: "", shortText: "Przygotuj się", progress: 0.95).brief, .percent(0.95))
+        XCTAssertEqual(PhoneActivityState(title: "", text: "", shortText: "12:45 PM", progress: 0.95).brief, .text("12:45 PM"))
+        XCTAssertEqual(PhoneActivityState(title: "", text: "", shortText: "Przygotuj się").brief, .text("Przygotuj się"))
+    }
+
     /// Pausing and resuming a stopwatch must not move the time or stretch the menu bar.
     func testARunningTimeIsAsWideAsAPausedOne() {
         func width(_ state: PhoneActivityState) -> CGFloat {

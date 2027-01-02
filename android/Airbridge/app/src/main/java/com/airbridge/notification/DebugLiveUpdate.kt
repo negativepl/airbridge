@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import com.airbridge.R
@@ -17,6 +18,7 @@ import java.time.Duration
  *   adb shell am start-foreground-service -n com.airbridge/.service.AirbridgeService \
  *       -a com.airbridge.action.DEBUG_LIVE_UPDATE --ei minutes 12 --ei p 40
  *   … -a com.airbridge.action.DEBUG_LIVE_UPDATE --ei minutes -1     (delivered)
+ *   … --es title "Almost there" --es text "…" --es short "Get ready"    (any words)
  *   … --es kind stopwatch | timer | paused --ei minutes 2           (as Clock shows them, Android 17)
  */
 object DebugLiveUpdate {
@@ -24,7 +26,7 @@ object DebugLiveUpdate {
     private const val ID = 4712
     private const val CHANNEL = "debug_live_update"
 
-    fun post(context: Context, minutes: Int, percent: Int, kind: String?) {
+    fun post(context: Context, minutes: Int, percent: Int, kind: String?, words: Bundle?) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (minutes < 0) {
             nm.cancel(TAG, ID)
@@ -39,9 +41,9 @@ object DebugLiveUpdate {
         }
         nm.notify(TAG, ID, Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Przyjazd za $minutes min")
-            .setContentText("Zamówienie jest w trakcie dostawy")
-            .setShortCriticalText("$minutes min")
+            .setContentTitle(words?.getString("title") ?: "Przyjazd za $minutes min")
+            .setContentText(words?.getString("text") ?: "Zamówienie jest w trakcie dostawy")
+            .setShortCriticalText(words?.getString("short") ?: "$minutes min")
             .setStyle(Notification.ProgressStyle().setProgress(percent))
             .setRequestPromotedOngoing(true)
             .setOngoing(true)
