@@ -489,14 +489,41 @@ private final class PeekClickView: NSView {
     override func mouseDown(with event: NSEvent) { onClick() }
 }
 
+/// Lies invisibly over the notch and tells when the pointer comes to it or
+/// clicks it. Listening to the mouse everywhere for that cost the app's own
+/// windows their hover: while a global monitor for mouse moves runs, macOS
+/// hands them only about one move in five (measured on macOS 27.3), and the
+/// highlight in the menu bar menu trailed behind the pointer.
+final class NotchSensorView: NSView {
+    private let onHover: (Bool) -> Void
+    private let onClick: () -> Void
+
+    init(onHover: @escaping (Bool) -> Void, onClick: @escaping () -> Void) {
+        self.onHover = onHover
+        self.onClick = onClick
+        super.init(frame: .zero)
+        // Moves too: after the island closes under a resting pointer, the next
+        // move wakes the peek again without leaving the notch first.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseEntered(with event: NSEvent) { onHover(true) }
+    override func mouseMoved(with event: NSEvent) { onHover(true) }
+    override func mouseExited(with event: NSEvent) { onHover(false) }
+    override func mouseDown(with event: NSEvent) { onClick() }
+}
+
 /// A panel AppKit does not push below the menu bar: the peek has to sit in
 /// the notch itself.
 private final class TopEdgePanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-/// Watches the pointer at the top centre of every screen. Resting, nothing is
-/// visible and nothing takes clicks: the monitors only read the pointer.
+/// Waits for the pointer at the top centre of every screen. Resting, nothing
+/// is visible; an invisible sensor lies over the notch, where there is nothing
+/// to click. Only drags are followed across the whole screen.
 /// Hover over the notch (or the top-edge strip on a screen without one) for
 /// 60 ms → the peek; a click on it (or on the notch before it shows) → the
 /// shelf. With the clipboard history on, the notch has two sides: the left
@@ -511,11 +538,14 @@ final class IslandShelfTrigger {
     private final class ScreenSlot {
         let screen: NSScreen
         let panel: NSPanel
+        /// Over the hover zone, under the peek's panel.
+        let sensor: NSPanel
         let model = IslandPeekModel()
         let notchSize: CGSize
-        init(screen: NSScreen, panel: NSPanel, notchSize: CGSize) {
+        init(screen: NSScreen, panel: NSPanel, sensor: NSPanel, notchSize: CGSize) {
             self.screen = screen
             self.panel = panel
+            self.sensor = sensor
             self.notchSize = notchSize
         }
     }
@@ -523,6 +553,7 @@ final class IslandShelfTrigger {
     private var monitors: [Any] = []
     private var slots: [ScreenSlot] = []
     private var screenObserver: Any?
+    private var spaceObservers: [Any] = []
     private var hoverTask: Task<Void, Never>?
     private var peekSlot: ScreenSlot?
     private var pollTimer: Timer?
@@ -542,7 +573,7 @@ final class IslandShelfTrigger {
         // A demo run leaves the notch to the installed app.
         guard IslandShelfSettings.isEnabled, !DemoMode.isEnabled else { return }
         rebuildSlots()
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseDown, .leftMouseUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             let type = event.type
             MainActor.assumeIsolated { self?.handle(type) }
@@ -558,6 +589,11 @@ final class IslandShelfTrigger {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuildSlots() }
         }
+        spaceObservers = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.wakeSensors() }
+            }
+        }
     }
 
     func stop() {
@@ -565,11 +601,13 @@ final class IslandShelfTrigger {
         monitors.removeAll()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
+        for observer in spaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        spaceObservers.removeAll()
         hoverTask?.cancel()
         hoverTask = nil
         stopPolling()
         peekSlot = nil
-        for slot in slots { slot.panel.orderOut(nil) }
+        for slot in slots { remove(slot) }
         slots.removeAll()
     }
 
@@ -589,9 +627,20 @@ final class IslandShelfTrigger {
     /// Where a resting pointer wakes the peek: the notch itself, or a thin
     /// strip at the very top edge of a screen without one.
     private func hoverZone(_ slot: ScreenSlot) -> CGRect {
-        let frame = slot.screen.frame
-        let size = slot.notchSize.width > 0 ? slot.notchSize : CGSize(width: 200, height: 6)
+        Self.hoverZone(screen: slot.screen.frame, notch: slot.notchSize)
+    }
+
+    static func hoverZone(screen frame: CGRect, notch: CGSize) -> CGRect {
+        let size = notch.width > 0 ? notch : CGSize(width: 200, height: 6)
         return CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// The hover zone and a little beyond the screen's edge: the pointer
+    /// pressed against the edge is on the line a window there leaves out.
+    static func sensorFrame(screen: CGRect, notch: CGSize) -> CGRect {
+        var frame = hoverZone(screen: screen, notch: notch)
+        frame.size.height += 2
+        return frame
     }
 
     /// Where a dragged file opens the shelf: more generous than the hover zone.
@@ -659,9 +708,33 @@ final class IslandShelfTrigger {
         let wasPeeking = peekSlot != nil
         peekSlot = nil
         stopPolling()
-        for slot in slots { slot.panel.orderOut(nil) }
+        for slot in slots { remove(slot) }
         slots = NSScreen.screens.map(makeSlot)
         if wasPeeking { hoverTask?.cancel() }
+    }
+
+    private func remove(_ slot: ScreenSlot) {
+        slot.panel.orderOut(nil)
+        slot.sensor.orderOut(nil)
+    }
+
+    private func makeSensor(for screen: NSScreen, notch: CGSize) -> NSPanel {
+        let frame = Self.sensorFrame(screen: screen.frame, notch: notch)
+        let sensor = TopEdgePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        sensor.level = .statusBar
+        sensor.becomesKeyOnlyIfNeeded = true
+        sensor.hasShadow = false
+        sensor.isOpaque = false
+        sensor.backgroundColor = .clear
+        sensor.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        // Said outright: a clear window otherwise lets the mouse through.
+        sensor.ignoresMouseEvents = false
+        return sensor
+    }
+
+    /// Full-screen apps may have left since a sensor stepped aside.
+    private func wakeSensors() {
+        for slot in slots where slot.sensor.ignoresMouseEvents { slot.sensor.ignoresMouseEvents = false }
     }
 
     private func makeSlot(for screen: NSScreen) -> ScreenSlot {
@@ -685,7 +758,8 @@ final class IslandShelfTrigger {
         panel.backgroundColor = .clear
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.ignoresMouseEvents = true
-        let slot = ScreenSlot(screen: screen, panel: panel, notchSize: notch)
+        let sensor = makeSensor(for: screen, notch: notch)
+        let slot = ScreenSlot(screen: screen, panel: panel, sensor: sensor, notchSize: notch)
         let hosting = NSHostingView(rootView: IslandPeekView(model: slot.model, store: ShelfStore.shared, notchSize: notch))
         let click = PeekClickView { [weak self, weak slot] in
             guard let self, let slot else { return }
@@ -698,6 +772,16 @@ final class IslandShelfTrigger {
         panel.contentView = click
         panel.setFrame(frame, display: false)
         panel.orderFrontRegardless()
+        sensor.contentView = NotchSensorView { [weak self, weak slot] inside in
+            guard let self, let slot else { return }
+            inside ? self.pointerCame(to: slot) : self.pointerLeft()
+        } onClick: { [weak self, weak slot] in
+            // Opens the shelf straight away, without waiting for the peek,
+            // which takes its own click once it shows (PeekClickView).
+            guard let self, let slot, self.peekSlot == nil, !TransferPopup.shared.isShowing, self.isUsable(slot) else { return }
+            self.openShelf(from: slot, tab: self.side(of: slot, at: NSEvent.mouseLocation))
+        }
+        sensor.orderFrontRegardless()
         return slot
     }
 
@@ -710,14 +794,6 @@ final class IslandShelfTrigger {
             dragChangeCount = NSPasteboard(name: .drag).changeCount
             isFileDrag = false
             shake.reset()
-            // A click on the notch opens the shelf straight away, without
-            // waiting for the peek (until it shows, the panel lets clicks
-            // through and they would reach the menu bar). A visible peek
-            // takes its own click (PeekClickView).
-            guard peekSlot == nil, !TransferPopup.shared.isShowing,
-                  let slot = slot(containing: point), Self.contains(hoverZone(slot), point),
-                  isUsable(slot) else { return }
-            openShelf(from: slot, tab: side(of: slot, at: point))
         case .leftMouseUp:
             isFileDrag = false
             shake.reset()
@@ -739,34 +815,36 @@ final class IslandShelfTrigger {
             guard let slot = slot(containing: point), Self.contains(dragZone(slot), point) else { return }
             guard !TransferPopup.shared.isShelfOpen, isUsable(slot) else { return }
             openShelf(from: slot, tab: .files)
-        case .mouseMoved:
-            guard peekSlot == nil else { return }  // the poll owns a visible peek
-            guard !TransferPopup.shared.isShowing,
-                  let slot = slot(containing: point), Self.contains(hoverZone(slot), point) else {
-                hoverTask?.cancel()
-                hoverTask = nil
-                return
-            }
-            guard hoverTask == nil else { return }
-            // A short dwell, so the pointer sweeping across the top edge does
-            // not wake it; short, because under the notch there is nothing
-            // of the menu bar it could cover.
-            hoverTask = Task { @MainActor [weak self, weak slot] in
-                try? await Task.sleep(for: .milliseconds(60))
-                guard let self, !Task.isCancelled, let slot else { return }
-                self.hoverTask = nil
-                let now = NSEvent.mouseLocation
-                guard Self.contains(self.hoverZone(slot), now),
-                      !TransferPopup.shared.isShowing else { return }
-                guard self.isUsable(slot) else {
-                    Diag.log("Island", "peek skipped: full-screen space")
-                    return
-                }
-                self.showPeek(slot)
-            }
         default:
             break
         }
+    }
+
+    private func pointerCame(to slot: ScreenSlot) {
+        guard peekSlot == nil, hoverTask == nil, !TransferPopup.shared.isShowing else { return }
+        // A short dwell, so the pointer sweeping across the top edge does
+        // not wake it; short, because under the notch there is nothing
+        // of the menu bar it could cover.
+        hoverTask = Task { @MainActor [weak self, weak slot] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let self, !Task.isCancelled, let slot else { return }
+            self.hoverTask = nil
+            guard Self.contains(self.hoverZone(slot), NSEvent.mouseLocation),
+                  !TransferPopup.shared.isShowing else { return }
+            guard self.isUsable(slot) else {
+                Diag.log("Island", "peek skipped: full-screen space")
+                // Without a notch the strip lies over the app's own content:
+                // its clicks go to the app until something else comes up.
+                if slot.notchSize == .zero { slot.sensor.ignoresMouseEvents = true }
+                return
+            }
+            self.showPeek(slot)
+        }
+    }
+
+    private func pointerLeft() {
+        hoverTask?.cancel()
+        hoverTask = nil
     }
 
     /// The half of the notch the pointer is over (the files on the left,
