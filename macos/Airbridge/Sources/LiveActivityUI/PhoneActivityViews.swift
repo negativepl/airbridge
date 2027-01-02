@@ -56,13 +56,13 @@ public struct PhoneActivityBrief: View {
         }
     }
 
-    /// Digits as wide as the running time's: pausing moves nothing. Only the
-    /// characters that differ roll over when "4 min" becomes "3 min".
+    /// Digits as wide as the running time's: pausing moves nothing. The change is
+    /// left to the system: after .numericText() the text visibly drops into place
+    /// half a second later, when the system swaps in its sharp version.
     private func words(_ text: String) -> some View {
         Text(text)
             .monospacedDigit()
             .lineLimit(1)
-            .contentTransition(.numericText())
             .frame(maxWidth: 80)
     }
 }
