@@ -1291,7 +1291,7 @@ struct TransferPopupView: View {
                 caption(update.appName)
                 headline(update.title.isEmpty ? update.text : update.title)
                 if !update.title.isEmpty, !update.text.isEmpty {
-                    Text(update.text).font(.ab(.footnote)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(update.text).font(.ab(.footnote)).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
             .contentTransition(.opacity)
