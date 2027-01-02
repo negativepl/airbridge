@@ -29,7 +29,7 @@
 
 ---
 
-AirBridge connects an Android phone and a Mac over the local network: notifications, calls, clipboard, files, photos, SMS, Bluetooth headphones and screen sharing in both directions. There are no cables, accounts or cloud services. All traffic is TLS-encrypted and stays on your network.
+AirBridge connects an Android phone and a Mac over the local network: notifications, Live Activities, calls, clipboard, files, photos, SMS, Bluetooth headphones and screen sharing in both directions. There are no cables, accounts or cloud services. All traffic is TLS-encrypted and stays on your network.
 
 It is an open-source alternative to Phone Link, KDE Connect and Intel Unison, built for the Android and macOS combination. Both apps are native: SwiftUI on macOS and Jetpack Compose with Material 3 Expressive on Android, sharing one protocol.
 
@@ -170,9 +170,24 @@ Read and reply to SMS conversations on the Mac, with contact names and search. S
 
 Phone notifications appear on the Mac as native macOS notifications. Settings list the phone's apps with their icons, and each app can be turned off. Apps that support inline replies, such as WhatsApp, can be answered directly from the notification on the Mac.
 
-Android Live Updates, such as a food delivery or a ride, appear on the Mac as native Live Activities in the menu bar, with the time left and the progress. This needs Android 16 QPR1 or newer and macOS 27.3; on earlier versions of macOS the AirBridge menu lists them. It has been tested on stock Android only (Pixel). Phones from other makers may not work, in particular Samsung, which has its own version of this feature.
-
 When a call rings on the phone, the Mac shows the caller with Answer and Decline. These press the same buttons as the phone's own call notification, so the call itself stays on the phone and is heard through its speaker, earpiece or connected headphones. The Mac does not carry call audio. If your headphones are connected to the Mac, answering there moves them to the phone so you can take the call in them.
+
+### Live Activities
+
+When an app on the phone shows an Android Live Update, such as a food delivery or a ride, the Mac shows it as a native Live Activity in the menu bar.
+
+- **In the menu bar:** the app's icon with the time left, the progress or a short status, such as "4 min" or "95%". Clicking it shows the title, the details and a progress bar.
+- **Stopwatch and timer:** on Android 17, the stopwatch and timers of the phone's Clock app run live in the menu bar too.
+- **On the island:** a new activity appears there for a few seconds when it starts.
+- **Always in step with the phone:** the activity changes as the phone's does, and disappears when it ends there.
+- **Your choice:** turn off Show Live Activities from the phone in Settings, or turn off single apps in the list of notification apps.
+
+| | Requirement |
+|---|---|
+| **Phone** | Android 16 QPR1 or later, with notification access for AirBridge. The app has to use Live Updates; ordinary notifications stay notifications. |
+| **Mac** | macOS 27.3 or later. On earlier versions, the AirBridge menu lists the activities instead. |
+
+This has been tested only on stock Android, on a Pixel 11 Pro. Phones from other makers may not work, in particular Samsung, which has its own version of this feature.
 
 ### Clipboard and links
 
@@ -331,7 +346,7 @@ Each permission is explained during setup. Most are optional, and declining one 
 | Permission | Purpose |
 |---|---|
 | Notifications | Transfer progress and incoming file requests |
-| Notification access | Showing phone notifications and incoming calls on the Mac |
+| Notification access | Showing phone notifications, Live Activities and incoming calls on the Mac |
 | All files access | Browsing and transferring files across the phone's storage |
 | Photos | Browsing the photo library from the Mac |
 | SMS and contacts | Reading and sending SMS from the Mac, with contact names |
